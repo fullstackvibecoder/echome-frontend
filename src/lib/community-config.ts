@@ -24,8 +24,9 @@ export const FAQ_CATEGORY_LABELS: Record<FAQCategory, string> = {
 // ── Office Hours Config ──────────────────────────────────────────────
 
 export const OFFICE_HOURS_CONFIG = {
-  dayOfWeek: 'Wednesday' as const,
+  dayOfWeek: 'Tuesday' as const,
   time: '11:30 AM ET',
+  pageLink: '/office-hours',
   zoomLink: 'https://meet.tryechome.com', // Custom domain redirect → Zoom (no passcode shown publicly)
 };
 

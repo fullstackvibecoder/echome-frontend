@@ -10,16 +10,7 @@ import {
   type FAQCategory,
   type FAQItem,
 } from '@/lib/community-config';
-
-function getNextWednesday(): Date {
-  const now = new Date();
-  const day = now.getDay();
-  const diff = (3 - day + 7) % 7 || 7; // 3 = Wednesday
-  const next = new Date(now);
-  next.setDate(now.getDate() + diff);
-  next.setHours(11, 30, 0, 0); // 11:30 AM
-  return next;
-}
+import { buildOfficeHoursIcs, getNextOfficeHours } from '@/lib/office-hours';
 
 function FAQAccordion({ items }: { items: FAQItem[] }) {
   const [openIndex, setOpenIndex] = useState<number | null>(null);
@@ -76,9 +67,12 @@ export function CommunitySection() {
               You’re not doing this alone.
             </h2>
             <p className="m-0 max-w-[36em] text-[17px] leading-normal text-home-stage-muted">
-              Office hours every {OFFICE_HOURS_CONFIG.dayOfWeek} at {OFFICE_HOURS_CONFIG.time}, on Zoom. Bring questions, share what
-              you’re working on, and see how other members get better results from their voice profile. Open to everyone, paid or on
-              the free kits.
+              Office hours every {OFFICE_HOURS_CONFIG.dayOfWeek} at {OFFICE_HOURS_CONFIG.time}, on Zoom. Bring a question and see it
+              done live. Open to everyone, paid or on the free kits. Starts December 1.{' '}
+              <a href={OFFICE_HOURS_CONFIG.pageLink} className="underline underline-offset-4 hover:opacity-80">
+                Save your seat
+              </a>
+              .
             </p>
           </div>
           <div className="flex flex-col justify-end gap-3 sm:flex-row sm:items-end lg:flex-col lg:items-start">
@@ -156,35 +150,7 @@ export function CommunitySection() {
 
 function AddToCalendarButton() {
   const handleAddToCalendar = () => {
-    const title = 'EchoMe Office Hours';
-    const description =
-      'Weekly office hours with the EchoMe team. Live Q&A and best practices.\\n\\nJoin: ' +
-      OFFICE_HOURS_CONFIG.zoomLink;
-
-    // Generate .ics content
-    const nextWed = getNextWednesday();
-    const endDate = new Date(nextWed.getTime() + 60 * 60 * 1000); // 1 hour
-
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const formatDate = (d: Date) =>
-      `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
-
-    const ics = [
-      'BEGIN:VCALENDAR',
-      'VERSION:2.0',
-      'PRODID:-//EchoMe//Office Hours//EN',
-      'BEGIN:VEVENT',
-      `DTSTART:${formatDate(nextWed)}`,
-      `DTEND:${formatDate(endDate)}`,
-      `RRULE:FREQ=WEEKLY;BYDAY=WE`,
-      `SUMMARY:${title}`,
-      `DESCRIPTION:${description}`,
-      `URL:${OFFICE_HOURS_CONFIG.zoomLink}`,
-      'END:VEVENT',
-      'END:VCALENDAR',
-    ].join('\r\n');
-
-    const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+    const blob = new Blob([buildOfficeHoursIcs(getNextOfficeHours().start)], { type: 'text/calendar;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

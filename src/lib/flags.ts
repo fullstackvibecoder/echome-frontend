@@ -20,3 +20,11 @@ export const ZOOM_URL_RE = /zoom\.us/i;
 /** Shown inline the moment a Zoom link is pasted while the source is hidden. */
 export const ZOOM_IMPORT_DISABLED_MESSAGE =
   'Zoom links are not supported right now. Download the recording from Zoom and upload the file instead.';
+
+/**
+ * Office hours sign-up form. Off by default: the /office-hours page shows the
+ * schedule and join link with "Sign-up opens soon" and makes no API calls.
+ * Flip NEXT_PUBLIC_OFFICE_HOURS_REGISTRATION=true once the backend is live.
+ */
+export const isOfficeHoursRegistrationEnabled = (): boolean =>
+  process.env.NEXT_PUBLIC_OFFICE_HOURS_REGISTRATION === 'true';

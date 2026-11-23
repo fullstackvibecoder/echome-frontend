@@ -166,7 +166,7 @@ export default function PlatformOverviewGuidePage() {
           </Step>
 
           <Step number={10} title="Weekly office hours">
-            <p>Join live every Wednesday at 11:30 AM ET for support, questions, and tips. Available on the Community page inside EchoMe.</p>
+            <p>Join live every Tuesday at 11:30 AM ET for support, questions, and tips. <a href="/office-hours" className="underline">Save your seat</a>.</p>
           </Step>
         </section>
 
