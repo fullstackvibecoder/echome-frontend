@@ -368,6 +368,8 @@ export default function ClipEditorModal({
   return (
     <div
       ref={backdropRef}
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-200"
       onClick={handleBackdropClick}
     >
