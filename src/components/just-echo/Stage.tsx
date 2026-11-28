@@ -4,7 +4,7 @@ import { useRef } from 'react';
 import { CalendarPlus, Clapperboard } from 'lucide-react';
 import { Button } from '@/components/ds/Button';
 import { Tile } from '@/components/ds/Tile';
-import type { HomeSuggestion, PanelTarget } from '@/lib/just-echo-client';
+import type { HomeSuggestion, PanelTarget, RequestedOutput } from '@/lib/just-echo-client';
 import { EchoBox } from './EchoBox';
 import { Thread } from './thread/Thread';
 import type { ThreadItem } from './thread/thread-model';
@@ -18,7 +18,7 @@ export type StageProps = {
   notFound: boolean;
   draft: string;
   setDraft: (v: string) => void;
-  onSend: (t: string) => void;
+  onSend: (t: string, outputs?: RequestedOutput[]) => void;
   onOpenPanel: (t: PanelTarget) => void;
   onConfirm: (id: string, ok: boolean) => void;
   confirmingId: string | null;

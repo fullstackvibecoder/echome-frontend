@@ -10,7 +10,7 @@ import { useThemePref } from '@/hooks/useThemePref';
 import { useConversation } from '@/hooks/just-echo/useConversation';
 import { useConversationList } from '@/hooks/just-echo/useConversationList';
 import { useHomeData } from '@/hooks/just-echo/useHomeData';
-import type { PanelTarget } from '@/lib/just-echo-client';
+import type { PanelTarget, RequestedOutput } from '@/lib/just-echo-client';
 import { ConversationList } from './ConversationList';
 import { Stage } from './Stage';
 import { HomeSide } from './home/HomeSide';
@@ -114,9 +114,9 @@ export function JustEchoApp() {
   // Clear the box as soon as a message goes out. If it failed before Echo
   // streamed anything, put the text back, but only into a box still left empty.
   const sendDraft = useCallback(
-    (text: string) => {
+    (text: string, outputs?: RequestedOutput[]) => {
       setDraft('');
-      void conv.send(text).then((ok) => {
+      void conv.send(text, outputs).then((ok) => {
         if (ok === false) setDraft((cur) => (cur === '' ? text : cur));
       });
     },

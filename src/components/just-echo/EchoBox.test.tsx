@@ -42,8 +42,60 @@ describe('EchoBox', () => {
     expect(onSend).toHaveBeenCalledWith('hi');
   });
 
-  it('has only the send button', () => {
+  it('has the send button and the five output chips', () => {
     render(<Harness onSend={() => {}} />);
-    expect(screen.getAllByRole('button')).toHaveLength(1);
+    expect(screen.getAllByRole('button')).toHaveLength(6);
+    expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
+  });
+
+  const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
+
+  it('chips_follow_typing_until_tapped', async () => {
+    const user = userEvent.setup();
+    render(<Harness onSend={vi.fn()} />);
+    await user.type(screen.getByPlaceholderText('Ask Echo'), 'make clips');
+    expect(pressed('Clips')).toBe('true');
+    expect(pressed('Blog')).toBe('false');
+    await user.type(screen.getByPlaceholderText('Ask Echo'), ' and a blog');
+    expect(pressed('Blog')).toBe('true');
+  });
+
+  it('tapped_chip_overrides_inference', async () => {
+    const user = userEvent.setup();
+    render(<Harness onSend={vi.fn()} />);
+    await user.type(screen.getByPlaceholderText('Ask Echo'), 'make clips');
+    await user.click(screen.getByRole('button', { name: 'Reel' }));
+    expect(pressed('Clips')).toBe('true');
+    expect(pressed('Reel')).toBe('true');
+    await user.click(screen.getByRole('button', { name: 'Clips' }));
+    expect(pressed('Clips')).toBe('false');
+    await user.type(screen.getByPlaceholderText('Ask Echo'), ' and a blog');
+    expect(pressed('Blog')).toBe('false');
+    expect(pressed('Clips')).toBe('false');
+  });
+
+  it('send_passes_outputs_and_resets', async () => {
+    const user = userEvent.setup();
+    const onSend = vi.fn();
+    render(<Harness onSend={onSend} />);
+    const box = screen.getByPlaceholderText('Ask Echo');
+    await user.type(box, 'hello');
+    await user.click(screen.getByRole('button', { name: 'Carousel' }));
+    await user.click(screen.getByRole('button', { name: 'Blog' }));
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(onSend).toHaveBeenCalledWith('hello', ['carousel', 'blog']);
+    expect(pressed('Carousel')).toBe('false');
+    await user.clear(box);
+    await user.type(box, 'next one{Enter}');
+    expect(onSend).toHaveBeenLastCalledWith('next one');
+  });
+
+  it('no_selection_sends_without_outputs', async () => {
+    const user = userEvent.setup();
+    const onSend = vi.fn();
+    render(<Harness onSend={onSend} />);
+    await user.type(screen.getByPlaceholderText('Ask Echo'), 'hi there{Enter}');
+    expect(onSend).toHaveBeenCalledWith('hi there');
+    expect(onSend.mock.calls[0]).toHaveLength(1);
   });
 });

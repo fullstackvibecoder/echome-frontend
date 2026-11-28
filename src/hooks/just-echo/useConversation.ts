@@ -15,6 +15,7 @@ import {
   getConversation,
   resolveConfirm,
   streamTurn,
+  type RequestedOutput,
   type PanelTarget,
 } from '@/lib/just-echo-client';
 import {
@@ -54,7 +55,7 @@ export function useConversation(opts: Options): {
   notFound: boolean;
   confirmingId: string | null;
   /** Resolves false when the turn failed before Echo streamed anything. */
-  send: (text: string) => Promise<boolean>;
+  send: (text: string, outputs?: RequestedOutput[]) => Promise<boolean>;
   confirm: (messageId: string, approved: boolean) => Promise<void>;
 } {
   const { conversationId } = opts;
@@ -141,7 +142,7 @@ export function useConversation(opts: Options): {
   }, [jobRunning, conversationId, reload]);
 
   const send = useCallback(
-    async (text: string): Promise<boolean> => {
+    async (text: string, outputs?: RequestedOutput[]): Promise<boolean> => {
       const message = text.trim();
       if (!message || sendingRef.current) return true;
       sendingRef.current = true;
@@ -163,7 +164,7 @@ export function useConversation(opts: Options): {
           optsRef.current.onCreated(id);
         }
         let done = false;
-        for await (const event of streamTurn(id, message, optsRef.current.panel, controller.signal)) {
+        for await (const event of streamTurn(id, message, optsRef.current.panel, controller.signal, outputs)) {
           if (!live()) return true;
           streamed = true;
           if (event.type === 'done') {
