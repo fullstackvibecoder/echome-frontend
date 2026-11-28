@@ -5,16 +5,20 @@ import { Calendar, ChevronDown, ExternalLink, Search } from 'lucide-react';
 import { spaceGrotesk } from '@/lib/fonts';
 import {
   OFFICE_HOURS_CONFIG,
+  OFFICE_HOURS_ENABLED,
   FAQS,
   FAQ_CATEGORY_LABELS,
   type FAQCategory,
   type FAQItem,
 } from '@/lib/community-config';
 
-function getNextWednesday(): Date {
+const OFFICE_HOURS_WEEKDAY = { Tuesday: 2, Wednesday: 3 }[OFFICE_HOURS_CONFIG.dayOfWeek];
+const OFFICE_HOURS_BYDAY = OFFICE_HOURS_CONFIG.dayOfWeek === 'Tuesday' ? 'TU' : 'WE';
+
+function getNextOfficeHours(): Date {
   const now = new Date();
   const day = now.getDay();
-  const diff = (3 - day + 7) % 7 || 7; // 3 = Wednesday
+  const diff = (OFFICE_HOURS_WEEKDAY - day + 7) % 7 || 7;
   const next = new Date(now);
   next.setDate(now.getDate() + diff);
   next.setHours(11, 30, 0, 0); // 11:30 AM
@@ -69,7 +73,8 @@ export function CommunitySection() {
   return (
     <section id="community" className={`${spaceGrotesk.variable} bg-home-paper text-home-ink`}>
       <div className="mx-auto flex max-w-[1320px] flex-col gap-16 px-4 py-24 sm:px-6">
-        {/* Office hours */}
+        {/* Office hours (hidden while OFFICE_HOURS_ENABLED is false) */}
+        {OFFICE_HOURS_ENABLED && (
         <div className="grid gap-10 rounded-[32px] bg-home-stage p-6 text-home-paper sm:p-10 lg:grid-cols-[1.2fr_1fr]">
           <div className="flex flex-col gap-5">
             <h2 className="m-0 font-grotesk text-[clamp(40px,5vw,72px)] font-bold leading-[0.95] tracking-[-0.04em]">
@@ -94,17 +99,18 @@ export function CommunitySection() {
             <AddToCalendarButton />
           </div>
         </div>
+        )}
 
         {/* FAQ */}
         <div className="grid gap-10 lg:grid-cols-[320px_minmax(0,1fr)]">
           <div className="flex flex-col gap-5">
             <h2 className="m-0 font-grotesk text-[clamp(36px,4vw,56px)] font-bold leading-[0.95] tracking-[-0.04em]">Questions</h2>
             <p className="m-0 text-home-muted">
-              Can’t find it? Bring it to {OFFICE_HOURS_CONFIG.dayOfWeek}’s call, or{' '}
+              {OFFICE_HOURS_ENABLED ? <>Can’t find it? Bring it to {OFFICE_HOURS_CONFIG.dayOfWeek}’s call, or{' '}</> : <>Can’t find it?{' '}</>}
               <a href="/auth/signup" className="text-home-ink underline underline-offset-4 hover:opacity-80">
-                start free
+                {OFFICE_HOURS_ENABLED ? 'start free' : 'Start free'}
               </a>{' '}
-              and ask in the app.
+              and ask in the app{OFFICE_HOURS_ENABLED ? '' : ', or email support@tryechome.com'}.
             </p>
             <label className="relative block">
               <span className="sr-only">Search questions</span>
@@ -162,8 +168,8 @@ function AddToCalendarButton() {
       OFFICE_HOURS_CONFIG.zoomLink;
 
     // Generate .ics content
-    const nextWed = getNextWednesday();
-    const endDate = new Date(nextWed.getTime() + 60 * 60 * 1000); // 1 hour
+    const nextSession = getNextOfficeHours();
+    const endDate = new Date(nextSession.getTime() + 60 * 60 * 1000); // 1 hour
 
     const pad = (n: number) => String(n).padStart(2, '0');
     const formatDate = (d: Date) =>
@@ -174,9 +180,9 @@ function AddToCalendarButton() {
       'VERSION:2.0',
       'PRODID:-//EchoMe//Office Hours//EN',
       'BEGIN:VEVENT',
-      `DTSTART:${formatDate(nextWed)}`,
+      `DTSTART:${formatDate(nextSession)}`,
       `DTEND:${formatDate(endDate)}`,
-      `RRULE:FREQ=WEEKLY;BYDAY=WE`,
+      `RRULE:FREQ=WEEKLY;BYDAY=${OFFICE_HOURS_BYDAY}`,
       `SUMMARY:${title}`,
       `DESCRIPTION:${description}`,
       `URL:${OFFICE_HOURS_CONFIG.zoomLink}`,

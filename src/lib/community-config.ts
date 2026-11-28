@@ -23,8 +23,16 @@ export const FAQ_CATEGORY_LABELS: Record<FAQCategory, string> = {
 
 // ── Office Hours Config ──────────────────────────────────────────────
 
+/**
+ * Master switch for EchoMe office hours promotion on the site (community page,
+ * landing section, guides, blog subscribe card, FAQ). Founder ruling
+ * 2026-11-28: paused until the platform is fixed. Set to true to bring it all
+ * back (the backend switch is ProductConfig.paused in office-hours/products.ts).
+ */
+export const OFFICE_HOURS_ENABLED = false;
+
 export const OFFICE_HOURS_CONFIG = {
-  dayOfWeek: 'Wednesday' as const,
+  dayOfWeek: 'Tuesday' as const,
   time: '11:30 AM ET',
   zoomLink: 'https://meet.tryechome.com', // Custom domain redirect → Zoom (no passcode shown publicly)
 };
@@ -142,7 +150,10 @@ export const FAQS: FAQItem[] = [
   {
     question: 'My generation failed. What should I do?',
     answer:
-      'First, try generating again - occasional timeouts can happen with large files. If it persists, check that your video file is under 5GB and in a supported format (MP4, MOV, AVI, WebM). You can also reach out during our weekly office hours for live help.',
+      'First, try generating again - occasional timeouts can happen with large files. If it persists, check that your video file is under 5GB and in a supported format (MP4, MOV, AVI, WebM). ' +
+      (OFFICE_HOURS_ENABLED
+        ? 'You can also reach out during our weekly office hours for live help.'
+        : 'You can also email support@tryechome.com.'),
     category: 'troubleshooting',
   },
   {

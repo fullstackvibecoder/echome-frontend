@@ -29,9 +29,13 @@ const tierLabel = (tier: string) =>
 const termLabel = (days: number) =>
   days >= 365 ? `${Math.round(days / 365)} year${days >= 730 ? 's' : ''}` : `${days} days`;
 
-// Retail value we surface to the member, per tier. Studio annual = $870.
+// Retail value we surface to the member. Studio is $87 per 30 days, and the
+// annual figure is $870 (two months free) per year of term.
 // Gated so a non-studio partner code never renders the wrong figure.
-const RETAIL_VALUE_USD: Record<string, number> = { studio: 870 };
+const retailValueFor = (tier: string, termDays: number): number | undefined => {
+  if (tier !== 'studio') return undefined;
+  return termDays >= 365 ? Math.round((870 * termDays) / 365) : Math.round((87 * termDays) / 30);
+};
 
 const formatDate = (iso: string) => {
   try {
@@ -130,7 +134,10 @@ export default function RedeemContent() {
 
   const tier = partner ? tierLabel(partner.tier) : 'Echo Studio';
   const term = partner ? termLabel(partner.termDays) : '1 year';
-  const retailValue = partner ? RETAIL_VALUE_USD[partner.tier] : undefined;
+  const retailValue = partner ? retailValueFor(partner.tier, partner.termDays) : undefined;
+  // A one-year term reads "free year" (existing copy); anything else reads "free 30 days".
+  const freeTerm = !partner || partner.termDays === 365 ? 'year' : term;
+  const termEnd = !partner || partner.termDays === 365 ? 'the year' : `your ${term}`;
   const partnerName = partner?.partnerName || 'your partner';
   const valueStr = retailValue ? `($${retailValue} value) ` : '';
 
@@ -163,19 +170,19 @@ export default function RedeemContent() {
       a: 'No. A raw phone recording is perfect. No editing, no design tools, no prompt engineering. EchoMe pulls your ideas and speaking style out of the audio, not your production quality. A two minute talk about your market is plenty to start.',
     },
     {
-      q: "What's included in my free year?",
+      q: `What's included in my free ${freeTerm}?`,
       a: `Full ${tier}, the top plan ${valueStr}unlocked from day one. No feature gates, no trial countdown. It is yours free for a full ${term}, courtesy of ${partnerName}.`,
     },
     {
       q: 'Do I need a credit card?',
-      a: 'No. Nothing to enter, and nothing is charged today or during your free year.',
+      a: `No. Nothing to enter, and nothing is charged today or during your free ${freeTerm}.`,
     },
     {
       q: 'Can I add more voices?',
-      a: 'Yes. Your free year covers one voice. If you run a team or multiple brands, you can add more voices anytime at retail price.',
+      a: `Yes. Your free ${freeTerm} covers one voice. If you run a team or multiple brands, you can add more voices anytime at retail price.`,
     },
     {
-      q: 'What happens when the year ends?',
+      q: `What happens when ${termEnd} ends?`,
       a: 'Your account automatically switches to the free plan. No surprise charges, and anything you have created stays with you.',
     },
     {
@@ -255,7 +262,7 @@ export default function RedeemContent() {
                 </li>
                 <li className="flex gap-2">
                   <span className="text-primary-interactive font-bold">✓</span>
-                  Switches to free automatically at year end, no surprise charges
+                  Switches to free automatically {partner && partner.termDays !== 365 ? `at the end of your ${term}` : 'at year end'}, no surprise charges
                 </li>
               </ul>
 
@@ -263,7 +270,7 @@ export default function RedeemContent() {
                 onClick={() => goToAuth('/auth/signup')}
                 className="w-full bg-gradient-to-r from-primary to-primary-dark text-white font-bold rounded-full py-3.5 shadow-lg shadow-primary/30 hover:scale-[1.02] active:scale-95 transition-all mb-3"
               >
-                Claim your free year
+                Claim your free {freeTerm}
               </button>
               <button
                 onClick={() => goToAuth('/auth/login')}
@@ -280,7 +287,7 @@ export default function RedeemContent() {
                 You&apos;re on {tier}
               </h1>
               <p className="text-muted-foreground mb-6">
-                Your free year is active{expiresAt ? ` through ${formatDate(expiresAt)}` : ''}. Next,
+                Your free {freeTerm} is active{expiresAt ? ` through ${formatDate(expiresAt)}` : ''}. Next,
                 let&apos;s teach Echo to write in your voice.
               </p>
               {/* Fresh members go through WBTW first-run lookup (auto-pulls their
