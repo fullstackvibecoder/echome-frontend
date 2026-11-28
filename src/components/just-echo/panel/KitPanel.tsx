@@ -1,0 +1,151 @@
+'use client';
+
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { api } from '@/lib/api-client';
+import { OutputCard } from '@/components/content-kit/OutputCard';
+import { InlineWrittenContent } from '@/components/content-kit/InlineWrittenContent';
+import SubstackEditorModal from '@/components/content-kit/SubstackEditorModal';
+import { hidesInstagramPost, visibleOutputs } from '@/lib/just-echo/visible-outputs';
+import { CarouselEditorHost } from './CarouselEditorHost';
+import { ClipList } from './ClipList';
+import { PanelNote, PanelSection } from './PanelSection';
+import { usePanelData } from './usePanelData';
+
+type KitData = Awaited<ReturnType<typeof api.contentKits.get>>['data'];
+
+const POST_FIELDS = ['contentLinkedin', 'contentTwitter', 'contentTiktok', 'contentYoutube', 'contentEmail', 'contentVideoScript'] as const;
+
+export function KitPanel({ kitId, refreshKey }: { kitId: string; refreshKey: number }) {
+  const router = useRouter();
+  const { data, loading, error, reload } = usePanelData<KitData>(
+    async () => {
+      const r = await api.contentKits.get(kitId);
+      if (!r.success) throw new Error('kit');
+      return r.data;
+    },
+    kitId,
+    refreshKey,
+  );
+  const [carouselOpen, setCarouselOpen] = useState(false);
+  const [blogOpen, setBlogOpen] = useState(false);
+
+  if (loading && !data) return <PanelNote>Loading...</PanelNote>;
+  if (error && !data) return <PanelNote>Could not load this kit.</PanelNote>;
+  if (!data) return null;
+
+  const { kit, clips, carousel } = data;
+  const requested = kit.requestedOutputs ?? null;
+  const show = visibleOutputs(requested);
+  const hasCarousel = !!carousel?.slides?.length;
+  const hasPosts = POST_FIELDS.some((f) => kit[f]?.trim());
+  const carouselStatus = kit.carouselStatus ?? 'none';
+  const carouselPending = show.carousel && !hasCarousel && (carouselStatus === 'pending' || carouselStatus === 'processing');
+  const carouselFailed = show.carousel && !hasCarousel && carouselStatus === 'failed';
+  const showInstagram = show.posts && !hidesInstagramPost(requested) && !!kit.contentInstagram?.trim();
+  const uploadId = kit.videoUploadId || clips[0]?.videoUploadId;
+
+  const sections = [
+    show.clips && clips.length > 0,
+    show.carousel && (hasCarousel || carouselPending || carouselFailed),
+    show.blog && !!kit.contentBlog,
+    show.posts && (hasPosts || showInstagram),
+  ];
+
+  return (
+    <div className="flex flex-col gap-[20px]">
+      <p className="text-[14px] font-bold">{kit.title}</p>
+
+      {show.clips && clips.length > 0 && (
+        <PanelSection title="Clips">
+          <ClipList clips={clips} uploadId={uploadId} kitId={kit.id} instagramCaption={showInstagram ? kit.contentInstagram : undefined} />
+        </PanelSection>
+      )}
+
+      {show.carousel && (hasCarousel || carouselPending || carouselFailed) && (
+        <PanelSection title="Carousel">
+          {hasCarousel && (
+            <OutputCard
+              title="Instagram Carousel"
+              subtitle={`${carousel.slides.length} slides`}
+              thumbnailUrl={carousel.slides[0]?.publicUrl || carousel.slides[0]?.thumbnailUrl}
+              platform="carousel"
+              variant="visual"
+              aspectRatio="1/1"
+              badge={`${carousel.slides.length} slides`}
+              onClick={() => setCarouselOpen(true)}
+            />
+          )}
+          {carouselPending && <PanelNote>Rendering slides...</PanelNote>}
+          {carouselFailed && <PanelNote>The carousel did not finish. Ask Echo to try again.</PanelNote>}
+        </PanelSection>
+      )}
+
+      {show.blog && !!kit.contentBlog && (
+        <PanelSection title="Search-ready blog">
+          <OutputCard
+            title="Blog"
+            platform="substack"
+            variant="text"
+            thumbnailFallback={kit.contentBlog.slice(0, 150)}
+            onClick={() => setBlogOpen(true)}
+          />
+        </PanelSection>
+      )}
+
+      {show.posts && (hasPosts || showInstagram) && (
+        <PanelSection title="Posts">
+          {showInstagram && (
+            <OutputCard
+              title="Instagram"
+              platform="instagram"
+              variant="text"
+              thumbnailFallback={kit.contentInstagram}
+              onClick={() => (hasCarousel ? setCarouselOpen(true) : router.push(`/app/library/${encodeURIComponent(kit.id)}`))}
+            />
+          )}
+          {hasPosts && (
+            <InlineWrittenContent
+              contentKitId={kit.id}
+              contentKitTitle={kit.title}
+              knowledgeBaseId={kit.knowledgeBaseId}
+              content={{
+                linkedin: kit.contentLinkedin,
+                twitter: kit.contentTwitter,
+                email: kit.contentEmail,
+                tiktok: kit.contentTiktok,
+                youtube: kit.contentYoutube,
+                'video-script': kit.contentVideoScript,
+              }}
+              onContentUpdate={reload}
+            />
+          )}
+        </PanelSection>
+      )}
+
+      {!sections.some(Boolean) && <PanelNote>Echo is still working on this. It shows up here when it is ready.</PanelNote>}
+
+      {hasCarousel && (
+        <CarouselEditorHost
+          open={carouselOpen}
+          onClose={() => setCarouselOpen(false)}
+          carousel={carousel}
+          kitId={kit.id}
+          uploadId={clips[0]?.videoUploadId}
+          fallbackCaption={showInstagram ? kit.contentInstagram : null}
+          onUpdate={reload}
+        />
+      )}
+      {show.blog && !!kit.contentBlog && (
+        <SubstackEditorModal
+          open={blogOpen}
+          onClose={() => setBlogOpen(false)}
+          content={kit.contentBlog}
+          title={kit.title || 'Untitled'}
+          contentKitId={kit.id}
+          onContentUpdate={reload}
+        />
+      )}
+    </div>
+  );
+}

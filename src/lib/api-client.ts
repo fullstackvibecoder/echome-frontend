@@ -2536,6 +2536,7 @@ export const api = {
         carouselStatus: k.carousel_status ?? 'none',
         clipsStatus: k.clips_status ?? 'none',
         inputType: k.input_type ?? 'text',
+        requestedOutputs: Array.isArray(k.requested_outputs) ? k.requested_outputs : null,
         thumbnailUrl: k.thumbnail_url ?? undefined,
         createdAt: k.created_at,
         updatedAt: k.updated_at ?? k.created_at,
@@ -5065,6 +5066,8 @@ export interface ContentKit {
   carouselStatus?: string;
   clipsStatus?: string;
   inputType?: string;
+  /** What the user asked for. null = old kit, show every output. */
+  requestedOutputs?: Array<'clips' | 'posts' | 'carousel' | 'blog' | 'reel'> | null;
   thumbnailUrl?: string;
   createdAt: string;
   updatedAt: string;

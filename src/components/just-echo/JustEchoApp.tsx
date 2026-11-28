@@ -37,6 +37,8 @@ export function JustEchoApp() {
   const [listOpen, setListOpen] = useState(false);
   const [homeOpen, setHomeOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  // Bumped on every tool_done (the event has no kit id), so an open panel refetches.
+  const [panelRefresh, setPanelRefresh] = useState(0);
 
   const list = useConversationList();
   const home = useHomeData();
@@ -105,6 +107,7 @@ export function JustEchoApp() {
     onCreated: (id) => setParams({ c: id }),
     onPanel: openPanel,
     onTitle: list.setTitle,
+    onToolDone: () => setPanelRefresh((n) => n + 1),
     onTurnDone: () => {
       void list.refresh();
       void home.refresh();
@@ -224,7 +227,7 @@ export function JustEchoApp() {
             </div>
           )}
           {panel ? (
-            <PanelHost target={panel} onClose={closePanel} />
+            <PanelHost target={panel} onClose={closePanel} refreshKey={panelRefresh} />
           ) : home.loading ? (
             <div className="flex flex-col gap-3" aria-hidden="true">
               {SIDE_SKELETON.map((h, i) => (

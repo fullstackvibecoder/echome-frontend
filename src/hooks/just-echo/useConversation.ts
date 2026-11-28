@@ -38,6 +38,8 @@ interface Options {
   onPanel: (target: PanelTarget) => void;
   onTitle: (id: string, title: string) => void;
   onTurnDone: () => void;
+  /** Echo finished a tool (the event carries no kit id, so this fires for any tool). */
+  onToolDone?: () => void;
 }
 
 function isAbort(err: unknown): boolean {
@@ -172,6 +174,7 @@ export function useConversation(opts: Options): {
             continue;
           }
           if (event.type === 'panel') optsRef.current.onPanel(event.target);
+          if (event.type === 'tool_done') optsRef.current.onToolDone?.();
           if (event.type === 'title') optsRef.current.onTitle(id, event.title);
           if (event.type === 'error') {
             trailing = appendError([], event.message);
@@ -245,6 +248,7 @@ export function useConversation(opts: Options): {
         }
         setCard(result.state, extra);
         if (result.panel) optsRef.current.onPanel(result.panel);
+        if (result.receipt) optsRef.current.onToolDone?.();
         optsRef.current.onTurnDone();
       } catch {
         if (activeIdRef.current === id) {
