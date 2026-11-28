@@ -30,11 +30,11 @@ const termLabel = (days: number) =>
   days >= 365 ? `${Math.round(days / 365)} year${days >= 730 ? 's' : ''}` : `${days} days`;
 
 // Retail value we surface to the member. Studio is $87 per 30 days, and the
-// annual figure is $870 (two months free), so a year-plus term keeps 870.
+// annual figure is $870 (two months free) per year of term.
 // Gated so a non-studio partner code never renders the wrong figure.
 const retailValueFor = (tier: string, termDays: number): number | undefined => {
   if (tier !== 'studio') return undefined;
-  return termDays >= 365 ? 870 : Math.round((87 * termDays) / 30);
+  return termDays >= 365 ? Math.round((870 * termDays) / 365) : Math.round((87 * termDays) / 30);
 };
 
 const formatDate = (iso: string) => {
@@ -137,7 +137,7 @@ export default function RedeemContent() {
   const retailValue = partner ? retailValueFor(partner.tier, partner.termDays) : undefined;
   // A one-year term reads "free year" (existing copy); anything else reads "free 30 days".
   const freeTerm = !partner || partner.termDays === 365 ? 'year' : term;
-  const termEnd = !partner || partner.termDays >= 365 ? 'the year' : `your ${term}`;
+  const termEnd = !partner || partner.termDays === 365 ? 'the year' : `your ${term}`;
   const partnerName = partner?.partnerName || 'your partner';
   const valueStr = retailValue ? `($${retailValue} value) ` : '';
 
@@ -262,7 +262,7 @@ export default function RedeemContent() {
                 </li>
                 <li className="flex gap-2">
                   <span className="text-primary-interactive font-bold">✓</span>
-                  Switches to free automatically {partner && partner.termDays < 365 ? `at the end of your ${term}` : 'at year end'}, no surprise charges
+                  Switches to free automatically {partner && partner.termDays !== 365 ? `at the end of your ${term}` : 'at year end'}, no surprise charges
                 </li>
               </ul>
 
