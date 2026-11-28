@@ -1,4 +1,5 @@
 import { Rss } from 'lucide-react';
+import { OFFICE_HOURS_ENABLED } from '@/lib/community-config';
 
 // Email subscriptions need a backend list; until then, RSS plus the free plan.
 export function SubscribeCard({ compact }: { compact?: boolean }) {
@@ -6,7 +7,7 @@ export function SubscribeCard({ compact }: { compact?: boolean }) {
     <div className={`rounded-2xl border border-border bg-accent/5 ${compact ? 'p-5' : 'p-6 sm:p-8'} text-center`}>
       <p className="text-lg font-bold text-text-primary mb-1">Follow the EchoMe blog</p>
       <p className="text-sm text-text-secondary mb-5 max-w-md mx-auto">
-        Case studies, office hours recaps and how-tos. New posts land in your reader as soon as they go up.
+        {OFFICE_HOURS_ENABLED ? 'Case studies, office hours recaps and how-tos.' : 'Case studies and how-tos.'} New posts land in your reader as soon as they go up.
       </p>
       <div className="flex flex-col sm:flex-row gap-3 justify-center">
         <a

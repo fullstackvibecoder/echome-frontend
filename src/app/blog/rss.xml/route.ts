@@ -1,3 +1,4 @@
+import { OFFICE_HOURS_ENABLED } from '@/lib/community-config';
 import { SITE_URL, authors, getCategory, posts } from '../posts';
 
 export const dynamic = 'force-static';
@@ -29,7 +30,7 @@ export function GET() {
     <title>The EchoMe Blog</title>
     <link>${SITE_URL}/blog</link>
     <atom:link href="${SITE_URL}/blog/rss.xml" rel="self" type="application/rss+xml" />
-    <description>Case studies, office hours recaps and how-tos from people turning real conversations into content.</description>
+    <description>${OFFICE_HOURS_ENABLED ? 'Case studies, office hours recaps and how-tos' : 'Case studies and how-tos'} from people turning real conversations into content.</description>
     <language>en-us</language>
 ${items}
   </channel>
