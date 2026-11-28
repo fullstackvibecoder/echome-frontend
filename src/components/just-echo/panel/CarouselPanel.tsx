@@ -19,6 +19,10 @@ export function CarouselPanel({ kitId, refreshKey }: { kitId: string; refreshKey
     },
     kitId,
     refreshKey,
+    (d) => {
+      const s = d.kit.carouselStatus;
+      return s === 'pending' || s === 'processing';
+    },
   );
   const [editing, setEditing] = useState(false);
 

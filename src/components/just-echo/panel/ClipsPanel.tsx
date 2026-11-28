@@ -17,6 +17,7 @@ export function ClipsPanel({ uploadId, refreshKey }: { uploadId: string; refresh
     },
     uploadId,
     refreshKey,
+    (d) => !!d.upload && d.upload.status !== 'completed' && d.upload.status !== 'failed',
   );
 
   if (loading && !data) return <PanelNote>Loading...</PanelNote>;
