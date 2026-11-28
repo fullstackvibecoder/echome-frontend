@@ -95,4 +95,11 @@ describe('SubstackEditorModal', () => {
     await userEvent.click(screen.getByRole('button', { name: /download blog package/i }));
     await waitFor(() => expect(toastError).toHaveBeenCalled());
   });
+
+  it('seo_row_skips_empty_values', () => {
+    setup({ ...seo, imageAlt: undefined } as unknown as typeof seo);
+    expect(screen.queryByText('undefined')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Copy Image alt text' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Copy SEO title' })).toBeInTheDocument();
+  });
 });

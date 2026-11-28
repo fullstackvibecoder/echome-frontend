@@ -2518,10 +2518,19 @@ export const api = {
         timeout: 60000,
       });
       const disposition = String(response.headers?.['content-disposition'] ?? '');
-      const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition);
-      const filename = match?.[1]
-        ? decodeURIComponent(match[1])
-        : `${fallbackSlug || 'blog'}-blog-package.zip`;
+      const fallback = `${fallbackSlug || 'blog'}-blog-package.zip`;
+      // Prefer the RFC 5987 filename* form over the plain filename.
+      const star = /filename\*\s*=\s*(?:[\w-]+'[^']*')?"?([^";]+)"?/i.exec(disposition);
+      const plain = /filename\s*=\s*"?([^";]+)"?/i.exec(disposition);
+      const raw = star?.[1] ?? plain?.[1];
+      let filename = fallback;
+      if (raw) {
+        try {
+          filename = decodeURIComponent(raw) || fallback;
+        } catch {
+          filename = fallback;
+        }
+      }
       return { blob: response.data as Blob, filename };
     },
 

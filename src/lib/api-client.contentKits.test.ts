@@ -49,4 +49,25 @@ describe('contentKits.get transform', () => {
     getMock.mockResolvedValueOnce({ data: { success: true, data: { kit, upload: null, clips: [] } } });
     expect((await api.contentKits.get('k1')).data.noClipsReason).toBeNull();
   });
+
+describe('contentKits.downloadBlogPackage filename', () => {
+  beforeEach(() => getMock.mockReset());
+  const run = async (disposition: string) => {
+    getMock.mockResolvedValueOnce({ data: new Blob(['x']), headers: { 'content-disposition': disposition } });
+    return (await api.contentKits.downloadBlogPackage('k1', 'my-slug')).filename;
+  };
+
+  it('uses the fallback when the header is malformed', async () => {
+    expect(await run('attachment; filename="100%.zip"')).toBe('my-slug-blog-package.zip');
+  });
+  it('prefers filename* over filename', async () => {
+    expect(await run(`attachment; filename="plain.zip"; filename*=UTF-8''fancy%20name.zip`)).toBe('fancy name.zip');
+  });
+  it('reads a plain filename', async () => {
+    expect(await run('attachment; filename="pkg.zip"')).toBe('pkg.zip');
+  });
+  it('falls back without a header', async () => {
+    expect(await run('')).toBe('my-slug-blog-package.zip');
+  });
+});
 });

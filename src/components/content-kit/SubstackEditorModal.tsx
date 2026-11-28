@@ -40,8 +40,9 @@ function buildArticleJsonLd(seo: BlogSeo, title: string): string {
   );
 }
 
-function SeoRow({ label, value }: { label: string; value: string }) {
+function SeoRow({ label, value }: { label: string; value?: string | null }) {
   const [copied, setCopied] = useState(false);
+  if (!value) return null;
   const handleCopy = async () => {
     if (await copyAsPlainText(value)) {
       setCopied(true);
@@ -239,6 +240,8 @@ export default function SubstackEditorModal({
   return (
     <div
       ref={backdropRef}
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-200"
       onClick={handleBackdropClick}
     >
