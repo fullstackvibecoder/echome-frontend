@@ -231,6 +231,13 @@ export default function PrivacyContent() {
               the connection. You can also ask us to delete it at any time by
               contacting support.
             </p>
+            <p className="text-stone-700 leading-relaxed mt-4">
+              We keep the original videos you upload so you can re-edit your
+              clips. We delete an original when you delete that video or your
+              account. On the free plan, originals are kept for 30 days. If you
+              cancel and stop using EchoMe, we delete your originals after 90
+              days.
+            </p>
           </div>
 
           {/* Your Rights */}
