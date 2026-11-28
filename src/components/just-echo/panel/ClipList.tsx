@@ -4,8 +4,9 @@ import { useState } from 'react';
 import { OutputCard } from '@/components/content-kit/OutputCard';
 import ClipEditorModal from '@/components/content-kit/ClipEditorModal';
 import { ExportProgressModal } from '@/components/ExportProgressModal';
-import { api, type VideoClip } from '@/lib/api-client';
-import { showErrorToast } from '@/lib/toast';
+import type { VideoClip } from '@/lib/api-client';
+import type { CaptionStylePreset } from '@/lib/caption-parser';
+import { DEFAULT_CAPTIONS_ENABLED, downloadClip } from '@/lib/clips/download-clip';
 
 /** The classic clip cards plus the classic clip editor, scoped to one upload. */
 export function ClipList({
@@ -15,43 +16,12 @@ export function ClipList({
   instagramCaption,
 }: {
   clips: VideoClip[];
-  uploadId: string;
+  uploadId?: string;
   kitId?: string;
   instagramCaption?: string;
 }) {
   const [active, setActive] = useState<VideoClip | null>(null);
   const [exportingId, setExportingId] = useState<string | null>(null);
-
-  async function download(
-    clip: VideoClip,
-    viewMode: 'single' | 'split',
-    captionStyle: import('@/lib/caption-parser').CaptionStylePreset,
-    skipCaptions?: boolean,
-  ) {
-    // Legacy clips already have captions burned in: serve the existing file.
-    const legacy = clip as VideoClip & { captionsBurnedIn?: boolean; splitScreenUrl?: string; exports?: Array<{ url?: string }> };
-    if (legacy.captionsBurnedIn !== false) {
-      const url = viewMode === 'split' ? legacy.splitScreenUrl : legacy.exports?.[0]?.url;
-      if (url) {
-        window.open(url, '_blank');
-        return;
-      }
-    }
-    setExportingId(clip.id);
-    try {
-      const r = await api.clips.exportClip(clip.videoUploadId || uploadId, clip.id, {
-        captionStyle,
-        viewMode,
-        addCaptions: !skipCaptions,
-      });
-      if (r.data?.export?.url) window.open(r.data.export.url, '_blank');
-      else showErrorToast('Export failed.');
-    } catch (err) {
-      showErrorToast(err, 'exporting clip');
-    } finally {
-      setTimeout(() => setExportingId(null), 1500);
-    }
-  }
 
   return (
     <>
@@ -74,11 +44,21 @@ export function ClipList({
           open
           onClose={() => setActive(null)}
           clip={active}
-          uploadId={active.videoUploadId || uploadId}
-          onExport={(clipId, viewMode, style, skipCaptions) => {
+          uploadId={active.videoUploadId || uploadId || ''}
+          onExport={(clipId, viewMode, style: CaptionStylePreset, skipCaptions) => {
             const clip = active.id === clipId ? active : null;
             setActive(null);
-            if (clip) void download(clip, viewMode, style, skipCaptions);
+            if (clip) {
+              void downloadClip({
+                clip,
+                fallbackUploadId: uploadId ?? '',
+                viewMode,
+                captionStyle: style,
+                addCaptions: skipCaptions ? false : DEFAULT_CAPTIONS_ENABLED,
+                onStart: setExportingId,
+                onFinish: () => setTimeout(() => setExportingId(null), 1500),
+              });
+            }
           }}
           contentKitId={kitId}
           instagramCaption={instagramCaption}
