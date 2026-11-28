@@ -192,7 +192,8 @@ export default function SubstackEditorModal({
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      // Revoke after the download starts; revoking synchronously can cancel it in Firefox.
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
       console.error('Blog package download failed', err);
       toast.error('Could not download the blog package. Please try again.');
