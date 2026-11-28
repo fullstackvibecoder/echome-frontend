@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { JsonLd } from '@/components/json-ld';
 import { isZoomImportEnabled } from '@/lib/flags';
+import { OFFICE_HOURS_CONFIG, OFFICE_HOURS_ENABLED } from '@/lib/community-config';
 import { WalkthroughVideo } from '@/components/guides/WalkthroughVideo';
 
 export const metadata: Metadata = {
@@ -165,9 +166,11 @@ export default function PlatformOverviewGuidePage() {
             <p>The output sounds like you, not them. EchoMe applies your voice profile to transform their ideas into your style and perspective.</p>
           </Step>
 
-          <Step number={10} title="Weekly office hours">
-            <p>Join live every Wednesday at 11:30 AM ET for support, questions, and tips. Available on the Community page inside EchoMe.</p>
-          </Step>
+          {OFFICE_HOURS_ENABLED && (
+            <Step number={10} title="Weekly office hours">
+              <p>Join live every {OFFICE_HOURS_CONFIG.dayOfWeek} at {OFFICE_HOURS_CONFIG.time} for support, questions, and tips. Available on the Community page inside EchoMe.</p>
+            </Step>
+          )}
         </section>
 
         {/* Related guides */}
