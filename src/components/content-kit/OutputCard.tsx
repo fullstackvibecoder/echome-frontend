@@ -136,7 +136,7 @@ export function OutputCard({
     );
   }
 
-  // Text variant (platform posts, Substack) — compact with platform icon + accent
+  // Text variant (platform posts, blog) — compact with platform icon + accent
   return (
     <button
       type="button"

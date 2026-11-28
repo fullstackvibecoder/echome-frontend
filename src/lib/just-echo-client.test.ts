@@ -69,6 +69,14 @@ describe('just-echo-client', () => {
     });
   });
 
+  it('streamTurn sends outputs only when non-empty', async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, body: null });
+    for await (const ev of streamTurn('c1', 'hi', null, undefined, ['clips', 'blog'])) void ev;
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ message: 'hi', outputs: ['clips', 'blog'] });
+    for await (const ev of streamTurn('c1', 'hi', null, undefined, [])) void ev;
+    expect('outputs' in JSON.parse(fetchMock.mock.calls[1][1].body)).toBe(false);
+  });
+
   it('axios errors become JustEchoHttpError with the response status', async () => {
     api.get.mockRejectedValue({
       message: 'Request failed with status code 404',

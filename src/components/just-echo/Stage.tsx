@@ -4,7 +4,7 @@ import { useRef } from 'react';
 import { CalendarPlus, Clapperboard } from 'lucide-react';
 import { Button } from '@/components/ds/Button';
 import { Tile } from '@/components/ds/Tile';
-import type { HomeSuggestion, PanelTarget } from '@/lib/just-echo-client';
+import type { HomeSuggestion, PanelTarget, RequestedOutput } from '@/lib/just-echo-client';
 import { EchoBox } from './EchoBox';
 import { Thread } from './thread/Thread';
 import type { ThreadItem } from './thread/thread-model';
@@ -18,7 +18,9 @@ export type StageProps = {
   notFound: boolean;
   draft: string;
   setDraft: (v: string) => void;
-  onSend: (t: string) => void;
+  onSend: (t: string, outputs?: RequestedOutput[]) => void | Promise<boolean | void>;
+  /** Changes when the conversation changes, so manual chip picks reset. */
+  chipsResetKey?: string;
   onOpenPanel: (t: PanelTarget) => void;
   onConfirm: (id: string, ok: boolean) => void;
   confirmingId: string | null;
@@ -33,7 +35,7 @@ function partOfDay(): string {
 }
 
 export function Stage(props: StageProps) {
-  const { mode, firstName, suggestions, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew } = props;
+  const { mode, firstName, suggestions, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew, chipsResetKey } = props;
   const boxRef = useRef<HTMLTextAreaElement>(null);
 
   if (mode === 'thread') {
@@ -53,7 +55,7 @@ export function Stage(props: StageProps) {
           <Thread items={items} onOpenPanel={onOpenPanel} onConfirm={onConfirm} confirmingId={confirmingId} />
         </div>
         <div className="p-4">
-          <EchoBox onSend={onSend} disabled={sending} placeholder="Steer it..." autoFocus value={draft} onChange={setDraft} />
+          <EchoBox onSend={onSend} disabled={sending} placeholder="Steer it..." autoFocus value={draft} onChange={setDraft} resetKey={chipsResetKey} />
         </div>
       </div>
     );
@@ -82,6 +84,7 @@ export function Stage(props: StageProps) {
           value={draft}
           onChange={setDraft}
           inputRef={boxRef}
+          resetKey={chipsResetKey}
         />
       </div>
       {tiles.length > 0 && (

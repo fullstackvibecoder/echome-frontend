@@ -203,6 +203,8 @@ export function resolveConfirm(
   );
 }
 
+export type RequestedOutput = 'clips' | 'posts' | 'carousel' | 'blog' | 'reel';
+
 /**
  * POST /echo/conversations/:id/messages, an SSE stream. Throws
  * JustEchoHttpError (402/403/429/404...) before yielding anything.
@@ -212,6 +214,7 @@ export async function* streamTurn(
   message: string,
   panel: PanelTarget | null,
   signal?: AbortSignal,
+  outputs?: RequestedOutput[],
 ): AsyncGenerator<EchoTurnEvent, void, unknown> {
   const auth = await echoAuthHeader();
   const response = await fetch(
@@ -223,7 +226,11 @@ export async function* streamTurn(
         Accept: 'text/event-stream',
         ...auth,
       },
-      body: JSON.stringify(panel ? { message, panel } : { message }),
+      body: JSON.stringify({
+        message,
+        ...(panel ? { panel } : {}),
+        ...(outputs && outputs.length > 0 ? { outputs } : {}),
+      }),
       signal,
     },
   );

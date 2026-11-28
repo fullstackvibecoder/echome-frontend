@@ -15,6 +15,7 @@ import {
   getConversation,
   resolveConfirm,
   streamTurn,
+  type RequestedOutput,
   type PanelTarget,
 } from '@/lib/just-echo-client';
 import {
@@ -37,6 +38,8 @@ interface Options {
   onPanel: (target: PanelTarget) => void;
   onTitle: (id: string, title: string) => void;
   onTurnDone: () => void;
+  /** Echo finished a tool (the event carries no kit id, so this fires for any tool). */
+  onToolDone?: () => void;
 }
 
 function isAbort(err: unknown): boolean {
@@ -54,7 +57,7 @@ export function useConversation(opts: Options): {
   notFound: boolean;
   confirmingId: string | null;
   /** Resolves false when the turn failed before Echo streamed anything. */
-  send: (text: string) => Promise<boolean>;
+  send: (text: string, outputs?: RequestedOutput[]) => Promise<boolean>;
   confirm: (messageId: string, approved: boolean) => Promise<void>;
 } {
   const { conversationId } = opts;
@@ -141,7 +144,7 @@ export function useConversation(opts: Options): {
   }, [jobRunning, conversationId, reload]);
 
   const send = useCallback(
-    async (text: string): Promise<boolean> => {
+    async (text: string, outputs?: RequestedOutput[]): Promise<boolean> => {
       const message = text.trim();
       if (!message || sendingRef.current) return true;
       sendingRef.current = true;
@@ -163,7 +166,7 @@ export function useConversation(opts: Options): {
           optsRef.current.onCreated(id);
         }
         let done = false;
-        for await (const event of streamTurn(id, message, optsRef.current.panel, controller.signal)) {
+        for await (const event of streamTurn(id, message, optsRef.current.panel, controller.signal, outputs)) {
           if (!live()) return true;
           streamed = true;
           if (event.type === 'done') {
@@ -171,6 +174,7 @@ export function useConversation(opts: Options): {
             continue;
           }
           if (event.type === 'panel') optsRef.current.onPanel(event.target);
+          if (event.type === 'tool_done') optsRef.current.onToolDone?.();
           if (event.type === 'title') optsRef.current.onTitle(id, event.title);
           if (event.type === 'error') {
             trailing = appendError([], event.message);
@@ -244,6 +248,7 @@ export function useConversation(opts: Options): {
         }
         setCard(result.state, extra);
         if (result.panel) optsRef.current.onPanel(result.panel);
+        if (result.receipt) optsRef.current.onToolDone?.();
         optsRef.current.onTurnDone();
       } catch {
         if (activeIdRef.current === id) {

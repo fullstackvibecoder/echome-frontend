@@ -10,7 +10,7 @@ import { useThemePref } from '@/hooks/useThemePref';
 import { useConversation } from '@/hooks/just-echo/useConversation';
 import { useConversationList } from '@/hooks/just-echo/useConversationList';
 import { useHomeData } from '@/hooks/just-echo/useHomeData';
-import type { PanelTarget } from '@/lib/just-echo-client';
+import type { PanelTarget, RequestedOutput } from '@/lib/just-echo-client';
 import { ConversationList } from './ConversationList';
 import { Stage } from './Stage';
 import { HomeSide } from './home/HomeSide';
@@ -37,6 +37,10 @@ export function JustEchoApp() {
   const [listOpen, setListOpen] = useState(false);
   const [homeOpen, setHomeOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  // Bumped on every tool_done (the event has no kit id), so an open panel refetches.
+  const [panelRefresh, setPanelRefresh] = useState(0);
+  // Bumped by startNew so the Echo box drops manual chip picks.
+  const [newNonce, setNewNonce] = useState(0);
 
   const list = useConversationList();
   const home = useHomeData();
@@ -105,6 +109,7 @@ export function JustEchoApp() {
     onCreated: (id) => setParams({ c: id }),
     onPanel: openPanel,
     onTitle: list.setTitle,
+    onToolDone: () => setPanelRefresh((n) => n + 1),
     onTurnDone: () => {
       void list.refresh();
       void home.refresh();
@@ -114,10 +119,11 @@ export function JustEchoApp() {
   // Clear the box as soon as a message goes out. If it failed before Echo
   // streamed anything, put the text back, but only into a box still left empty.
   const sendDraft = useCallback(
-    (text: string) => {
+    (text: string, outputs?: RequestedOutput[]) => {
       setDraft('');
-      void conv.send(text).then((ok) => {
+      return conv.send(text, outputs).then((ok) => {
         if (ok === false) setDraft((cur) => (cur === '' ? text : cur));
+        return ok;
       });
     },
     [conv],
@@ -125,6 +131,7 @@ export function JustEchoApp() {
 
   const startNew = useCallback(() => {
     setDraft('');
+    setNewNonce((n) => n + 1);
     setPanel(null);
     setListOpen(false);
     setHomeOpen(false);
@@ -203,6 +210,7 @@ export function JustEchoApp() {
             draft={draft}
             setDraft={setDraft}
             onSend={sendDraft}
+            chipsResetKey={`${conversationId ?? 'new'}:${newNonce}`}
             onOpenPanel={openPanel}
             onConfirm={(id, ok) => void conv.confirm(id, ok)}
             confirmingId={conv.confirmingId}
@@ -224,7 +232,7 @@ export function JustEchoApp() {
             </div>
           )}
           {panel ? (
-            <PanelHost target={panel} onClose={closePanel} />
+            <PanelHost target={panel} onClose={closePanel} refreshKey={panelRefresh} />
           ) : home.loading ? (
             <div className="flex flex-col gap-3" aria-hidden="true">
               {SIDE_SKELETON.map((h, i) => (

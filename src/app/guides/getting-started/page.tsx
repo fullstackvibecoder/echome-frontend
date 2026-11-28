@@ -87,7 +87,7 @@ export default function GettingStartedGuidePage() {
             </ul>
             <p className="mt-2"><strong className="text-text-primary">Written Content:</strong></p>
             <ul className="list-disc list-inside mt-1 space-y-1">
-              <li>Blog draft (opens as a Substack article)</li>
+              <li>Search-ready blog (opens in the blog editor)</li>
               <li>LinkedIn post</li>
               <li>X post</li>
               <li>TikTok caption</li>

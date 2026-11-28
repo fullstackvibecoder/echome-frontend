@@ -70,17 +70,17 @@ export default function ContentKitsGuidePage() {
           </Step>
 
           <Step number={4} title="Browse Written Content">
-            <p>The Written Content section contains your blog draft (a Substack card), plus tabs for LinkedIn, Twitter/X, Email, TikTok, YouTube, and Video Script. The Instagram caption is not a tab. It sits with the carousel and clips as their Post caption.</p>
+            <p>The Written Content section contains your Search-ready blog (written to get found on Google and in AI answers), plus tabs for LinkedIn, Twitter/X, Email, TikTok, YouTube, and Video Script. The Instagram caption is not a tab. It sits with the carousel and clips as their Post caption.</p>
             <img
               src="/guide-screenshots/substack-article.png"
-              alt="Substack article editor with Copy for Substack"
+              alt="Search-ready blog editor with copy and download options"
               className="w-full rounded-xl border border-border mt-4"
             />
             <Tip>Each piece of content is written in your voice, trained from your previous uploads and knowledge base.</Tip>
           </Step>
 
           <Step number={5} title="Edit any post">
-            <p>Click on any piece of written content to edit it directly. Pick a tab (LinkedIn, Twitter/X, Email, TikTok, YouTube, or Video Script), edit the text, then click Save. Regenerate rewrites the post, and Copy copies it. The blog draft opens in the Substack Article editor, where you can Copy for Substack or Copy as Markdown. To edit an Instagram caption, open the carousel or clip and change its Post caption.</p>
+            <p>Click on any piece of written content to edit it directly. Pick a tab (LinkedIn, Twitter/X, Email, TikTok, YouTube, or Video Script), edit the text, then click Save. Regenerate rewrites the post, and Copy copies it. The blog opens in the Search-ready blog editor, where you can copy it for Substack or as Markdown, copy its SEO details, or download the blog package. Blogs made before SEO details existed show a note to regenerate them. To edit an Instagram caption, open the carousel or clip and change its Post caption.</p>
             <img
               src="/guide-screenshots/post-editor.png"
               alt="Platform tabs with Save, Regenerate, Copy, Post now, Schedule"

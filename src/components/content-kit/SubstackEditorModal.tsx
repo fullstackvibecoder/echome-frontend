@@ -5,7 +5,9 @@ import ReactMarkdown from 'react-markdown';
 import { X, Loader2, Check, Copy, RefreshCw, Save, ImageIcon, Download } from 'lucide-react';
 import { copyAsRichText, copyAsPlainText } from '@/lib/clipboard';
 import { downloadImage } from '@/lib/download';
+import { toast } from 'sonner';
 import api from '@/lib/api-client';
+import type { BlogSeo } from '@/lib/api-client';
 import type { GeneratedImage } from '@/types';
 
 interface SubstackEditorModalProps {
@@ -15,11 +17,54 @@ interface SubstackEditorModalProps {
   title: string;
   contentKitId: string;
   onContentUpdate: (newContent: string) => void;
+  /** null/undefined = old kit with no SEO details */
+  blogSeo?: BlogSeo | null;
 }
 
 interface Section {
   header: string;
   content: string;
+}
+
+function buildArticleJsonLd(seo: BlogSeo, title: string): string {
+  return JSON.stringify(
+    {
+      '@context': 'https://schema.org',
+      '@type': 'Article',
+      headline: seo.seoTitle || title,
+      description: seo.metaDescription,
+      keywords: [seo.primaryKeyword, ...(seo.relatedKeywords || [])].filter(Boolean).join(', '),
+    },
+    null,
+    2,
+  );
+}
+
+function SeoRow({ label, value }: { label: string; value?: string | null }) {
+  const [copied, setCopied] = useState(false);
+  if (!value) return null;
+  const handleCopy = async () => {
+    if (await copyAsPlainText(value)) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  };
+  return (
+    <div className="flex items-start justify-between gap-2">
+      <div className="min-w-0">
+        <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">{label}</p>
+        <p className="text-sm text-foreground break-words">{value}</p>
+      </div>
+      <button
+        type="button"
+        onClick={handleCopy}
+        aria-label={`Copy ${label}`}
+        className="shrink-0 rounded-lg p-1.5 text-muted-foreground hover:bg-background hover:text-foreground transition-colors"
+      >
+        {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+      </button>
+    </div>
+  );
 }
 
 function splitIntoSections(markdown: string): Section[] {
@@ -56,6 +101,7 @@ export default function SubstackEditorModal({
   title,
   contentKitId,
   onContentUpdate,
+  blogSeo,
 }: SubstackEditorModalProps) {
   const [sections, setSections] = useState<Section[]>([]);
   const [richCopied, setRichCopied] = useState(false);
@@ -65,6 +111,7 @@ export default function SubstackEditorModal({
   const [error, setError] = useState<string | null>(null);
   const [headerImage, setHeaderImage] = useState<GeneratedImage | null>(null);
   const [generatingImage, setGeneratingImage] = useState(false);
+  const [downloadingPackage, setDownloadingPackage] = useState(false);
 
   const backdropRef = useRef<HTMLDivElement>(null);
 
@@ -134,6 +181,27 @@ export default function SubstackEditorModal({
     }
   };
 
+  const handleDownloadPackage = async () => {
+    setDownloadingPackage(true);
+    try {
+      const { blob, filename } = await api.contentKits.downloadBlogPackage(contentKitId, blogSeo?.slug);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      // Revoke after the download starts; revoking synchronously can cancel it in Firefox.
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      console.error('Blog package download failed', err);
+      toast.error('Could not download the blog package. Please try again.');
+    } finally {
+      setDownloadingPackage(false);
+    }
+  };
+
   const handleSave = async () => {
     setSaving(true);
     setError(null);
@@ -173,6 +241,8 @@ export default function SubstackEditorModal({
   return (
     <div
       ref={backdropRef}
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-200"
       onClick={handleBackdropClick}
     >
@@ -231,7 +301,12 @@ export default function SubstackEditorModal({
           <div className="flex flex-col gap-4 p-6 lg:w-1/2 overflow-y-auto">
             {/* Header */}
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-foreground">Substack Article</h2>
+              <div>
+                <h2 className="text-lg font-semibold text-foreground">Search-ready blog</h2>
+                <p className="text-xs text-muted-foreground">
+                  Written to get found on Google and in AI answers (SEO, AEO, GEO)
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={onClose}
@@ -250,7 +325,7 @@ export default function SubstackEditorModal({
                   <div className="absolute bottom-2 right-2 flex gap-2">
                     <button
                       type="button"
-                      onClick={() => downloadImage(headerImage.publicUrl, `substack-header-${Date.now()}.png`)}
+                      onClick={() => downloadImage(headerImage.publicUrl, `blog-header-${Date.now()}.png`)}
                       className="p-1.5 rounded-lg bg-black/50 text-white hover:bg-black/70 transition-colors"
                     >
                       <Download className="w-4 h-4" />
@@ -279,6 +354,37 @@ export default function SubstackEditorModal({
                   )}
                 </button>
               )}
+            </div>
+
+            {/* SEO details */}
+            <div className="space-y-3 rounded-lg border border-border bg-background/50 p-3">
+              <h3 className="text-sm font-semibold text-foreground">SEO</h3>
+              {blogSeo ? (
+                <>
+                  <SeoRow label="SEO title" value={blogSeo.seoTitle} />
+                  <SeoRow label="Meta description" value={blogSeo.metaDescription} />
+                  <SeoRow label="Slug" value={blogSeo.slug} />
+                  <SeoRow label="Primary keyword" value={blogSeo.primaryKeyword} />
+                  {blogSeo.relatedKeywords?.length > 0 && (
+                    <SeoRow label="Related keywords" value={blogSeo.relatedKeywords.join(', ')} />
+                  )}
+                  <SeoRow label="Image alt text" value={blogSeo.imageAlt} />
+                  <SeoRow label="JSON-LD" value={buildArticleJsonLd(blogSeo, title)} />
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  SEO details are added to new blogs. Regenerate this one to get them.
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={handleDownloadPackage}
+                disabled={downloadingPackage}
+                className="flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-2 text-sm font-medium text-foreground hover:bg-card transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {downloadingPackage ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                Download blog package
+              </button>
             </div>
 
             {/* Section editors */}

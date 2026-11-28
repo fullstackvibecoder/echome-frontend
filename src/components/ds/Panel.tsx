@@ -16,6 +16,8 @@ export function Panel({ title, onClose, actions, children, className }: PanelPro
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (e.key !== 'Escape') return;
     if (e.defaultPrevented || e.nativeEvent.isComposing) return;
+    // Editor modals render inside the panel; Escape there closes the modal, not the panel.
+    if ((e.target as Element | null)?.closest?.('[role="dialog"], [aria-modal="true"]')) return;
     onClose();
   };
   return (

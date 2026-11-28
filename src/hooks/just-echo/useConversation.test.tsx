@@ -103,7 +103,7 @@ describe('useConversation sending', () => {
 
     expect(createConversation).toHaveBeenCalledTimes(1);
     expect(cb.onCreated).toHaveBeenCalledWith('new1');
-    expect(streamTurn).toHaveBeenCalledWith('new1', 'hi', { kind: 'voice' }, expect.any(AbortSignal));
+    expect(streamTurn).toHaveBeenCalledWith('new1', 'hi', { kind: 'voice' }, expect.any(AbortSignal), undefined);
     const created = cb.onCreated.mock.invocationCallOrder[0];
     expect(vi.mocked(createConversation).mock.invocationCallOrder[0]).toBeLessThan(created);
     expect(created).toBeLessThan(vi.mocked(streamTurn).mock.invocationCallOrder[0]);
