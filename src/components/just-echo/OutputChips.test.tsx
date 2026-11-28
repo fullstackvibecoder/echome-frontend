@@ -13,4 +13,9 @@ describe('OutputChips', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Blog' }));
     expect(onToggle).toHaveBeenCalledWith('blog');
   });
+
+  it('shows an optional hint', () => {
+    render(<OutputChips selected={[]} onToggle={() => {}} />);
+    expect(screen.getByText('Optional: pick what to make')).toBeInTheDocument();
+  });
 });

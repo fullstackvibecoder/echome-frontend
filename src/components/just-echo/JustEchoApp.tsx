@@ -39,6 +39,8 @@ export function JustEchoApp() {
   const [searchOpen, setSearchOpen] = useState(false);
   // Bumped on every tool_done (the event has no kit id), so an open panel refetches.
   const [panelRefresh, setPanelRefresh] = useState(0);
+  // Bumped by startNew so the Echo box drops manual chip picks.
+  const [newNonce, setNewNonce] = useState(0);
 
   const list = useConversationList();
   const home = useHomeData();
@@ -119,8 +121,9 @@ export function JustEchoApp() {
   const sendDraft = useCallback(
     (text: string, outputs?: RequestedOutput[]) => {
       setDraft('');
-      void conv.send(text, outputs).then((ok) => {
+      return conv.send(text, outputs).then((ok) => {
         if (ok === false) setDraft((cur) => (cur === '' ? text : cur));
+        return ok;
       });
     },
     [conv],
@@ -128,6 +131,7 @@ export function JustEchoApp() {
 
   const startNew = useCallback(() => {
     setDraft('');
+    setNewNonce((n) => n + 1);
     setPanel(null);
     setListOpen(false);
     setHomeOpen(false);
@@ -206,6 +210,7 @@ export function JustEchoApp() {
             draft={draft}
             setDraft={setDraft}
             onSend={sendDraft}
+            chipsResetKey={`${conversationId ?? 'new'}:${newNonce}`}
             onOpenPanel={openPanel}
             onConfirm={(id, ok) => void conv.confirm(id, ok)}
             confirmingId={conv.confirmingId}

@@ -2,17 +2,18 @@ import type { RequestedOutput } from '@/lib/just-echo-client';
 
 export const OUTPUT_ORDER: RequestedOutput[] = ['clips', 'posts', 'carousel', 'blog', 'reel'];
 
-// Word-boundary, case-insensitive. `cut` is deliberately not a clips word:
+// Explicit phrases only, so casual words ("tell me everything", "post this later")
+// never pick outputs. Word-boundary, case-insensitive. `cut` is deliberately not a clips word:
 // "cutting costs" / "cut the intro" are ordinary phrases, not output requests.
 const PATTERNS: Record<RequestedOutput, RegExp> = {
   clips: /\bclips?\b/i,
-  posts: /\b(posts?|linkedin|tweets?|captions?)\b/i,
-  carousel: /\b(carousels?|slides)\b/i,
-  blog: /\b(blogs?|articles?|seo)\b/i,
+  posts: /\bposts\b/i,
+  carousel: /\bcarousels?\b/i,
+  blog: /\bblogs?\b/i,
   reel: /\breels?\b/i,
 };
 
-const FULL_KIT = /\b(full kit|everything|kit)\b/i;
+const FULL_KIT = /\b(full|whole) kit\b/i;
 
 /** Guesses which outputs the typed text is asking for. Returns [] when nothing matches. */
 export function inferOutputs(text: string): RequestedOutput[] {

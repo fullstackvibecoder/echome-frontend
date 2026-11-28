@@ -2,11 +2,12 @@ import { describe, it, expect, vi } from 'vitest';
 import { useState } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { RequestedOutput } from '@/lib/just-echo-client';
 import { EchoBox } from './EchoBox';
 
-function Harness({ onSend, disabled = false, initial = '' }: { onSend: (t: string) => void; disabled?: boolean; initial?: string }) {
+function Harness({ onSend, disabled = false, initial = '', resetKey }: { onSend: (t: string, o?: RequestedOutput[]) => void | Promise<boolean | void>; disabled?: boolean; initial?: string; resetKey?: string }) {
   const [v, setV] = useState(initial);
-  return <EchoBox onSend={onSend} disabled={disabled} placeholder="Ask Echo" value={v} onChange={setV} />;
+  return <EchoBox onSend={onSend} disabled={disabled} placeholder="Ask Echo" value={v} onChange={setV} resetKey={resetKey} />;
 }
 
 describe('EchoBox', () => {
@@ -97,5 +98,33 @@ describe('EchoBox', () => {
     await user.type(screen.getByPlaceholderText('Ask Echo'), 'hi there{Enter}');
     expect(onSend).toHaveBeenCalledWith('hi there');
     expect(onSend.mock.calls[0]).toHaveLength(1);
+  });
+
+  it('chips_reset_on_new_conversation', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Harness onSend={vi.fn()} resetKey="a" />);
+    await user.click(screen.getByRole('button', { name: 'Blog' }));
+    expect(pressed('Blog')).toBe('true');
+    rerender(<Harness onSend={vi.fn()} resetKey="b" />);
+    expect(pressed('Blog')).toBe('false');
+  });
+
+  it('chips_restored_when_send_fails', async () => {
+    const user = userEvent.setup();
+    render(<Harness onSend={vi.fn().mockResolvedValue(false)} />);
+    await user.type(screen.getByPlaceholderText('Ask Echo'), 'hello');
+    await user.click(screen.getByRole('button', { name: 'Carousel' }));
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await vi.waitFor(() => expect(pressed('Carousel')).toBe('true'));
+  });
+
+  it('chips_stay_cleared_when_send_succeeds', async () => {
+    const user = userEvent.setup();
+    render(<Harness onSend={vi.fn().mockResolvedValue(true)} />);
+    await user.type(screen.getByPlaceholderText('Ask Echo'), 'hello');
+    await user.click(screen.getByRole('button', { name: 'Carousel' }));
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await Promise.resolve();
+    expect(pressed('Carousel')).toBe('false');
   });
 });
