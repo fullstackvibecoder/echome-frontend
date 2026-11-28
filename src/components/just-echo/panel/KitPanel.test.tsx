@@ -36,6 +36,17 @@ function kitResponse(requestedOutputs: string[] | null) {
 
 beforeEach(() => get.mockReset());
 
+function emptyKit(requestedOutputs: string[] | null) {
+  return {
+    success: true,
+    data: {
+      kit: { id: 'k1', title: 'Reel kit', requestedOutputs, carouselStatus: 'none' },
+      clips: [],
+      carousel: null,
+    },
+  };
+}
+
 describe('KitPanel', () => {
   it('kit_panel_null_requested_outputs_shows_all', async () => {
     get.mockResolvedValue(kitResponse(null));
@@ -73,5 +84,19 @@ describe('KitPanel', () => {
     await screen.findByText('My kit');
     rerender(<KitPanel kitId="k1" refreshKey={1} />);
     await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+  });
+
+  it('reel_only_kit_links_to_full_page', async () => {
+    get.mockResolvedValue(emptyKit(['reel']));
+    render(<KitPanel kitId="k1" refreshKey={0} />);
+    expect(await screen.findByText('Your reel is made on the full kit page.')).toBeInTheDocument();
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/app/library/k1');
+    expect(screen.queryByText(/still working/)).toBeNull();
+  });
+
+  it('kit_panel_shows_still_working_while_requested_outputs_are_empty', async () => {
+    get.mockResolvedValue(emptyKit(['blog']));
+    render(<KitPanel kitId="k1" refreshKey={0} />);
+    expect(await screen.findByText(/still working/)).toBeInTheDocument();
   });
 });

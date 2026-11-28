@@ -6,6 +6,8 @@ import { api } from '@/lib/api-client';
 import { OutputCard } from '@/components/content-kit/OutputCard';
 import { InlineWrittenContent } from '@/components/content-kit/InlineWrittenContent';
 import SubstackEditorModal from '@/components/content-kit/SubstackEditorModal';
+import Link from 'next/link';
+import type { RequestedOutput } from '@/lib/just-echo-client';
 import { hidesInstagramPost, visibleOutputs } from '@/lib/just-echo/visible-outputs';
 import { CarouselEditorHost } from './CarouselEditorHost';
 import { ClipList } from './ClipList';
@@ -15,6 +17,28 @@ import { usePanelData } from './usePanelData';
 type KitData = Awaited<ReturnType<typeof api.contentKits.get>>['data'];
 
 const POST_FIELDS = ['contentLinkedin', 'contentTwitter', 'contentTiktok', 'contentYoutube', 'contentEmail', 'contentVideoScript'] as const;
+
+/** True while a requested output of this kit has not shown up yet. */
+function kitPending(data: KitData): boolean {
+  const { kit, clips, carousel } = data;
+  const requested = kit.requestedOutputs ?? null;
+  const show = visibleOutputs(requested);
+  const hasCarousel = !!carousel?.slides?.length;
+  const status = kit.carouselStatus ?? 'none';
+  if (show.carousel && !hasCarousel && (status === 'pending' || status === 'processing')) return true;
+  if (!requested || isReelOnly(requested)) return false;
+  const hasPosts = POST_FIELDS.some((f) => kit[f]?.trim());
+  return !(
+    (show.clips && clips.length > 0) ||
+    (show.carousel && hasCarousel) ||
+    (show.blog && !!kit.contentBlog) ||
+    (show.posts && (hasPosts || !!kit.contentInstagram?.trim()))
+  );
+}
+
+function isReelOnly(requested: RequestedOutput[]): boolean {
+  return requested.length > 0 && requested.every((o) => o === 'reel');
+}
 
 export function KitPanel({ kitId, refreshKey }: { kitId: string; refreshKey: number }) {
   const router = useRouter();
@@ -26,6 +50,7 @@ export function KitPanel({ kitId, refreshKey }: { kitId: string; refreshKey: num
     },
     kitId,
     refreshKey,
+    kitPending,
   );
   const [carouselOpen, setCarouselOpen] = useState(false);
   const [blogOpen, setBlogOpen] = useState(false);
@@ -123,7 +148,17 @@ export function KitPanel({ kitId, refreshKey }: { kitId: string; refreshKey: num
         </PanelSection>
       )}
 
-      {!sections.some(Boolean) && <PanelNote>Echo is still working on this. It shows up here when it is ready.</PanelNote>}
+      {!sections.some(Boolean) &&
+        (requested && isReelOnly(requested) ? (
+          <PanelNote>
+            Your reel is made on the full kit page.{' '}
+            <Link href={`/app/library/${encodeURIComponent(kit.id)}`} className="underline">
+              Open the kit
+            </Link>
+          </PanelNote>
+        ) : (
+          <PanelNote>Echo is still working on this. It shows up here when it is ready.</PanelNote>
+        ))}
 
       {hasCarousel && (
         <CarouselEditorHost
