@@ -660,10 +660,10 @@ export default function ContentKitDetailContent() {
               </div>
 
               <div className="space-y-4">
-                {/* Substack card — opens modal */}
+                {/* Search-ready blog card — opens modal */}
                 {detail?.contentKit?.contentBlog && (
                   <OutputCard
-                    title="Substack"
+                    title="Search-ready blog"
                     platform="substack"
                     variant="text"
                     thumbnailFallback={detail.contentKit.contentBlog.slice(0, 150)}
@@ -795,7 +795,7 @@ export default function ContentKitDetailContent() {
         </div>
       )}
 
-      {/* Substack Editor Modal */}
+      {/* Search-ready blog editor modal */}
       <SubstackEditorModal
         open={substackModalOpen}
         onClose={() => setSubstackModalOpen(false)}
@@ -803,6 +803,7 @@ export default function ContentKitDetailContent() {
         title={detail?.contentKit?.title || 'Untitled'}
         contentKitId={detail?.contentKit?.id || id}
         onContentUpdate={() => refresh()}
+        blogSeo={detail?.contentKit?.blogSeo ?? null}
       />
 
       {/* Clip Editor Modal */}

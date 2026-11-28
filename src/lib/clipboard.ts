@@ -1,6 +1,6 @@
 /**
- * Copy content as rich text HTML to clipboard. When pasted into Substack
- * (ProseMirror-based), formatting is preserved: headings, bold, blockquotes, lists.
+ * Copy content as rich text HTML to clipboard. When pasted into a rich text editor
+ * such as Substack (ProseMirror-based), formatting is preserved: headings, bold, blockquotes, lists.
  * Falls back to plain text if Clipboard API isn't available.
  */
 export async function copyAsRichText(markdown: string): Promise<boolean> {

@@ -144,6 +144,7 @@ export function KitPanel({ kitId, refreshKey }: { kitId: string; refreshKey: num
           title={kit.title || 'Untitled'}
           contentKitId={kit.id}
           onContentUpdate={reload}
+          blogSeo={kit.blogSeo ?? null}
         />
       )}
     </div>

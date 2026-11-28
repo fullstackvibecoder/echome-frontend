@@ -2511,6 +2511,20 @@ export const api = {
 
   // -------- CONTENT KITS --------
   contentKits: {
+    /** Download the search-ready blog package (ZIP). Sends the user's auth header via the shared client. */
+    downloadBlogPackage: async (kitId: string, fallbackSlug?: string) => {
+      const response = await apiClient.get(`/content-kits/${encodeURIComponent(kitId)}/blog-package`, {
+        responseType: 'blob',
+        timeout: 60000,
+      });
+      const disposition = String(response.headers?.['content-disposition'] ?? '');
+      const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition);
+      const filename = match?.[1]
+        ? decodeURIComponent(match[1])
+        : `${fallbackSlug || 'blog'}-blog-package.zip`;
+      return { blob: response.data as Blob, filename };
+    },
+
     /** Get content kit with full data */
     get: async (kitId: string) => {
       const response = await apiClient.get(`/content-kits/${kitId}`);
@@ -2537,6 +2551,7 @@ export const api = {
         clipsStatus: k.clips_status ?? 'none',
         inputType: k.input_type ?? 'text',
         requestedOutputs: Array.isArray(k.requested_outputs) ? k.requested_outputs : null,
+        blogSeo: k.blog_seo && typeof k.blog_seo === 'object' ? k.blog_seo : null,
         thumbnailUrl: k.thumbnail_url ?? undefined,
         createdAt: k.created_at,
         updatedAt: k.updated_at ?? k.created_at,
@@ -5044,6 +5059,15 @@ export interface ClipTrimStatus {
   media: { url: string; thumbnailUrl: string | null };
 }
 
+export interface BlogSeo {
+  seoTitle: string;
+  metaDescription: string;
+  slug: string;
+  primaryKeyword: string;
+  relatedKeywords: string[];
+  imageAlt: string;
+}
+
 export interface ContentKit {
   id: string;
   userId: string;
@@ -5068,6 +5092,8 @@ export interface ContentKit {
   inputType?: string;
   /** What the user asked for. null = old kit, show every output. */
   requestedOutputs?: Array<'clips' | 'posts' | 'carousel' | 'blog' | 'reel'> | null;
+  /** Search-ready blog metadata. null = old kit generated before SEO details existed. */
+  blogSeo?: BlogSeo | null;
   thumbnailUrl?: string;
   createdAt: string;
   updatedAt: string;
