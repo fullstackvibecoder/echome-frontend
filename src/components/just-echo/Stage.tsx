@@ -1,10 +1,11 @@
 'use client';
 
-import { useRef } from 'react';
+import { useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { CalendarPlus, Clapperboard } from 'lucide-react';
 import { Button } from '@/components/ds/Button';
 import { Tile } from '@/components/ds/Tile';
 import type { HomeSuggestion, PanelTarget, RequestedOutput } from '@/lib/just-echo-client';
+import { inferOutputs } from '@/lib/just-echo/infer-outputs';
 import { EchoBox } from './EchoBox';
 import { Thread } from './thread/Thread';
 import type { ThreadItem } from './thread/thread-model';
@@ -25,7 +26,39 @@ export type StageProps = {
   onConfirm: (id: string, ok: boolean) => void;
   confirmingId: string | null;
   onNew: () => void;
+  /** Video upload from the Echo box or a file dropped on the Stage. Omit to hide both. */
+  onVideo?: (file: File, outputs: RequestedOutput[]) => void;
+  videoProgress?: number | null;
+  videoHint?: string | null;
 };
+
+function DropZone({ onFile, children }: { onFile?: (file: File) => void; children: ReactNode }) {
+  const [over, setOver] = useState(false);
+  if (!onFile) return <>{children}</>;
+  const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+  return (
+    <div
+      className={`h-full ${over ? 'outline-2 -outline-offset-8 outline-dashed outline-[var(--je-accent)]' : ''}`}
+      onDragOver={(e) => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+      }}
+      onDrop={(e) => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        setOver(false);
+        const file = e.dataTransfer.files?.[0];
+        if (file) onFile(file);
+      }}
+    >
+      {children}
+    </div>
+  );
+}
 
 function partOfDay(): string {
   const h = new Date().getHours();
@@ -35,7 +68,9 @@ function partOfDay(): string {
 }
 
 export function Stage(props: StageProps) {
-  const { mode, firstName, suggestions, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew, chipsResetKey } = props;
+  const { mode, firstName, suggestions, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew, chipsResetKey, onVideo, videoProgress, videoHint } = props;
+  const dropped = onVideo ? (file: File) => onVideo(file, inferOutputs(draft)) : undefined;
+  const videoProps = { onAttachVideo: onVideo, videoProgress, videoHint };
   const boxRef = useRef<HTMLTextAreaElement>(null);
 
   if (mode === 'thread') {
@@ -50,14 +85,16 @@ export function Stage(props: StageProps) {
       );
     }
     return (
-      <div className="flex h-full min-h-0 flex-col">
-        <div className="min-h-0 flex-1">
-          <Thread items={items} onOpenPanel={onOpenPanel} onConfirm={onConfirm} confirmingId={confirmingId} />
+      <DropZone onFile={dropped}>
+        <div className="flex h-full min-h-0 flex-col">
+          <div className="min-h-0 flex-1">
+            <Thread items={items} onOpenPanel={onOpenPanel} onConfirm={onConfirm} confirmingId={confirmingId} />
+          </div>
+          <div className="p-4">
+            <EchoBox onSend={onSend} disabled={sending} placeholder="Steer it..." autoFocus value={draft} onChange={setDraft} resetKey={chipsResetKey} {...videoProps} />
+          </div>
         </div>
-        <div className="p-4">
-          <EchoBox onSend={onSend} disabled={sending} placeholder="Steer it..." autoFocus value={draft} onChange={setDraft} resetKey={chipsResetKey} />
-        </div>
-      </div>
+      </DropZone>
     );
   }
 
@@ -70,6 +107,7 @@ export function Stage(props: StageProps) {
   }
 
   return (
+    <DropZone onFile={dropped}>
     <div className="flex h-full flex-col items-center justify-center gap-6 overflow-y-auto p-6">
       <h1 className="text-center text-[36px] font-black leading-[1.1] tracking-[-0.04em]">
         <span className="block">{greeting}</span>
@@ -85,6 +123,7 @@ export function Stage(props: StageProps) {
           onChange={setDraft}
           inputRef={boxRef}
           resetKey={chipsResetKey}
+          {...videoProps}
         />
       </div>
       {tiles.length > 0 && (
@@ -95,6 +134,7 @@ export function Stage(props: StageProps) {
         </div>
       )}
     </div>
+    </DropZone>
   );
 }
 

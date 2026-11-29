@@ -10,6 +10,7 @@ import { useThemePref } from '@/hooks/useThemePref';
 import { useConversation } from '@/hooks/just-echo/useConversation';
 import { useConversationList } from '@/hooks/just-echo/useConversationList';
 import { useHomeData } from '@/hooks/just-echo/useHomeData';
+import { formatDuration, useEchoVideoUpload } from '@/hooks/just-echo/useEchoVideoUpload';
 import type { PanelTarget, RequestedOutput } from '@/lib/just-echo-client';
 import { ConversationList } from './ConversationList';
 import { Stage } from './Stage';
@@ -129,6 +130,28 @@ export function JustEchoApp() {
     [conv],
   );
 
+  const videoRowRef = useRef('');
+  const upload = useEchoVideoUpload({
+    getConversationId: conv.ensureConversation,
+    onAccepted: (file, seconds) => {
+      videoRowRef.current = seconds === null ? file.name : `${file.name} (${formatDuration(seconds)})`;
+      conv.appendUser(videoRowRef.current);
+    },
+  });
+  const attachVideo = useCallback(
+    async (file: File, outputs: RequestedOutput[]) => {
+      const result = await upload.start(file, outputs);
+      if ('error' in result) {
+        conv.appendNotice(result.error === 'upgrade' ? 'upgrade' : 'error', result.message);
+        return;
+      }
+      await conv.refresh(videoRowRef.current);
+      void list.refresh();
+      void home.refresh();
+    },
+    [upload, conv, list, home],
+  );
+
   const startNew = useCallback(() => {
     setDraft('');
     setNewNonce((n) => n + 1);
@@ -215,6 +238,9 @@ export function JustEchoApp() {
             onConfirm={(id, ok) => void conv.confirm(id, ok)}
             confirmingId={conv.confirmingId}
             onNew={startNew}
+            onVideo={(f, o) => void attachVideo(f, o)}
+            videoProgress={upload.progress}
+            videoHint={upload.durationHint}
           />
         </main>
 

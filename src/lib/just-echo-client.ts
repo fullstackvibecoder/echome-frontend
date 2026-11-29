@@ -251,3 +251,21 @@ export async function* streamTurn(
   if (!response.body) return;
   yield* readSSE<EchoTurnEvent>(response.body);
 }
+
+/**
+ * POST /echo/conversations/:id/video-jobs. Attaches an uploaded video to the
+ * conversation as a job. 404 when the conversation or upload is not the
+ * caller's, 409 when that upload is already attached.
+ */
+export function attachVideoJob(
+  conversationId: string,
+  uploadId: string,
+  outputs?: RequestedOutput[],
+): Promise<{ event: unknown }> {
+  return call<{ event: unknown }>(() =>
+    apiClient.post(`/echo/conversations/${encodeURIComponent(conversationId)}/video-jobs`, {
+      uploadId,
+      ...(outputs && outputs.length > 0 ? { outputs } : {}),
+    }),
+  );
+}

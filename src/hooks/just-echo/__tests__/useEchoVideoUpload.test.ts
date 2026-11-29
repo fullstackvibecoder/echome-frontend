@@ -1,0 +1,124 @@
+import { renderHook, act } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const calls: string[] = [];
+const upload = vi.fn();
+const process = vi.fn();
+vi.mock('@/lib/api-client', () => ({
+  api: { clips: { upload: (...a: unknown[]) => upload(...a), process: (...a: unknown[]) => process(...a) } },
+}));
+const duration = vi.fn();
+vi.mock('@/lib/video-duration', async (orig) => ({
+  ...(await orig<typeof import('@/lib/video-duration')>()),
+  getVideoDurationSeconds: (...a: unknown[]) => duration(...a),
+}));
+const attach = vi.fn();
+vi.mock('@/lib/just-echo-client', () => ({
+  attachVideoJob: (...a: unknown[]) => attach(...a),
+}));
+
+import { useEchoVideoUpload } from '../useEchoVideoUpload';
+
+const video = () => new File(['x'], 'talk.mp4', { type: 'video/mp4' });
+
+beforeEach(() => {
+  calls.length = 0;
+  vi.clearAllMocks();
+  duration.mockResolvedValue(600);
+  upload.mockImplementation(async () => {
+    calls.push('upload');
+    return { success: true, data: { upload: { id: 'up1' } } };
+  });
+  process.mockImplementation(async () => {
+    calls.push('process');
+    return { success: true, data: { jobId: 'j1' } };
+  });
+  attach.mockImplementation(async () => {
+    calls.push('attach');
+    return { event: {} };
+  });
+});
+
+describe('useEchoVideoUpload', () => {
+  it('uploads, processes with the outputs, then attaches, in that order', async () => {
+    const getConversationId = vi.fn().mockResolvedValue('c1');
+    const onAccepted = vi.fn();
+    const { result } = renderHook(() => useEchoVideoUpload({ getConversationId, onAccepted }));
+    let res: unknown;
+    await act(async () => {
+      res = await result.current.start(video(), ['clips']);
+    });
+    expect(res).toEqual({ uploadId: 'up1' });
+    expect(calls).toEqual(['upload', 'process', 'attach']);
+    expect(upload.mock.calls[0][0]).toMatchObject({ sourceType: 'upload' });
+    expect(process).toHaveBeenCalledWith('up1', { generateContent: false });
+    expect(attach).toHaveBeenCalledWith('c1', 'up1', ['clips']);
+    expect(onAccepted).toHaveBeenCalledWith(expect.any(File), 600);
+    expect(result.current.durationHint).toBeNull();
+  });
+
+  it('returns upgrade on a 402 and calls no upload endpoint', async () => {
+    const getConversationId = vi.fn().mockRejectedValue({ status: 402, message: 'pay' });
+    const { result } = renderHook(() => useEchoVideoUpload({ getConversationId }));
+    let res: unknown;
+    await act(async () => {
+      res = await result.current.start(video(), []);
+    });
+    expect(res).toMatchObject({ error: 'upgrade' });
+    expect(upload).not.toHaveBeenCalled();
+    expect(process).not.toHaveBeenCalled();
+  });
+
+  it('maps a 403 from the upload to limit', async () => {
+    upload.mockRejectedValue({ response: { status: 403, data: { error: { message: 'Out of video minutes.' } } } });
+    const { result } = renderHook(() => useEchoVideoUpload({ getConversationId: async () => 'c1' }));
+    let res: unknown;
+    await act(async () => {
+      res = await result.current.start(video(), []);
+    });
+    expect(res).toEqual({ error: 'limit', message: 'Out of video minutes.' });
+    expect(attach).not.toHaveBeenCalled();
+  });
+
+  it('sets the duration hint for a 2 minute file but does not block it', async () => {
+    duration.mockResolvedValue(120);
+    const { result } = renderHook(() => useEchoVideoUpload({ getConversationId: async () => 'c1' }));
+    await act(async () => {
+      await result.current.start(video(), []);
+    });
+    expect(result.current.durationHint).toBe('5 to 30 minutes works best');
+    expect(attach).toHaveBeenCalled();
+  });
+
+  it('sets the hint for a file over 30 minutes', async () => {
+    duration.mockResolvedValue(31 * 60);
+    const { result } = renderHook(() => useEchoVideoUpload({ getConversationId: async () => 'c1' }));
+    await act(async () => {
+      await result.current.start(video(), []);
+    });
+    expect(result.current.durationHint).toBe('5 to 30 minutes works best');
+  });
+
+  it('rejects a non-video file before any network call', async () => {
+    const getConversationId = vi.fn();
+    const { result } = renderHook(() => useEchoVideoUpload({ getConversationId }));
+    let res: unknown;
+    await act(async () => {
+      res = await result.current.start(new File(['x'], 'notes.pdf', { type: 'application/pdf' }), []);
+    });
+    expect(res).toMatchObject({ error: 'failed' });
+    expect(getConversationId).not.toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
+    expect(duration).not.toHaveBeenCalled();
+  });
+
+  it('treats a 409 on attach as already attached', async () => {
+    attach.mockRejectedValue({ status: 409 });
+    const { result } = renderHook(() => useEchoVideoUpload({ getConversationId: async () => 'c1' }));
+    let res: unknown;
+    await act(async () => {
+      res = await result.current.start(video(), []);
+    });
+    expect(res).toEqual({ uploadId: 'up1' });
+  });
+});

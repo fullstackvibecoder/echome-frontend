@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { useState } from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Stage } from './Stage';
 import type { HomeSuggestion } from '@/lib/just-echo-client';
@@ -94,5 +94,16 @@ describe('Stage', () => {
   it('thread mode docks the box', () => {
     render(<Harness mode="thread" />);
     expect(screen.getByPlaceholderText('Steer it...')).toBeInTheDocument();
+  });
+
+  it('accepts a dropped file in new mode and thread mode', () => {
+    for (const mode of ['new', 'thread'] as const) {
+      const onVideo = vi.fn();
+      const { container, unmount } = render(<Harness mode={mode} onVideo={onVideo} />);
+      const file = new File(['x'], 'a.mp4', { type: 'video/mp4' });
+      fireEvent.drop(container.firstElementChild as Element, { dataTransfer: { types: ['Files'], files: [file] } });
+      expect(onVideo).toHaveBeenCalledWith(file, []);
+      unmount();
+    }
   });
 });
