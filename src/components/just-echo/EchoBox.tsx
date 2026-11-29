@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MutableRefObject, type RefObject } from 'react';
 import { ArrowUp, Paperclip } from 'lucide-react';
 import { IconButton } from '@/components/ds/IconButton';
 import type { RequestedOutput } from '@/lib/just-echo-client';
@@ -27,9 +27,11 @@ export type EchoBoxProps = {
   /** 0 to 100 while a video uploads, null otherwise. */
   videoProgress?: number | null;
   videoHint?: string | null;
+  /** Mirrors the chips currently selected, so a parent can read them (for example on a file drop). */
+  outputsRef?: MutableRefObject<RequestedOutput[]>;
 };
 
-export function EchoBox({ onSend, disabled, placeholder, autoFocus, value, onChange, inputRef, resetKey, onAttachVideo, videoProgress, videoHint }: EchoBoxProps) {
+export function EchoBox({ onSend, disabled, placeholder, autoFocus, value, onChange, inputRef, resetKey, onAttachVideo, videoProgress, videoHint, outputsRef }: EchoBoxProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
   // null = the user has not tapped a chip, so the selection follows the typed text.
@@ -40,6 +42,9 @@ export function EchoBox({ onSend, disabled, placeholder, autoFocus, value, onCha
     setManual(null);
   }
   const selected = manual ?? inferOutputs(value);
+  useLayoutEffect(() => {
+    if (outputsRef) outputsRef.current = selected;
+  });
 
   useLayoutEffect(() => {
     const el = ref.current;

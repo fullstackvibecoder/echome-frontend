@@ -51,10 +51,27 @@ describe('useEchoVideoUpload', () => {
     expect(res).toEqual({ uploadId: 'up1' });
     expect(calls).toEqual(['upload', 'process', 'attach']);
     expect(upload.mock.calls[0][0]).toMatchObject({ sourceType: 'upload' });
-    expect(process).toHaveBeenCalledWith('up1', { generateContent: false });
+    expect(process).toHaveBeenCalledWith('up1', { outputs: ['clips'] });
     expect(attach).toHaveBeenCalledWith('c1', 'up1', ['clips']);
     expect(onAccepted).toHaveBeenCalledWith(expect.any(File), 600);
     expect(result.current.durationHint).toBeNull();
+  });
+
+  it('passes non-clips outputs to process', async () => {
+    const { result } = renderHook(() => useEchoVideoUpload({ getConversationId: async () => 'c1' }));
+    await act(async () => {
+      await result.current.start(video(), ['clips', 'carousel']);
+    });
+    expect(process).toHaveBeenCalledWith('up1', { outputs: ['clips', 'carousel'] });
+    expect(attach).toHaveBeenCalledWith('c1', 'up1', ['clips', 'carousel']);
+  });
+
+  it('sends no outputs to process when none are chosen', async () => {
+    const { result } = renderHook(() => useEchoVideoUpload({ getConversationId: async () => 'c1' }));
+    await act(async () => {
+      await result.current.start(video(), []);
+    });
+    expect(process).toHaveBeenCalledWith('up1', {});
   });
 
   it('returns upgrade on a 402 and calls no upload endpoint', async () => {

@@ -96,6 +96,16 @@ describe('Stage', () => {
     expect(screen.getByPlaceholderText('Steer it...')).toBeInTheDocument();
   });
 
+  it('a dropped file uses the chips picked in the Echo box', async () => {
+    const user = userEvent.setup();
+    const onVideo = vi.fn();
+    const { container } = render(<Harness mode="new" onVideo={onVideo} />);
+    await user.click(screen.getByRole('button', { name: 'Carousel' }));
+    const file = new File(['x'], 'a.mp4', { type: 'video/mp4' });
+    fireEvent.drop(container.firstElementChild as Element, { dataTransfer: { types: ['Files'], files: [file] } });
+    expect(onVideo).toHaveBeenCalledWith(file, ['carousel']);
+  });
+
   it('accepts a dropped file in new mode and thread mode', () => {
     for (const mode of ['new', 'thread'] as const) {
       const onVideo = vi.fn();

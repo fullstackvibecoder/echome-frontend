@@ -5,7 +5,6 @@ import { CalendarPlus, Clapperboard } from 'lucide-react';
 import { Button } from '@/components/ds/Button';
 import { Tile } from '@/components/ds/Tile';
 import type { HomeSuggestion, PanelTarget, RequestedOutput } from '@/lib/just-echo-client';
-import { inferOutputs } from '@/lib/just-echo/infer-outputs';
 import { EchoBox } from './EchoBox';
 import { Thread } from './thread/Thread';
 import type { ThreadItem } from './thread/thread-model';
@@ -69,8 +68,9 @@ function partOfDay(): string {
 
 export function Stage(props: StageProps) {
   const { mode, firstName, suggestions, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew, chipsResetKey, onVideo, videoProgress, videoHint } = props;
-  const dropped = onVideo ? (file: File) => onVideo(file, inferOutputs(draft)) : undefined;
-  const videoProps = { onAttachVideo: onVideo, videoProgress, videoHint };
+  const outputsRef = useRef<RequestedOutput[]>([]);
+  const dropped = onVideo ? (file: File) => onVideo(file, outputsRef.current) : undefined;
+  const videoProps = { onAttachVideo: onVideo, videoProgress, videoHint, outputsRef };
   const boxRef = useRef<HTMLTextAreaElement>(null);
 
   if (mode === 'thread') {

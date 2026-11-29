@@ -86,10 +86,8 @@ export function useEchoVideoUpload(options: EchoVideoUploadOptions): {
       const uploadId = uploaded.success ? uploaded.data?.upload?.id : undefined;
       if (!uploadId) throw new Error('Failed to upload video');
 
-      // Same rule as the classic flow: a clips-only ask skips the written kit.
-      const processed = await api.clips.process(uploadId, {
-        generateContent: outputs.length === 0 || outputs.some((o) => o !== 'clips'),
-      });
+      // The backend plans the pipeline from the chosen outputs; none means its default.
+      const processed = await api.clips.process(uploadId, outputs.length > 0 ? { outputs } : {});
       if (!processed.success) throw new Error('Failed to start processing');
 
       try {
