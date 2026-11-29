@@ -88,7 +88,7 @@ export function Stage(props: StageProps) {
       <DropZone onFile={dropped}>
         <div className="flex h-full min-h-0 flex-col">
           <div className="min-h-0 flex-1">
-            <Thread items={items} onOpenPanel={onOpenPanel} onConfirm={onConfirm} confirmingId={confirmingId} />
+            <Thread items={items} onOpenPanel={onOpenPanel} onConfirm={onConfirm} confirmingId={confirmingId} setDraft={setDraft} />
           </div>
           <div className="p-4">
             <EchoBox onSend={onSend} disabled={sending} placeholder="Steer it..." autoFocus value={draft} onChange={setDraft} resetKey={chipsResetKey} {...videoProps} />

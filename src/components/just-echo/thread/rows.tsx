@@ -5,6 +5,7 @@ import type { PanelTarget } from '@/lib/just-echo-client';
 import { panelTitle } from '../panel/panel-targets';
 import { effectiveConfirmState, type ConfirmState, type ThreadItem } from './thread-model';
 import { linkify } from './linkify';
+import { KitResultCard } from './KitResultCard';
 
 type Of<K extends ThreadItem['kind']> = Extract<ThreadItem, { kind: K }>;
 
@@ -130,7 +131,15 @@ export function UpgradeRow({ item }: { item: Of<'upgrade'> }) {
   );
 }
 
-export function JobRow({ item, onOpenPanel }: { item: Of<'job'>; onOpenPanel: (t: PanelTarget) => void }) {
+export function JobRow({
+  item,
+  onOpenPanel,
+  setDraft,
+}: {
+  item: Of<'job'>;
+  onOpenPanel: (t: PanelTarget) => void;
+  setDraft?: (v: string) => void;
+}) {
   if (item.state === 'failed') {
     return (
       <Row
@@ -138,6 +147,9 @@ export function JobRow({ item, onOpenPanel }: { item: Of<'job'>; onOpenPanel: (t
         title={`${item.label} did not finish`}
       />
     );
+  }
+  if (item.panel?.kind === 'kit' && item.panel.id) {
+    return <KitResultCard kitId={item.panel.id} onOpenPanel={onOpenPanel} setDraft={setDraft} />;
   }
   return (
     <Row

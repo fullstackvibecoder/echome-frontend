@@ -17,9 +17,11 @@ export type ThreadProps = {
   onOpenPanel: (t: PanelTarget) => void;
   onConfirm: (messageId: string, approved: boolean) => void;
   confirmingId: string | null;
+  /** Lets a result card fill the Echo box. */
+  setDraft?: (v: string) => void;
 };
 
-export function Thread({ items, onOpenPanel, onConfirm, confirmingId }: ThreadProps) {
+export function Thread({ items, onOpenPanel, onConfirm, confirmingId, setDraft }: ThreadProps) {
   const ref = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
   const prevLen = useRef(0);
@@ -70,7 +72,7 @@ export function Thread({ items, onOpenPanel, onConfirm, confirmingId }: ThreadPr
           case 'upgrade':
             return <UpgradeRow key={item.key} item={item} />;
           case 'job':
-            return <JobRow key={item.key} item={item} onOpenPanel={onOpenPanel} />;
+            return <JobRow key={item.key} item={item} onOpenPanel={onOpenPanel} setDraft={setDraft} />;
           case 'error':
             return <ErrorRow key={item.key} item={item} />;
         }
