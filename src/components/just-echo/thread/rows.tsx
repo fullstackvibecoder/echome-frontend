@@ -60,11 +60,20 @@ function OpenButton({ panel, onOpenPanel }: { panel: PanelTarget; onOpenPanel: (
 }
 
 export function ReceiptRow({ item, onOpenPanel }: { item: Of<'receipt'>; onOpenPanel: (t: PanelTarget) => void }) {
+  const suffix = item.count ? ` (x${item.count})` : '';
+  const detail = suffix ? (
+    <>
+      {item.label.slice(0, -suffix.length)}
+      <span className="je-mono">{suffix}</span>
+    </>
+  ) : (
+    item.label
+  );
   return (
     <Row
       lead={<Check size={16} strokeWidth={1.7} aria-hidden="true" className="text-je-ok" />}
       title={capitalise(item.verb)}
-      detail={item.label}
+      detail={detail}
       trail={item.panel ? <OpenButton panel={item.panel} onOpenPanel={onOpenPanel} /> : undefined}
     />
   );

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   applyTurnEvent,
+  collapseReceipts,
   effectiveConfirmState,
   itemsFromMessages,
   type ThreadItem,
@@ -124,5 +125,31 @@ describe('thread-model', () => {
     applyTurnEvent(items, { type: 'confirm_pending', messageId: 'm2', tool: 'x', preview: 'p', expiresAt: 1 });
     applyTurnEvent(items, { type: 'error', code: 'e', message: 'm' });
     expect(JSON.stringify(items)).toBe(snapshot);
+  });
+});
+
+describe('collapseReceipts', () => {
+  const r = (key: string, verb: string, label: string): ThreadItem => ({ kind: 'receipt', key, verb, label });
+
+  it('merges consecutive identical receipts into one with a count', () => {
+    const out = collapseReceipts([r('a', 'CHECKED', 'Kit processing'), r('b', 'CHECKED', 'Kit processing'), r('c', 'CHECKED', 'Kit processing')]);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ kind: 'receipt', key: 'a', label: 'Kit processing (x3)', count: 3 });
+  });
+
+  it('keeps non-consecutive duplicates separate', () => {
+    const out = collapseReceipts([r('a', 'CHECKED', 'Kit'), { kind: 'echo', key: 'e', text: 'hi' }, r('b', 'CHECKED', 'Kit')]);
+    expect(out.map((i) => i.key)).toEqual(['a', 'e', 'b']);
+    expect(out[0]).not.toHaveProperty('count');
+  });
+
+  it('is applied by itemsFromMessages', () => {
+    const ev = { type: 'receipt' as const, verb: 'CHECKED', label: 'Kit processing' };
+    const items = itemsFromMessages(
+      [msg({ id: '1', role: 'event', event: ev }), msg({ id: '2', role: 'event', event: ev })],
+      0,
+    );
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ count: 2 });
   });
 });

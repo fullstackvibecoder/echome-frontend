@@ -10,7 +10,7 @@ export type ThreadItem =
   | { kind: 'user'; key: string; text: string }
   | { kind: 'echo'; key: string; text: string }
   | { kind: 'working'; key: string; label: string }
-  | { kind: 'receipt'; key: string; verb: string; label: string; link?: string; panel?: PanelTarget }
+  | { kind: 'receipt'; key: string; verb: string; label: string; link?: string; panel?: PanelTarget; count?: number }
   | { kind: 'confirm'; key: string; messageId: string; tool: string; preview: string; expiresAt: number; state: ConfirmState }
   | { kind: 'upgrade'; key: string; message: string }
   | { kind: 'job'; key: string; label: string; state: 'ready' | 'failed'; panel?: PanelTarget }
@@ -27,6 +27,21 @@ const CONFIRM_STATES: readonly ConfirmState[] = [
 
 function toConfirmState(value: string | null): ConfirmState {
   return CONFIRM_STATES.includes(value as ConfirmState) ? (value as ConfirmState) : 'pending';
+}
+
+/** Merges consecutive receipts with the same verb and label into one with a count. */
+export function collapseReceipts(items: ThreadItem[]): ThreadItem[] {
+  const out: ThreadItem[] = [];
+  for (const item of items) {
+    const prev = out[out.length - 1];
+    if (item.kind === 'receipt' && prev && prev.kind === 'receipt' && prev.verb === item.verb && prev.label.replace(/ \(x\d+\)$/, '') === item.label) {
+      const count = (prev.count ?? 1) + 1;
+      out[out.length - 1] = { ...prev, count, label: `${item.label} (x${count})` };
+    } else {
+      out.push(item);
+    }
+  }
+  return out;
 }
 
 export function itemsFromMessages(messages: PublicMessage[], nowSec: number): ThreadItem[] {
@@ -63,7 +78,7 @@ export function itemsFromMessages(messages: PublicMessage[], nowSec: number): Th
       }
     }
   }
-  return items;
+  return collapseReceipts(items);
 }
 
 export function applyTurnEvent(items: ThreadItem[], event: EchoTurnEvent): ThreadItem[] {
