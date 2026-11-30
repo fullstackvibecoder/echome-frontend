@@ -33,7 +33,8 @@ const STEP_LABELS = [
   'Writing posts, the carousel and the blog',
 ];
 
-test.describe.configure({ mode: 'serial' });
+// No retries: a retry re-uploads and the first-visit test then fails on a non-new account.
+test.describe.configure({ mode: 'serial', retries: 0 });
 
 test.describe('Just Echo redesign', () => {
   test.skip(!EMAIL || !PASSWORD, 'Set E2E_NEW_USER_EMAIL and E2E_NEW_USER_PASSWORD (an account with no kits).');
@@ -43,8 +44,8 @@ test.describe('Just Echo redesign', () => {
   test.beforeAll(async ({ browser }) => {
     page = await (await browser.newContext()).newPage();
     await page.goto('/auth/login');
-    await page.getByLabel(/email/i).fill(EMAIL as string);
-    await page.getByLabel(/password/i).fill(PASSWORD as string);
+    await page.locator('#email').fill(EMAIL as string);
+    await page.locator('#password').fill(PASSWORD as string);
     await page.getByRole('button', { name: /^sign in$/i }).click();
     await page.waitForURL(/\/app/, { timeout: 30_000 });
   });
@@ -93,9 +94,16 @@ test.describe('Just Echo redesign', () => {
 
     await page.getByTestId('first-visit-video-input').setInputFiles(FIXTURE);
 
-    // The fixture is under 5 minutes: the hint appears and the upload is not blocked.
-    await expect(page.getByText('5 to 30 minutes works best', { exact: true })).toBeVisible({ timeout: 60_000 });
+    // Not blocked: the progress card (an in-flight job) appears after the pick.
+    const card = page.locator('[aria-busy="true"]').filter({ hasText: /elapsed/ });
+    await expect(card).toBeVisible({ timeout: 5 * 60_000 });
     await expect(page.getByText(/too short/i)).toHaveCount(0);
+
+    // R5: the fixture is under 5 minutes, so useEchoVideoUpload sets durationHint, which EchoBox
+    // renders as its own <p>. The static FirstVisit copy ("... works best. Phone video is perfect.")
+    // is unmounted once the thread shows, and this regex needs the whole text to be the hint.
+    await expect(page.getByText(/^5 to 30 minutes works best$/)).toBeVisible();
+    await expect(page.getByText(/Phone video is perfect/)).toHaveCount(0);
 
     // The progress card is up.
     await expect(stepItem('Listened to your video')).toBeVisible({ timeout: 5 * 60_000 });
