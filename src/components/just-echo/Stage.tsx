@@ -32,6 +32,8 @@ export type StageProps = {
   videoHint?: string | null;
   /** From the home data. True shows the first-visit screen in new mode. */
   isNewUser?: boolean;
+  /** True while the home data has never loaded. New mode shows a neutral placeholder until it resolves. */
+  homeLoading?: boolean;
 };
 
 function DropZone({ onFile, children }: { onFile?: (file: File) => void; children: ReactNode }) {
@@ -70,7 +72,7 @@ function partOfDay(): string {
 }
 
 export function Stage(props: StageProps) {
-  const { mode, firstName, suggestions, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew, chipsResetKey, onVideo, videoProgress, videoHint, isNewUser } = props;
+  const { mode, firstName, suggestions, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew, chipsResetKey, onVideo, videoProgress, videoHint, isNewUser, homeLoading } = props;
   const outputsRef = useRef<RequestedOutput[]>([]);
   const dropped = onVideo ? (file: File) => onVideo(file, outputsRef.current) : undefined;
   const videoProps = { onAttachVideo: onVideo, videoProgress, videoHint, outputsRef };
@@ -100,6 +102,10 @@ export function Stage(props: StageProps) {
         </div>
       </DropZone>
     );
+  }
+
+  if (homeLoading) {
+    return <div data-testid="home-loading" aria-busy="true" className="h-full" />;
   }
 
   if (isNewUser) {

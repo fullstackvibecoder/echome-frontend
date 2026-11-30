@@ -73,9 +73,11 @@ export function ClipsSection({ clips, onOpenClips }: { clips: ClipItem[]; onOpen
                   {i === 0 ? `Best one · ${clip.score}` : clip.score}
                 </span>
               )}
-              <span className="je-mono absolute bottom-2 right-2 rounded-[6px] bg-[rgba(8,9,13,.8)] px-2 py-[3px] text-[11px] font-bold text-[#F2F3F7]">
-                {formatSeconds(clip.seconds)}
-              </span>
+              {Number.isFinite(clip.seconds) && (
+                <span className="je-mono absolute bottom-2 right-2 rounded-[6px] bg-[rgba(8,9,13,.8)] px-2 py-[3px] text-[11px] font-bold text-[#F2F3F7]">
+                  {formatSeconds(clip.seconds)}
+                </span>
+              )}
             </div>
             <span className="text-[13px] font-bold leading-[1.35]">{clip.title}</span>
             {clip.reason ? <span className="text-[12px] leading-[1.45] text-je-muted">{clip.reason}</span> : null}

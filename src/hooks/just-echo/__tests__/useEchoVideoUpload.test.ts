@@ -74,6 +74,33 @@ describe('useEchoVideoUpload', () => {
     expect(process).toHaveBeenCalledWith('up1', {});
   });
 
+  it('retries attach once and succeeds when the second try works', async () => {
+    attach.mockReset();
+    attach.mockRejectedValueOnce({ status: 500, message: 'boom' }).mockResolvedValueOnce({ event: {} });
+    const { result } = renderHook(() => useEchoVideoUpload({ getConversationId: async () => 'c1' }));
+    let res: unknown;
+    await act(async () => {
+      res = await result.current.start(video(), ['clips']);
+    });
+    expect(attach).toHaveBeenCalledTimes(2);
+    expect(res).toEqual({ uploadId: 'up1' });
+  });
+
+  it('returns a non-error started notice when attach fails twice, never the upload failure', async () => {
+    attach.mockReset();
+    attach.mockRejectedValue({ status: 500, message: 'boom' });
+    const { result } = renderHook(() => useEchoVideoUpload({ getConversationId: async () => 'c1' }));
+    let res: any;
+    await act(async () => {
+      res = await result.current.start(video(), ['clips']);
+    });
+    expect(attach).toHaveBeenCalledTimes(2);
+    expect(res.error).toBeUndefined();
+    expect(res.uploadId).toBe('up1');
+    expect(res.notice).toBe('It started. We will email you when it is ready, and you can find it in your Library.');
+    expect(res.notice).not.toMatch(/did not go through/);
+  });
+
   it('returns upgrade on a 402 and calls no upload endpoint', async () => {
     const getConversationId = vi.fn().mockRejectedValue({ status: 402, message: 'pay' });
     const { result } = renderHook(() => useEchoVideoUpload({ getConversationId }));

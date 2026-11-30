@@ -101,7 +101,7 @@ function SampleCard({ onOpenPanel }: { onOpenPanel: (t: PanelTarget) => void }) 
         <h2 className="text-[22px] font-black md:text-[24px]">See a real one first</h2>
         {sourceMinutes > 0 && (
           <p className="max-w-[600px] text-[14px] text-je-muted">
-            An agent talked for <span className="je-mono">{sourceMinutes}</span> minutes, phone propped up. This is everything Echo made from it.
+            An agent talked for <span className="je-mono">{sourceMinutes}</span> minutes. This is everything Echo made from it.
           </p>
         )}
       </div>

@@ -155,6 +155,7 @@ export function JustEchoApp() {
         return;
       }
       await conv.refresh(videoRowRef.current);
+      if (result.notice) conv.appendNotice('info', result.notice);
       void list.refresh();
       void home.refresh();
     },
@@ -251,6 +252,7 @@ export function JustEchoApp() {
             videoProgress={upload.progress}
             videoHint={upload.durationHint}
             isNewUser={home.data?.isNewUser === true}
+            homeLoading={home.loading && !home.data}
           />
         </main>
 

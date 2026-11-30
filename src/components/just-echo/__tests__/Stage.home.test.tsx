@@ -32,6 +32,18 @@ const home = (items: NonNullable<HomeData['ready']>['items']): HomeData => ({
   suggestions: [],
 });
 
+describe('New mode while home data loads', () => {
+  it('shows a neutral placeholder, not the returning headline or the first visit', () => {
+    render(<Stage {...base} homeLoading />);
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    expect(screen.getByTestId('home-loading')).toBeInTheDocument();
+  });
+  it('falls back to the returning screen once loading ends without a new user', () => {
+    render(<Stage {...base} homeLoading={false} />);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('What did you talk about today?');
+  });
+});
+
 describe('Returning home', () => {
   it('asks what you talked about today', () => {
     render(<Stage {...base} />);

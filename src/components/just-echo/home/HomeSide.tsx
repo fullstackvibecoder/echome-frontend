@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { Meter } from '@/components/ds/Meter';
 import { PlatformBadge } from '@/components/ds/PlatformBadge';
 import { Row } from '@/components/ds/Row';
@@ -27,6 +28,7 @@ export function HomeSide({
   data: HomeData | null;
   onOpen: (t: PanelTarget) => void;
 }) {
+  const [failedThumbs, setFailedThumbs] = useState<Set<string>>(() => new Set());
   if (!data) return null;
   const { week, nextUp, ready, knowledge } = data;
   const days = week ? weekDays(week.posts, new Date()) : [];
@@ -125,11 +127,16 @@ export function HomeSide({
                       onClick={() =>
                         onOpen(it.kind === 'clip' ? { kind: 'clips', id: it.id } : { kind: 'kit', id: it.id })
                       }
-                      aria-label={it.thumbnailUrl ? undefined : it.title || (it.kind === 'clip' ? 'Clip' : 'Kit')}
+                      aria-label={it.thumbnailUrl && !failedThumbs.has(it.id) ? undefined : it.title || (it.kind === 'clip' ? 'Clip' : 'Kit')}
                       className={cx('block w-full rounded-[12px]', FOCUS)}
                     >
-                      {it.thumbnailUrl ? (
-                        <Thumb src={it.thumbnailUrl} alt={it.title || (it.kind === 'clip' ? 'Clip' : 'Kit')} aspect="reel" />
+                      {it.thumbnailUrl && !failedThumbs.has(it.id) ? (
+                        <Thumb
+                          src={it.thumbnailUrl}
+                          alt={it.title || (it.kind === 'clip' ? 'Clip' : 'Kit')}
+                          aspect="reel"
+                          onLoadError={() => setFailedThumbs((prev) => new Set(prev).add(it.id))}
+                        />
                       ) : (
                         <span
                           data-testid={`ready-text-${it.id}`}

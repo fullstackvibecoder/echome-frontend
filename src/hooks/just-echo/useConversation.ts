@@ -64,7 +64,7 @@ export function useConversation(opts: Options): {
   /** Show a user row (a video the user attached) in the live thread. */
   appendUser: (text: string) => void;
   /** Show a notice row (upgrade or error) in the live thread. */
-  appendNotice: (kind: 'upgrade' | 'error', message: string) => void;
+  appendNotice: (kind: 'upgrade' | 'error' | 'info', message: string) => void;
   /** Reload the stored thread; keepUserText stays on the end as a live user row (the server does not store it). */
   refresh: (keepUserText?: string) => Promise<void>;
 } {
@@ -284,9 +284,11 @@ export function useConversation(opts: Options): {
     setItems((prev) => [...prev, { kind: 'user', key: `live-user-${prev.length}`, text }]);
   }, []);
 
-  const appendNotice = useCallback((kind: 'upgrade' | 'error', message: string) => {
+  const appendNotice = useCallback((kind: 'upgrade' | 'error' | 'info', message: string) => {
     setItems((prev) =>
-      kind === 'upgrade'
+      kind === 'info'
+        ? [...prev, { kind: 'echo', key: `info-${prev.length}-${Date.now()}`, text: message }]
+        : kind === 'upgrade'
         ? applyTurnEvent(prev, { type: 'upgrade', message, status: 402 })
         : appendError(prev, message),
     );

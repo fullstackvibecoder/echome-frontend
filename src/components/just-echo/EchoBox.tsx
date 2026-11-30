@@ -128,7 +128,7 @@ export function EchoBox({ onSend, disabled, placeholder, autoFocus, value, onCha
       <OutputChips selected={selected} onToggle={toggle} />
       {(videoProgress ?? null) !== null && (
         <p role="status" className="px-1 text-[12px] text-je-muted">
-          Uploading video <span className="je-mono">{Math.round(videoProgress as number)}%</span>
+          Uploading video <span className="je-mono">{Math.round(videoProgress as number)}%</span>. Keep this tab open until the upload finishes.
         </p>
       )}
       {videoHint && <p className="px-1 text-[12px] text-je-muted">{videoHint}</p>}

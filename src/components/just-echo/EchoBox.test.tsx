@@ -138,6 +138,7 @@ describe('EchoBox', () => {
     render(<H />);
     expect(screen.getByText('5 to 30 minutes works best')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('40%');
+    expect(screen.getByRole('status')).toHaveTextContent('Keep this tab open until the upload finishes.');
     await user.click(screen.getByRole('button', { name: 'Clips' }));
     const input = screen.getByTestId('echo-video-input') as HTMLInputElement;
     expect(input.accept).toBe('video/*');

@@ -14,10 +14,11 @@ import { attachVideoJob, type RequestedOutput } from '@/lib/just-echo-client';
 
 const BEST_MIN_SECONDS = 5 * 60;
 const BEST_MAX_SECONDS = 30 * 60;
+export const STARTED_NOTICE = 'It started. We will email you when it is ready, and you can find it in your Library.';
 export const DURATION_HINT = '5 to 30 minutes works best';
 
 export type VideoUploadResult =
-  | { uploadId: string }
+  | { uploadId: string; notice?: string }
   | { error: 'upgrade' | 'limit' | 'failed'; message: string };
 
 export type EchoVideoUploadOptions = {
@@ -90,13 +91,17 @@ export function useEchoVideoUpload(options: EchoVideoUploadOptions): {
       const processed = await api.clips.process(uploadId, outputs.length > 0 ? { outputs } : {});
       if (!processed.success) throw new Error('Failed to start processing');
 
-      try {
-        await attachVideoJob(conversationId, uploadId, outputs);
-      } catch (err) {
-        // 409: already attached, which is the state we wanted.
-        if (statusOf(err) !== 409) throw err;
+      // Processing already started, so a failed attach must never look like a failed upload.
+      // 409 means already attached, which is the state we wanted. Retry once, then say it started.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          await attachVideoJob(conversationId, uploadId, outputs);
+          return { uploadId };
+        } catch (err) {
+          if (statusOf(err) === 409) return { uploadId };
+        }
       }
-      return { uploadId };
+      return { uploadId, notice: STARTED_NOTICE };
     } catch (err) {
       return fail(err);
     } finally {

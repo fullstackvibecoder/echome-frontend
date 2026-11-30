@@ -7,7 +7,8 @@ vi.mock('../KitResultCard', () => ({
   KitResultCard: ({ kitId }: { kitId: string }) => <div>kit-result-{kitId}</div>,
 }));
 
-import { VideoJobCard, stepsFor } from '../VideoJobCard';
+import { VideoJobCard, stepsFor, MAX_POLL_FAILURES } from '../VideoJobCard';
+import { CLIP_POLL_GIVE_UP_MS } from '@/components/echo/EchoClipProgress';
 
 const L1 = 'Listened to your video';
 const L2 = 'Finding your best moments';
@@ -101,5 +102,37 @@ describe('VideoJobCard', () => {
     render(<VideoJobCard {...base} onRetry={vi.fn()} />);
     await screen.findByText(L2);
     expect(screen.queryByText(/words/)).toBeNull();
+  });
+
+  it('shows all four steps when outputs is empty (everything)', async () => {
+    get.mockResolvedValue(reply({ status: 'analyzing' }));
+    render(<VideoJobCard {...base} outputs={[]} onRetry={vi.fn()} />);
+    await screen.findByText(L2);
+    expect(screen.getByText(L3)).toBeTruthy();
+    expect(screen.getByText(L4)).toBeTruthy();
+  });
+
+  it('after repeated fetch errors stops pulsing and says it is still working', async () => {
+    vi.useFakeTimers();
+    get.mockRejectedValue(new Error('net'));
+    const { container } = render(<VideoJobCard {...base} onRetry={vi.fn()} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(3100 * (MAX_POLL_FAILURES + 1)); });
+    expect(screen.getByText('Still working. Check your Library.')).toBeTruthy();
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(container.innerHTML).not.toMatch(/je-pulse/);
+    const calls = get.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
+    expect(get.mock.calls.length).toBe(calls);
+  });
+
+  it('after the give up window stops pulsing and says it is still working', async () => {
+    vi.useFakeTimers();
+    get.mockResolvedValue(reply({ status: 'transcribing' }));
+    const { container } = render(<VideoJobCard {...base} onRetry={vi.fn()} />);
+    await act(async () => {});
+    expect(screen.queryByText('Still working. Check your Library.')).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(CLIP_POLL_GIVE_UP_MS + 20000); });
+    expect(screen.getByText('Still working. Check your Library.')).toBeTruthy();
+    expect(container.innerHTML).not.toMatch(/je-pulse/);
   });
 });

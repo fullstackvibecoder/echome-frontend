@@ -54,6 +54,7 @@ describe('FirstVisit', () => {
     setup();
     const card = screen.getByRole('region', { name: 'Sample kit' });
     expect(card.textContent).toContain(`${SAMPLE_KIT.sourceMinutes} minutes`);
+    expect(card.textContent).not.toContain('propped');
     expect(card.textContent).toContain(`${SAMPLE_KIT.clips.length} clips`);
     expect(card.textContent).toContain(`${SAMPLE_KIT.slides.length} slides`);
     expect(card.textContent).toContain('1 blog');

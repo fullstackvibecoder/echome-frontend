@@ -11,6 +11,9 @@ import { formatElapsed } from '@/components/echo/clip-progress';
 import { CLIP_POLL_GIVE_UP_MS, CLIP_POLL_HIDDEN_MS, CLIP_POLL_MS } from '@/components/echo/EchoClipProgress';
 import { KitResultCard } from './KitResultCard';
 
+/** Consecutive failed status fetches before the card stops pulsing and points to the Library. */
+export const MAX_POLL_FAILURES = 5;
+
 export type StepState = 'done' | 'active' | 'waiting';
 export type JobStep = { label: string; state: StepState };
 
@@ -88,6 +91,7 @@ export type VideoJobCardProps = {
 export function VideoJobCard({ uploadId, outputs, createdAt, onOpenPanel, setDraft, onRetry }: VideoJobCardProps) {
   const [snap, setSnap] = useState<Snapshot>({ upload: null, clips: [], kitId: null });
   const [attempt, setAttempt] = useState(0);
+  const [stalled, setStalled] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
   const [startedAt] = useState(() => {
@@ -103,21 +107,29 @@ export function VideoJobCard({ uploadId, outputs, createdAt, onOpenPanel, setDra
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const begun = Date.now();
+    let failures = 0;
+    setStalled(false);
 
     const tick = async () => {
       let done = false;
       try {
         const r = await api.clips.get(uploadId);
         if (cancelled) return;
+        failures = 0;
         if (r.success) {
           const { upload, clips, contentKit } = r.data;
           setSnap({ upload, clips: clips ?? [], kitId: contentKit?.id ?? null });
           done = upload.status === 'completed' || upload.status === 'failed';
         }
       } catch {
-        // Keep the last state and try again on the next tick.
+        // Keep the last state and try again on the next tick, until it keeps failing.
+        failures += 1;
       }
-      if (cancelled || done || Date.now() - begun > CLIP_POLL_GIVE_UP_MS) return;
+      if (cancelled || done) return;
+      if (failures >= MAX_POLL_FAILURES || Date.now() - begun > CLIP_POLL_GIVE_UP_MS) {
+        setStalled(true);
+        return;
+      }
       const hidden = typeof document !== 'undefined' && document.hidden;
       timer = setTimeout(tick, hidden ? CLIP_POLL_HIDDEN_MS : CLIP_POLL_MS);
     };
@@ -186,7 +198,7 @@ export function VideoJobCard({ uploadId, outputs, createdAt, onOpenPanel, setDra
   const showClips = want.clips && (snap.clips.length > 0 || cutting);
 
   return (
-    <div className="flex flex-col gap-3 rounded-[14px] border border-je-hair bg-je-item p-3" aria-busy="true">
+    <div className="flex flex-col gap-3 rounded-[14px] border border-je-hair bg-je-item p-3" aria-busy={stalled ? undefined : true}>
       <ol className="flex flex-col gap-2">
         {steps.map((s) => (
           <li
@@ -200,7 +212,7 @@ export function VideoJobCard({ uploadId, outputs, createdAt, onOpenPanel, setDra
               <span
                 aria-hidden="true"
                 className="block h-2 w-2 rounded-full bg-je-muted"
-                style={s.state === 'active' ? { animation: 'je-pulse 1.2s ease-in-out infinite' } : { opacity: 0.4 }}
+                style={s.state === 'active' && !stalled ? { animation: 'je-pulse 1.2s ease-in-out infinite' } : { opacity: 0.4 }}
               />
             )}
             <span className={s.state === 'active' ? 'font-bold' : undefined}>{s.label}</span>
@@ -228,7 +240,9 @@ export function VideoJobCard({ uploadId, outputs, createdAt, onOpenPanel, setDra
         {typeof duration === 'number' && duration > 0 && <span>{formatElapsed(duration)} video</span>}
         {words !== null && <span>{words.toLocaleString()} words</span>}
       </div>
-      <p className="text-[12px] text-je-muted">You can leave. I&apos;ll email you when it&apos;s done.</p>
+      <p className="text-[12px] text-je-muted">
+        {stalled ? 'Still working. Check your Library.' : "You can leave. I'll email you when it's done."}
+      </p>
     </div>
   );
 }
