@@ -42,9 +42,10 @@ vi.mock('@/hooks/just-echo/useConversation', () => ({
 vi.mock('@/hooks/just-echo/useConversationList', () => ({
   useConversationList: () => ({ conversations: [], loading: false, error: false, refresh: vi.fn(), setTitle: vi.fn() }),
 }));
+let isNewUser = false;
 vi.mock('@/hooks/just-echo/useHomeData', () => ({
   useHomeData: () => ({
-    data: { justEcho: true, week: null, nextUp: null, ready: { items: [] }, knowledge: null, suggestions: [] },
+    data: { isNewUser, justEcho: true, week: null, nextUp: null, ready: { items: [] }, knowledge: null, suggestions: [] },
     loading: false,
     error: false,
     refresh: vi.fn(),
@@ -62,6 +63,7 @@ beforeEach(() => {
   sendDeferred = null;
   params = new URLSearchParams();
   lastOpts = null;
+  isNewUser = false;
   convState = { items: [], loading: false, sending: false, notFound: false, confirmingId: null };
 });
 
@@ -232,5 +234,23 @@ describe('JustEchoApp', () => {
     expect(url).toContain('c=A');
     expect(url).not.toContain('c=B');
     expect(url).toContain('open=voice');
+  });
+
+  it('Make your own focuses the drop button on the first-visit screen', async () => {
+    const user = userEvent.setup();
+    isNewUser = true;
+    params = new URLSearchParams('open=sample');
+    render(<JustEchoApp />);
+    await user.click(screen.getByRole('button', { name: 'Make your own' }));
+    await vi.waitFor(() => expect(document.activeElement).toBe(document.querySelector('[data-echo-drop]')));
+    expect(document.activeElement).toHaveAccessibleName('Choose a video');
+  });
+
+  it('Make your own falls back to the Echo box when there is no drop button', async () => {
+    const user = userEvent.setup();
+    params = new URLSearchParams('open=sample');
+    render(<JustEchoApp />);
+    await user.click(screen.getByRole('button', { name: 'Make your own' }));
+    await vi.waitFor(() => expect(document.activeElement).toBe(document.querySelector('[data-echo-input]')));
   });
 });

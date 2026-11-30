@@ -6,6 +6,7 @@ import { Button } from '@/components/ds/Button';
 import { Tile } from '@/components/ds/Tile';
 import type { HomeSuggestion, PanelTarget, RequestedOutput } from '@/lib/just-echo-client';
 import { EchoBox } from './EchoBox';
+import { FirstVisit } from './FirstVisit';
 import { Thread } from './thread/Thread';
 import type { ThreadItem } from './thread/thread-model';
 
@@ -29,6 +30,8 @@ export type StageProps = {
   onVideo?: (file: File, outputs: RequestedOutput[]) => void;
   videoProgress?: number | null;
   videoHint?: string | null;
+  /** From the home data. True shows the first-visit screen in new mode. */
+  isNewUser?: boolean;
 };
 
 function DropZone({ onFile, children }: { onFile?: (file: File) => void; children: ReactNode }) {
@@ -67,7 +70,7 @@ function partOfDay(): string {
 }
 
 export function Stage(props: StageProps) {
-  const { mode, firstName, suggestions, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew, chipsResetKey, onVideo, videoProgress, videoHint } = props;
+  const { mode, firstName, suggestions, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew, chipsResetKey, onVideo, videoProgress, videoHint, isNewUser } = props;
   const outputsRef = useRef<RequestedOutput[]>([]);
   const dropped = onVideo ? (file: File) => onVideo(file, outputsRef.current) : undefined;
   const videoProps = { onAttachVideo: onVideo, videoProgress, videoHint, outputsRef };
@@ -94,6 +97,25 @@ export function Stage(props: StageProps) {
             <EchoBox onSend={onSend} disabled={sending} placeholder="Steer it..." autoFocus value={draft} onChange={setDraft} resetKey={chipsResetKey} {...videoProps} />
           </div>
         </div>
+      </DropZone>
+    );
+  }
+
+  if (isNewUser) {
+    return (
+      <DropZone onFile={dropped}>
+        <FirstVisit onOpenPanel={onOpenPanel} onVideo={onVideo} outputsRef={outputsRef}>
+          <EchoBox
+            onSend={onSend}
+            disabled={sending}
+            placeholder="Paste a link or type an idea..."
+            value={draft}
+            onChange={setDraft}
+            inputRef={boxRef}
+            resetKey={chipsResetKey}
+            {...videoProps}
+          />
+        </FirstVisit>
       </DropZone>
     );
   }

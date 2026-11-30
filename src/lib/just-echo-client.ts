@@ -109,6 +109,8 @@ export interface HomeData {
   ready: { items: ReadyItem[] } | null;
   knowledge: { count: number; today: number | null; sparkline: number[] | null } | null;
   suggestions: HomeSuggestion[];
+  /** True until the user has made a kit. Optional so older responses still parse. */
+  isNewUser?: boolean;
 }
 
 // ---- Turn stream ----

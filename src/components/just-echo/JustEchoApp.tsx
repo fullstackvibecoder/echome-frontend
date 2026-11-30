@@ -107,7 +107,10 @@ export function JustEchoApp() {
   // Sample panel action: close it, then move focus to the Echo box (next to the attach button).
   const makeYourOwn = useCallback(() => {
     closePanel();
-    setTimeout(() => document.querySelector<HTMLElement>('[data-echo-input]')?.focus(), 0);
+    setTimeout(() => {
+      const target = document.querySelector<HTMLElement>('[data-echo-drop]') ?? document.querySelector<HTMLElement>('[data-echo-input]');
+      target?.focus();
+    }, 0);
   }, [closePanel]);
 
   const conv = useConversation({
@@ -247,6 +250,7 @@ export function JustEchoApp() {
             onVideo={(f, o) => void attachVideo(f, o)}
             videoProgress={upload.progress}
             videoHint={upload.durationHint}
+            isNewUser={home.data?.isNewUser === true}
           />
         </main>
 
