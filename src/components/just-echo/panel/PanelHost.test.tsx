@@ -15,3 +15,14 @@ describe('PanelHost', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('PanelHost sample', () => {
+  it('renders the sample kit and Make your own closes and calls back', async () => {
+    const onClose = vi.fn();
+    const onMake = vi.fn();
+    render(<PanelHost target={{ kind: 'sample' }} onClose={onClose} onMakeYourOwn={onMake} />);
+    expect(screen.getByRole('region', { name: 'Sample kit' })).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Make your own' }));
+    expect(onMake).toHaveBeenCalledTimes(1);
+  });
+});

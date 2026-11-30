@@ -59,6 +59,14 @@ export function useConversation(opts: Options): {
   /** Resolves false when the turn failed before Echo streamed anything. */
   send: (text: string, outputs?: RequestedOutput[]) => Promise<boolean>;
   confirm: (messageId: string, approved: boolean) => Promise<void>;
+  /** The current conversation id, creating a conversation first when there is none. */
+  ensureConversation: () => Promise<string>;
+  /** Show a user row (a video the user attached) in the live thread. */
+  appendUser: (text: string) => void;
+  /** Show a notice row (upgrade or error) in the live thread. */
+  appendNotice: (kind: 'upgrade' | 'error' | 'info', message: string) => void;
+  /** Reload the stored thread; keepUserText stays on the end as a live user row (the server does not store it). */
+  refresh: (keepUserText?: string) => Promise<void>;
 } {
   const { conversationId } = opts;
   const [items, setItems] = useState<ThreadItem[]>([]);
@@ -264,5 +272,33 @@ export function useConversation(opts: Options): {
     [reload],
   );
 
-  return { items, loading, sending, notFound, confirmingId, send, confirm };
+  const ensureConversation = useCallback(async (): Promise<string> => {
+    if (activeIdRef.current) return activeIdRef.current;
+    const created = await createConversation();
+    activeIdRef.current = created.id;
+    optsRef.current.onCreated(created.id);
+    return created.id;
+  }, []);
+
+  const appendUser = useCallback((text: string) => {
+    setItems((prev) => [...prev, { kind: 'user', key: `live-user-${prev.length}`, text }]);
+  }, []);
+
+  const appendNotice = useCallback((kind: 'upgrade' | 'error' | 'info', message: string) => {
+    setItems((prev) =>
+      kind === 'info'
+        ? [...prev, { kind: 'echo', key: `info-${prev.length}-${Date.now()}`, text: message }]
+        : kind === 'upgrade'
+        ? applyTurnEvent(prev, { type: 'upgrade', message, status: 402 })
+        : appendError(prev, message),
+    );
+  }, []);
+
+  const refresh = useCallback(async (keepUserText?: string) => {
+    const id = activeIdRef.current;
+    if (!id) return;
+    await reload(id, keepUserText ? [{ kind: 'user', key: 'live-user-video', text: keepUserText }] : []);
+  }, [reload]);
+
+  return { items, loading, sending, notFound, confirmingId, send, confirm, ensureConversation, appendUser, appendNotice, refresh };
 }

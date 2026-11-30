@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HomeSide } from './HomeSide';
 import type { HomeData } from '@/lib/just-echo-client';
@@ -74,5 +74,18 @@ describe('HomeSide', () => {
     expect(running.closest('button')).toBeNull();
     await user.click(running);
     expect(onOpen).toHaveBeenCalledTimes(5);
+  });
+
+  it('falls back to the text tile when a ready thumbnail fails to load', () => {
+    render(
+      <HomeSide
+        data={{ ...base, ready: { items: [{ kind: 'clip', id: 'c9', title: 'Broken thumb', thumbnailUrl: 'http://x/bad.jpg', createdAt: '2026-11-25T00:00:00Z' }] } }}
+        onOpen={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId('ready-text-c9')).toBeNull();
+    fireEvent.error(document.querySelector('img')!);
+    expect(screen.getByTestId('ready-text-c9')).toBeInTheDocument();
+    expect(screen.getByText('Broken thumb')).toBeInTheDocument();
   });
 });

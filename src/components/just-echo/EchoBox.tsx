@@ -1,7 +1,7 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
-import { ArrowUp } from 'lucide-react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MutableRefObject, type RefObject } from 'react';
+import { ArrowUp, Paperclip } from 'lucide-react';
 import { IconButton } from '@/components/ds/IconButton';
 import type { RequestedOutput } from '@/lib/just-echo-client';
 import { inferOutputs, OUTPUT_ORDER } from '@/lib/just-echo/infer-outputs';
@@ -22,9 +22,17 @@ export type EchoBoxProps = {
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   /** When this changes (new conversation, or switching conversations) manual chip picks are dropped. */
   resetKey?: string;
+  /** When set, the box shows an attach button for a video file. Receives the file and the chosen outputs. */
+  onAttachVideo?: (file: File, outputs: RequestedOutput[]) => void;
+  /** 0 to 100 while a video uploads, null otherwise. */
+  videoProgress?: number | null;
+  videoHint?: string | null;
+  /** Mirrors the chips currently selected, so a parent can read them (for example on a file drop). */
+  outputsRef?: MutableRefObject<RequestedOutput[]>;
 };
 
-export function EchoBox({ onSend, disabled, placeholder, autoFocus, value, onChange, inputRef, resetKey }: EchoBoxProps) {
+export function EchoBox({ onSend, disabled, placeholder, autoFocus, value, onChange, inputRef, resetKey, onAttachVideo, videoProgress, videoHint, outputsRef }: EchoBoxProps) {
+  const fileRef = useRef<HTMLInputElement>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
   // null = the user has not tapped a chip, so the selection follows the typed text.
   const [manual, setManual] = useState<RequestedOutput[] | null>(null);
@@ -34,6 +42,9 @@ export function EchoBox({ onSend, disabled, placeholder, autoFocus, value, onCha
     setManual(null);
   }
   const selected = manual ?? inferOutputs(value);
+  useLayoutEffect(() => {
+    if (outputsRef) outputsRef.current = selected;
+  });
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -73,12 +84,36 @@ export function EchoBox({ onSend, disabled, placeholder, autoFocus, value, onCha
         className="je-ring flex items-end gap-3 rounded-[22px] bg-je-field p-3"
         style={{ boxShadow: '0 0 32px var(--je-glow), 0 0 64px var(--je-glow-2)' }}
       >
+        {onAttachVideo && (
+          <>
+            <IconButton
+              label="Attach a video"
+              icon={Paperclip}
+              size={38}
+              disabled={disabled || (videoProgress ?? null) !== null}
+              onClick={() => fileRef.current?.click()}
+            />
+            <input
+              ref={fileRef}
+              type="file"
+              accept="video/*"
+              className="hidden"
+              data-testid="echo-video-input"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) onAttachVideo(file, selected);
+              }}
+            />
+          </>
+        )}
         <textarea
           ref={(el) => {
             ref.current = el;
             if (inputRef) inputRef.current = el;
           }}
           rows={1}
+          data-echo-input
           autoFocus={autoFocus}
           value={value}
           placeholder={placeholder}
@@ -91,6 +126,12 @@ export function EchoBox({ onSend, disabled, placeholder, autoFocus, value, onCha
         <IconButton variant="grad" size={38} label="Send" icon={ArrowUp} disabled={disabled} onClick={send} />
       </div>
       <OutputChips selected={selected} onToggle={toggle} />
+      {(videoProgress ?? null) !== null && (
+        <p role="status" className="px-1 text-[12px] text-je-muted">
+          Uploading video <span className="je-mono">{Math.round(videoProgress as number)}%</span>. Keep this tab open until the upload finishes.
+        </p>
+      )}
+      {videoHint && <p className="px-1 text-[12px] text-je-muted">{videoHint}</p>}
     </div>
   );
 }

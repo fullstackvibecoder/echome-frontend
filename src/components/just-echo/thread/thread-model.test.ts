@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   applyTurnEvent,
+  collapseReceipts,
   effectiveConfirmState,
   itemsFromMessages,
   type ThreadItem,
@@ -124,5 +125,52 @@ describe('thread-model', () => {
     applyTurnEvent(items, { type: 'confirm_pending', messageId: 'm2', tool: 'x', preview: 'p', expiresAt: 1 });
     applyTurnEvent(items, { type: 'error', code: 'e', message: 'm' });
     expect(JSON.stringify(items)).toBe(snapshot);
+  });
+});
+
+describe('collapseReceipts', () => {
+  const r = (key: string, verb: string, label: string): ThreadItem => ({ kind: 'receipt', key, verb, label });
+
+  it('merges consecutive identical receipts into one with a count', () => {
+    const out = collapseReceipts([r('a', 'CHECKED', 'Kit processing'), r('b', 'CHECKED', 'Kit processing'), r('c', 'CHECKED', 'Kit processing')]);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ kind: 'receipt', key: 'a', label: 'Kit processing (x3)', count: 3 });
+  });
+
+  it('keeps non-consecutive duplicates separate', () => {
+    const out = collapseReceipts([r('a', 'CHECKED', 'Kit'), { kind: 'echo', key: 'e', text: 'hi' }, r('b', 'CHECKED', 'Kit')]);
+    expect(out.map((i) => i.key)).toEqual(['a', 'e', 'b']);
+    expect(out[0]).not.toHaveProperty('count');
+  });
+
+  it('is applied by itemsFromMessages', () => {
+    const ev = { type: 'receipt' as const, verb: 'CHECKED', label: 'Kit processing' };
+    const items = itemsFromMessages(
+      [msg({ id: '1', role: 'event', event: ev }), msg({ id: '2', role: 'event', event: ev })],
+      0,
+    );
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ count: 2 });
+  });
+});
+
+describe('thread-model video_job', () => {
+  const vj = msg({
+    id: 'v1',
+    role: 'event',
+    event: { type: 'video_job', uploadId: 'u1', outputs: ['clips'], createdAt: '2026-11-30T00:00:00Z' },
+  });
+  const done = (jobId: string) =>
+    msg({ id: 'd' + jobId, role: 'event', event: { type: 'job_done', jobType: 'video', jobId, state: 'ready', label: 'Video' } });
+
+  it('maps the event to a video_job item', () => {
+    expect(itemsFromMessages([vj], 0)).toEqual([
+      { kind: 'video_job', key: 'v1', uploadId: 'u1', outputs: ['clips'], createdAt: '2026-11-30T00:00:00Z' },
+    ]);
+  });
+
+  it('drops the job_done for the same upload so one card shows, keeps others', () => {
+    const items = itemsFromMessages([vj, done('u1'), done('u2')], 0);
+    expect(items.map((i) => i.kind)).toEqual(['video_job', 'job']);
   });
 });

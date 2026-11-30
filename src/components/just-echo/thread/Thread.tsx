@@ -3,6 +3,8 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { PanelTarget } from '@/lib/just-echo-client';
 import type { ThreadItem } from './thread-model';
+import { api } from '@/lib/api-client';
+import { VideoJobCard } from './VideoJobCard';
 import { ConfirmRow, EchoRow, ErrorRow, JobRow, ReceiptRow, UpgradeRow, UserRow, WorkingRow } from './rows';
 
 const STICK_PX = 80;
@@ -17,9 +19,11 @@ export type ThreadProps = {
   onOpenPanel: (t: PanelTarget) => void;
   onConfirm: (messageId: string, approved: boolean) => void;
   confirmingId: string | null;
+  /** Lets a result card fill the Echo box. */
+  setDraft?: (v: string) => void;
 };
 
-export function Thread({ items, onOpenPanel, onConfirm, confirmingId }: ThreadProps) {
+export function Thread({ items, onOpenPanel, onConfirm, confirmingId, setDraft }: ThreadProps) {
   const ref = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
   const prevLen = useRef(0);
@@ -69,8 +73,23 @@ export function Thread({ items, onOpenPanel, onConfirm, confirmingId }: ThreadPr
             return <ConfirmRow key={item.key} item={item} nowSec={nowSec} confirmingId={confirmingId} onConfirm={onConfirm} />;
           case 'upgrade':
             return <UpgradeRow key={item.key} item={item} />;
+          case 'video_job':
+            return (
+              <VideoJobCard
+                key={item.key}
+                uploadId={item.uploadId}
+                outputs={item.outputs}
+                createdAt={item.createdAt}
+                onOpenPanel={onOpenPanel}
+                setDraft={setDraft}
+                onRetry={async () => {
+                  // Same restart the upload flow uses, with the outputs the user chose.
+                  await api.clips.process(item.uploadId, item.outputs.length > 0 ? { outputs: item.outputs } : {});
+                }}
+              />
+            );
           case 'job':
-            return <JobRow key={item.key} item={item} onOpenPanel={onOpenPanel} />;
+            return <JobRow key={item.key} item={item} onOpenPanel={onOpenPanel} setDraft={setDraft} />;
           case 'error':
             return <ErrorRow key={item.key} item={item} />;
         }

@@ -2309,6 +2309,8 @@ export const api = {
       targetFormat?: 'portrait' | 'landscape' | 'square';
       captionStyle?: 'modern' | 'classic' | 'bold' | 'minimal' | 'highlight' | 'karaoke' | 'underline' | 'word_by_word';
       generateContent?: boolean;
+      /** Which outputs to make. Takes precedence over generateContent. 'written' is the legacy posts + blog pair. */
+      outputs?: Array<'clips' | 'posts' | 'carousel' | 'blog' | 'reel' | 'written'>;
       knowledgeBaseId?: string;
       /**
        * Normalize video before processing (audio loudness + codec standardization)

@@ -2,7 +2,7 @@
  * Pure model for the Just Echo thread: folds stored messages and live SSE
  * events into display items. No React, no I/O, never mutates its input.
  */
-import type { EchoTurnEvent, PanelTarget, PublicMessage } from '@/lib/just-echo-client';
+import type { EchoTurnEvent, PanelTarget, PublicMessage, RequestedOutput } from '@/lib/just-echo-client';
 
 export type ConfirmState = 'pending' | 'running' | 'confirmed' | 'cancelled' | 'expired' | 'failed';
 
@@ -10,9 +10,10 @@ export type ThreadItem =
   | { kind: 'user'; key: string; text: string }
   | { kind: 'echo'; key: string; text: string }
   | { kind: 'working'; key: string; label: string }
-  | { kind: 'receipt'; key: string; verb: string; label: string; link?: string; panel?: PanelTarget }
+  | { kind: 'receipt'; key: string; verb: string; label: string; link?: string; panel?: PanelTarget; count?: number }
   | { kind: 'confirm'; key: string; messageId: string; tool: string; preview: string; expiresAt: number; state: ConfirmState }
   | { kind: 'upgrade'; key: string; message: string }
+  | { kind: 'video_job'; key: string; uploadId: string; outputs: RequestedOutput[]; createdAt: string }
   | { kind: 'job'; key: string; label: string; state: 'ready' | 'failed'; panel?: PanelTarget }
   | { kind: 'error'; key: string; message: string };
 
@@ -29,9 +30,27 @@ function toConfirmState(value: string | null): ConfirmState {
   return CONFIRM_STATES.includes(value as ConfirmState) ? (value as ConfirmState) : 'pending';
 }
 
+/** Merges consecutive receipts with the same verb and label into one with a count. */
+export function collapseReceipts(items: ThreadItem[]): ThreadItem[] {
+  const out: ThreadItem[] = [];
+  for (const item of items) {
+    const prev = out[out.length - 1];
+    if (item.kind === 'receipt' && prev && prev.kind === 'receipt' && prev.verb === item.verb && prev.label.replace(/ \(x\d+\)$/, '') === item.label) {
+      const count = (prev.count ?? 1) + 1;
+      out[out.length - 1] = { ...prev, count, label: `${item.label} (x${count})` };
+    } else {
+      out.push(item);
+    }
+  }
+  return out;
+}
+
 export function itemsFromMessages(messages: PublicMessage[], nowSec: number): ThreadItem[] {
   void nowSec; // expiry is derived at render time via effectiveConfirmState
   const items: ThreadItem[] = [];
+  // The video_job card is the single card for an upload, so its job_done is not shown separately.
+  const videoUploads = new Set<string>();
+  for (const m of messages) if (m.event?.type === 'video_job') videoUploads.add(m.event.uploadId);
   for (const m of messages) {
     if (m.role === 'user') {
       if (m.content) items.push({ kind: 'user', key: m.id, text: m.content });
@@ -57,13 +76,17 @@ export function itemsFromMessages(messages: PublicMessage[], nowSec: number): Th
         case 'upgrade':
           items.push({ kind: 'upgrade', key: m.id, message: e.message });
           break;
+        case 'video_job':
+          items.push({ kind: 'video_job', key: m.id, uploadId: e.uploadId, outputs: e.outputs, createdAt: e.createdAt });
+          break;
         case 'job_done':
+          if (e.jobType === 'video' && videoUploads.has(e.jobId)) break;
           items.push({ kind: 'job', key: m.id, label: e.label, state: e.state, panel: e.panel });
           break;
       }
     }
   }
-  return items;
+  return collapseReceipts(items);
 }
 
 export function applyTurnEvent(items: ThreadItem[], event: EchoTurnEvent): ThreadItem[] {

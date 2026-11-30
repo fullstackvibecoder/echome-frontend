@@ -12,11 +12,13 @@ export type ThumbProps = {
   aspect?: 'square' | 'reel' | 'wide';
   state?: 'default' | 'done' | 'pending';
   className?: string;
+  /** Called once when the image fails to load, so a caller can swap in its own fallback. */
+  onLoadError?: () => void;
 };
 
 const ASPECT = { square: '1 / 1', reel: '9 / 14', wide: '16 / 9' } as const;
 
-export function Thumb({ src, alt, duration, platform, aspect = 'square', state = 'default', className }: ThumbProps) {
+export function Thumb({ src, alt, duration, platform, aspect = 'square', state = 'default', className, onLoadError }: ThumbProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const showImg = !!src && failedSrc !== src && state !== 'pending';
@@ -24,7 +26,11 @@ export function Thumb({ src, alt, duration, platform, aspect = 'square', state =
   // Server-rendered images can fail before hydration attaches onError; catch that here.
   useLayoutEffect(() => {
     const img = imgRef.current;
-    if (src && img && img.complete && img.naturalWidth === 0) setFailedSrc(src);
+    if (src && img && img.complete && img.naturalWidth === 0) {
+      setFailedSrc(src);
+      onLoadError?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src]);
 
   const dur = formatDuration(duration);
@@ -51,7 +57,10 @@ export function Thumb({ src, alt, duration, platform, aspect = 'square', state =
             src={src!}
             alt={alt}
             loading="lazy"
-            onError={() => setFailedSrc(src!)}
+            onError={() => {
+              setFailedSrc(src!);
+              onLoadError?.();
+            }}
             className="h-full w-full object-cover"
           />
         ) : pending ? null : (

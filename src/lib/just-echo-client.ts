@@ -13,7 +13,7 @@ const API_BASE =
 
 // ---- Panels ----
 
-export const PANEL_KINDS = ['kit', 'clips', 'carousel', 'calendar', 'voice', 'list'] as const;
+export const PANEL_KINDS = ['kit', 'clips', 'carousel', 'calendar', 'voice', 'list', 'sample'] as const;
 export type PanelKind = (typeof PANEL_KINDS)[number];
 export type PanelTarget = { kind: PanelKind; id?: string; filter?: Record<string, string> };
 
@@ -41,6 +41,7 @@ export type PublicEvent =
   | { type: 'receipt'; verb: string; label: string; link?: string; panel?: PanelTarget }
   | { type: 'confirm'; tool: string; preview: string; expiresAt: number }
   | { type: 'upgrade'; message: string; status: 402 | 403 }
+  | { type: 'video_job'; uploadId: string; outputs: RequestedOutput[]; createdAt: string }
   | {
       type: 'job_done';
       jobType: 'generation' | 'video';
@@ -108,6 +109,8 @@ export interface HomeData {
   ready: { items: ReadyItem[] } | null;
   knowledge: { count: number; today: number | null; sparkline: number[] | null } | null;
   suggestions: HomeSuggestion[];
+  /** True until the user has made a kit. Optional so older responses still parse. */
+  isNewUser?: boolean;
 }
 
 // ---- Turn stream ----
@@ -250,4 +253,22 @@ export async function* streamTurn(
 
   if (!response.body) return;
   yield* readSSE<EchoTurnEvent>(response.body);
+}
+
+/**
+ * POST /echo/conversations/:id/video-jobs. Attaches an uploaded video to the
+ * conversation as a job. 404 when the conversation or upload is not the
+ * caller's, 409 when that upload is already attached.
+ */
+export function attachVideoJob(
+  conversationId: string,
+  uploadId: string,
+  outputs?: RequestedOutput[],
+): Promise<{ event: unknown }> {
+  return call<{ event: unknown }>(() =>
+    apiClient.post(`/echo/conversations/${encodeURIComponent(conversationId)}/video-jobs`, {
+      uploadId,
+      ...(outputs && outputs.length > 0 ? { outputs } : {}),
+    }),
+  );
 }

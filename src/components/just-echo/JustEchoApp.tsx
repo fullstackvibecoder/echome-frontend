@@ -10,6 +10,7 @@ import { useThemePref } from '@/hooks/useThemePref';
 import { useConversation } from '@/hooks/just-echo/useConversation';
 import { useConversationList } from '@/hooks/just-echo/useConversationList';
 import { useHomeData } from '@/hooks/just-echo/useHomeData';
+import { formatDuration, useEchoVideoUpload } from '@/hooks/just-echo/useEchoVideoUpload';
 import type { PanelTarget, RequestedOutput } from '@/lib/just-echo-client';
 import { ConversationList } from './ConversationList';
 import { Stage } from './Stage';
@@ -103,6 +104,15 @@ export function JustEchoApp() {
     setParams({ open: null });
   }, [setParams]);
 
+  // Sample panel action: close it, then move focus to the Echo box (next to the attach button).
+  const makeYourOwn = useCallback(() => {
+    closePanel();
+    setTimeout(() => {
+      const target = document.querySelector<HTMLElement>('[data-echo-drop]') ?? document.querySelector<HTMLElement>('[data-echo-input]');
+      target?.focus();
+    }, 0);
+  }, [closePanel]);
+
   const conv = useConversation({
     conversationId,
     panel,
@@ -127,6 +137,29 @@ export function JustEchoApp() {
       });
     },
     [conv],
+  );
+
+  const videoRowRef = useRef('');
+  const upload = useEchoVideoUpload({
+    getConversationId: conv.ensureConversation,
+    onAccepted: (file, seconds) => {
+      videoRowRef.current = seconds === null ? file.name : `${file.name} (${formatDuration(seconds)})`;
+      conv.appendUser(videoRowRef.current);
+    },
+  });
+  const attachVideo = useCallback(
+    async (file: File, outputs: RequestedOutput[]) => {
+      const result = await upload.start(file, outputs);
+      if ('error' in result) {
+        conv.appendNotice(result.error === 'upgrade' ? 'upgrade' : 'error', result.message);
+        return;
+      }
+      await conv.refresh(videoRowRef.current);
+      if (result.notice) conv.appendNotice('info', result.notice);
+      void list.refresh();
+      void home.refresh();
+    },
+    [upload, conv, list, home],
   );
 
   const startNew = useCallback(() => {
@@ -215,6 +248,11 @@ export function JustEchoApp() {
             onConfirm={(id, ok) => void conv.confirm(id, ok)}
             confirmingId={conv.confirmingId}
             onNew={startNew}
+            onVideo={(f, o) => void attachVideo(f, o)}
+            videoProgress={upload.progress}
+            videoHint={upload.durationHint}
+            isNewUser={home.data?.isNewUser === true}
+            homeLoading={home.loading && !home.data}
           />
         </main>
 
@@ -232,7 +270,7 @@ export function JustEchoApp() {
             </div>
           )}
           {panel ? (
-            <PanelHost target={panel} onClose={closePanel} refreshKey={panelRefresh} />
+            <PanelHost target={panel} onClose={closePanel} refreshKey={panelRefresh} onMakeYourOwn={makeYourOwn} />
           ) : home.loading ? (
             <div className="flex flex-col gap-3" aria-hidden="true">
               {SIDE_SKELETON.map((h, i) => (

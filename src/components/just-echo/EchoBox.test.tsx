@@ -127,4 +127,23 @@ describe('EchoBox', () => {
     await Promise.resolve();
     expect(pressed('Carousel')).toBe('false');
   });
+
+  it('attach button picks a video and passes the chosen outputs', async () => {
+    const user = userEvent.setup();
+    const onAttach = vi.fn();
+    function H() {
+      const [v, setV] = useState('');
+      return <EchoBox onSend={() => {}} disabled={false} placeholder="Ask Echo" value={v} onChange={setV} onAttachVideo={onAttach} videoHint="5 to 30 minutes works best" videoProgress={40} />;
+    }
+    render(<H />);
+    expect(screen.getByText('5 to 30 minutes works best')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('40%');
+    expect(screen.getByRole('status')).toHaveTextContent('Keep this tab open until the upload finishes.');
+    await user.click(screen.getByRole('button', { name: 'Clips' }));
+    const input = screen.getByTestId('echo-video-input') as HTMLInputElement;
+    expect(input.accept).toBe('video/*');
+    const file = new File(['x'], 'a.mp4', { type: 'video/mp4' });
+    await user.upload(input, file);
+    expect(onAttach).toHaveBeenCalledWith(file, ['clips']);
+  });
 });

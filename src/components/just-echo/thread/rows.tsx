@@ -5,6 +5,7 @@ import type { PanelTarget } from '@/lib/just-echo-client';
 import { panelTitle } from '../panel/panel-targets';
 import { effectiveConfirmState, type ConfirmState, type ThreadItem } from './thread-model';
 import { linkify } from './linkify';
+import { KitResultCard } from './KitResultCard';
 
 type Of<K extends ThreadItem['kind']> = Extract<ThreadItem, { kind: K }>;
 
@@ -60,11 +61,20 @@ function OpenButton({ panel, onOpenPanel }: { panel: PanelTarget; onOpenPanel: (
 }
 
 export function ReceiptRow({ item, onOpenPanel }: { item: Of<'receipt'>; onOpenPanel: (t: PanelTarget) => void }) {
+  const suffix = item.count ? ` (x${item.count})` : '';
+  const detail = suffix ? (
+    <>
+      {item.label.slice(0, -suffix.length)}
+      <span className="je-mono">{suffix}</span>
+    </>
+  ) : (
+    item.label
+  );
   return (
     <Row
       lead={<Check size={16} strokeWidth={1.7} aria-hidden="true" className="text-je-ok" />}
       title={capitalise(item.verb)}
-      detail={item.label}
+      detail={detail}
       trail={item.panel ? <OpenButton panel={item.panel} onOpenPanel={onOpenPanel} /> : undefined}
     />
   );
@@ -121,7 +131,15 @@ export function UpgradeRow({ item }: { item: Of<'upgrade'> }) {
   );
 }
 
-export function JobRow({ item, onOpenPanel }: { item: Of<'job'>; onOpenPanel: (t: PanelTarget) => void }) {
+export function JobRow({
+  item,
+  onOpenPanel,
+  setDraft,
+}: {
+  item: Of<'job'>;
+  onOpenPanel: (t: PanelTarget) => void;
+  setDraft?: (v: string) => void;
+}) {
   if (item.state === 'failed') {
     return (
       <Row
@@ -129,6 +147,9 @@ export function JobRow({ item, onOpenPanel }: { item: Of<'job'>; onOpenPanel: (t
         title={`${item.label} did not finish`}
       />
     );
+  }
+  if (item.panel?.kind === 'kit' && item.panel.id) {
+    return <KitResultCard kitId={item.panel.id} onOpenPanel={onOpenPanel} setDraft={setDraft} />;
   }
   return (
     <Row

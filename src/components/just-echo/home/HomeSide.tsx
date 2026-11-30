@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { Meter } from '@/components/ds/Meter';
 import { PlatformBadge } from '@/components/ds/PlatformBadge';
 import { Row } from '@/components/ds/Row';
@@ -27,6 +28,7 @@ export function HomeSide({
   data: HomeData | null;
   onOpen: (t: PanelTarget) => void;
 }) {
+  const [failedThumbs, setFailedThumbs] = useState<Set<string>>(() => new Set());
   if (!data) return null;
   const { week, nextUp, ready, knowledge } = data;
   const days = week ? weekDays(week.posts, new Date()) : [];
@@ -103,14 +105,14 @@ export function HomeSide({
       )}
 
       {ready && (
-        <section className="flex flex-col gap-2">
-          <span className={LABEL}>Ready</span>
+        <section aria-label="Ready to post" className="flex flex-col gap-2">
+          <span className={LABEL}>Ready to post</span>
           {ready.items.length === 0 ? (
             <p className="text-[13px] text-je-muted">Nothing waiting. Make something and it lands here.</p>
           ) : (
             <ul className="flex gap-2 overflow-x-auto pb-1">
               {ready.items.map((it) => (
-                <li key={`${it.kind}-${it.id}`} className="w-[72px] shrink-0">
+                <li key={`${it.kind}-${it.id}`} className="w-[88px] shrink-0">
                   {it.kind === 'running' ? (
                     <div
                       role="status"
@@ -125,13 +127,28 @@ export function HomeSide({
                       onClick={() =>
                         onOpen(it.kind === 'clip' ? { kind: 'clips', id: it.id } : { kind: 'kit', id: it.id })
                       }
+                      aria-label={it.thumbnailUrl && !failedThumbs.has(it.id) ? undefined : it.title || (it.kind === 'clip' ? 'Clip' : 'Kit')}
                       className={cx('block w-full rounded-[12px]', FOCUS)}
                     >
-                      <Thumb
-                        src={it.thumbnailUrl}
-                        alt={it.title || (it.kind === 'clip' ? 'Clip' : 'Kit')}
-                        aspect="reel"
-                      />
+                      {it.thumbnailUrl && !failedThumbs.has(it.id) ? (
+                        <Thumb
+                          src={it.thumbnailUrl}
+                          alt={it.title || (it.kind === 'clip' ? 'Clip' : 'Kit')}
+                          aspect="reel"
+                          onLoadError={() => setFailedThumbs((prev) => new Set(prev).add(it.id))}
+                        />
+                      ) : (
+                        <span
+                          data-testid={`ready-text-${it.id}`}
+                          className="flex w-full flex-col justify-between gap-2 rounded-[12px] border border-je-hair bg-je-item p-2 text-left"
+                          style={{ aspectRatio: '9 / 14' }}
+                        >
+                          <span className="je-mono text-[10px] uppercase text-je-muted">{it.kind === 'clip' ? 'Clip' : 'Kit'}</span>
+                          <span className="line-clamp-4 text-[12px] font-bold leading-[1.3]">
+                            {it.title || (it.kind === 'clip' ? 'Clip' : 'Kit')}
+                          </span>
+                        </span>
+                      )}
                     </button>
                   )}
                 </li>

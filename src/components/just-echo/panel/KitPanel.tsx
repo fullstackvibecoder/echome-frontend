@@ -14,12 +14,12 @@ import { ClipList } from './ClipList';
 import { PanelNote, PanelSection } from './PanelSection';
 import { usePanelData } from './usePanelData';
 
-type KitData = Awaited<ReturnType<typeof api.contentKits.get>>['data'];
+export type KitData = Awaited<ReturnType<typeof api.contentKits.get>>['data'];
 
 const POST_FIELDS = ['contentLinkedin', 'contentTwitter', 'contentTiktok', 'contentYoutube', 'contentEmail', 'contentVideoScript'] as const;
 
 /** True while a requested output of this kit has not shown up yet. */
-function kitPending(data: KitData): boolean {
+export function kitPending(data: KitData): boolean {
   const { kit, clips, carousel } = data;
   const requested = kit.requestedOutputs ?? null;
   const show = visibleOutputs(requested);
