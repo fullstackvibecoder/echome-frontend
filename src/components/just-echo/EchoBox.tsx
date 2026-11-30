@@ -113,6 +113,7 @@ export function EchoBox({ onSend, disabled, placeholder, autoFocus, value, onCha
             if (inputRef) inputRef.current = el;
           }}
           rows={1}
+          data-echo-input
           autoFocus={autoFocus}
           value={value}
           placeholder={placeholder}

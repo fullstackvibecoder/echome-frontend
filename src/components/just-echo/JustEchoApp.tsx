@@ -104,6 +104,12 @@ export function JustEchoApp() {
     setParams({ open: null });
   }, [setParams]);
 
+  // Sample panel action: close it, then move focus to the Echo box (next to the attach button).
+  const makeYourOwn = useCallback(() => {
+    closePanel();
+    setTimeout(() => document.querySelector<HTMLElement>('[data-echo-input]')?.focus(), 0);
+  }, [closePanel]);
+
   const conv = useConversation({
     conversationId,
     panel,
@@ -258,7 +264,7 @@ export function JustEchoApp() {
             </div>
           )}
           {panel ? (
-            <PanelHost target={panel} onClose={closePanel} refreshKey={panelRefresh} />
+            <PanelHost target={panel} onClose={closePanel} refreshKey={panelRefresh} onMakeYourOwn={makeYourOwn} />
           ) : home.loading ? (
             <div className="flex flex-col gap-3" aria-hidden="true">
               {SIDE_SKELETON.map((h, i) => (

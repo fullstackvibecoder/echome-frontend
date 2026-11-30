@@ -174,3 +174,10 @@ describe('isUuid', () => {
     expect(isUuid(null)).toBe(false);
   });
 });
+
+describe('sample panel', () => {
+  it('parses open=sample and titles it', () => {
+    expect(parseOpenParam('sample')).toEqual({ kind: 'sample' });
+    expect(panelTitle({ kind: 'sample' })).toBe('Sample kit');
+  });
+});

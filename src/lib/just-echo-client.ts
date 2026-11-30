@@ -13,7 +13,7 @@ const API_BASE =
 
 // ---- Panels ----
 
-export const PANEL_KINDS = ['kit', 'clips', 'carousel', 'calendar', 'voice', 'list'] as const;
+export const PANEL_KINDS = ['kit', 'clips', 'carousel', 'calendar', 'voice', 'list', 'sample'] as const;
 export type PanelKind = (typeof PANEL_KINDS)[number];
 export type PanelTarget = { kind: PanelKind; id?: string; filter?: Record<string, string> };
 
