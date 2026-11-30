@@ -3,6 +3,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { FirstVisit } from '../FirstVisit';
 import { Stage } from '../Stage';
+import { SAMPLE_KIT } from '@/lib/just-echo/sample-kit';
 
 function setup(over: Partial<Parameters<typeof FirstVisit>[0]> = {}) {
   const props = {
@@ -47,6 +48,17 @@ describe('FirstVisit', () => {
     const file = new File(['x'], 'talk.mp4', { type: 'video/mp4' });
     fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } });
     expect(props.onVideo).toHaveBeenCalledWith(file, ['clips', 'posts']);
+  });
+
+  it('the sample card shows the real kit', () => {
+    setup();
+    const card = screen.getByRole('region', { name: 'Sample kit' });
+    expect(card.textContent).toContain(`${SAMPLE_KIT.sourceMinutes} minutes`);
+    expect(card.textContent).toContain(`${SAMPLE_KIT.clips.length} clips`);
+    expect(card.textContent).toContain(`${SAMPLE_KIT.slides.length} slides`);
+    expect(card.textContent).toContain('1 blog');
+    const img = card.querySelector('img')!;
+    expect(img.getAttribute('src')).toContain(SAMPLE_KIT.clips[0].thumb.split('/').pop()!);
   });
 
   it('has no em dash', () => {
