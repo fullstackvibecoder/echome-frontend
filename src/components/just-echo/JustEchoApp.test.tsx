@@ -70,7 +70,7 @@ beforeEach(() => {
 describe('JustEchoApp', () => {
   it('renders the new-conversation stage with no c param', () => {
     render(<JustEchoApp />);
-    expect(screen.getByText('What should we make?')).toBeInTheDocument();
+    expect(screen.getByText('What did you talk about today?')).toBeInTheDocument();
     expect(lastOpts?.conversationId).toBeNull();
   });
 
@@ -79,7 +79,7 @@ describe('JustEchoApp', () => {
     render(<JustEchoApp />);
     expect(lastOpts?.conversationId).toBe(UUID);
     expect(lastOpts?.panel).toEqual({ kind: 'kit', id: 'abc' });
-    expect(screen.queryByText('What should we make?')).toBeNull();
+    expect(screen.queryByText('What did you talk about today?')).toBeNull();
     expect(screen.getByRole('region', { name: 'Kit' })).toBeInTheDocument();
   });
 
@@ -143,7 +143,7 @@ describe('JustEchoApp', () => {
     convState.items = [{ kind: 'user', key: 'u', text: 'hello there' }];
     render(<JustEchoApp />);
     expect(screen.getByText('hello there')).toBeInTheDocument();
-    expect(screen.queryByText('What should we make?')).toBeNull();
+    expect(screen.queryByText('What did you talk about today?')).toBeNull();
   });
 
   it('the box keeps focus after the first send', async () => {

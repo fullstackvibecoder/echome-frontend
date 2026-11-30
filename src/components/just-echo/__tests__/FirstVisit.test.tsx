@@ -81,7 +81,7 @@ describe('Stage with isNewUser', () => {
   it('is not rendered when isNewUser is false', () => {
     render(<Stage {...base} isNewUser={false} />);
     expect(screen.queryByText('Drop a video of you talking')).toBeNull();
-    expect(screen.getByText('What should we make?')).toBeInTheDocument();
+    expect(screen.getByText('What did you talk about today?')).toBeInTheDocument();
   });
   it('is not rendered in thread mode', () => {
     render(<Stage {...base} mode="thread" isNewUser />);

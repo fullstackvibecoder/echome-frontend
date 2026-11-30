@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState, type DragEvent, type ReactNode } from 'react';
-import { CalendarPlus, Clapperboard } from 'lucide-react';
+import { CalendarPlus, Clapperboard, Video } from 'lucide-react';
 import { Button } from '@/components/ds/Button';
 import { Tile } from '@/components/ds/Tile';
 import type { HomeSuggestion, PanelTarget, RequestedOutput } from '@/lib/just-echo-client';
@@ -75,6 +75,7 @@ export function Stage(props: StageProps) {
   const dropped = onVideo ? (file: File) => onVideo(file, outputsRef.current) : undefined;
   const videoProps = { onAttachVideo: onVideo, videoProgress, videoHint, outputsRef };
   const boxRef = useRef<HTMLTextAreaElement>(null);
+  const dropRef = useRef<HTMLInputElement>(null);
 
   if (mode === 'thread') {
     if (notFound) {
@@ -121,7 +122,8 @@ export function Stage(props: StageProps) {
   }
 
   const tiles = suggestions.slice(0, 3);
-  const greeting = firstName ? `${partOfDay()}, ${firstName}.` : `${partOfDay()}.`;
+  // Greet only when a first name is already known; otherwise the headline stands alone.
+  const greeting = firstName ? `${partOfDay()}, ${firstName}.` : null;
 
   function fillTake(label: string) {
     setDraft(`Write my take on "${label}". My angle: `);
@@ -132,24 +134,52 @@ export function Stage(props: StageProps) {
     <DropZone onFile={dropped}>
     <div className="flex h-full flex-col items-center justify-center gap-6 overflow-y-auto p-6">
       <h1 className="text-center text-[36px] font-black leading-[1.1] tracking-[-0.04em]">
-        <span className="block">{greeting}</span>
-        <span className="je-grad-text block">What should we make?</span>
+        {greeting && <span className="block">{greeting}</span>}
+        <span className="je-grad-text block">What did you talk about today?</span>
       </h1>
-      <div className="w-full max-w-[640px]">
-        <EchoBox
-          onSend={onSend}
-          disabled={sending}
-          placeholder="Paste a link or tell Echo what to make..."
-          autoFocus
-          value={draft}
-          onChange={setDraft}
-          inputRef={boxRef}
-          resetKey={chipsResetKey}
-          {...videoProps}
-        />
+      <div className="flex w-full max-w-[760px] flex-wrap items-start gap-3">
+        {onVideo && (
+          <>
+            <Button
+              variant="primary"
+              className="h-[52px] gap-2 px-5 text-[15px]"
+              disabled={(videoProgress ?? null) !== null}
+              onClick={() => dropRef.current?.click()}
+            >
+              <Video size={20} strokeWidth={1.7} aria-hidden="true" />
+              Drop a video
+            </Button>
+            <input
+              ref={dropRef}
+              type="file"
+              accept="video/*"
+              className="hidden"
+              data-testid="home-video-input"
+              tabIndex={-1}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) onVideo(file, outputsRef.current);
+              }}
+            />
+          </>
+        )}
+        <div className="min-w-[260px] flex-1">
+          <EchoBox
+            onSend={onSend}
+            disabled={sending}
+            placeholder="Paste a link or tell Echo what to make..."
+            autoFocus
+            value={draft}
+            onChange={setDraft}
+            inputRef={boxRef}
+            resetKey={chipsResetKey}
+            {...videoProps}
+          />
+        </div>
       </div>
       {tiles.length > 0 && (
-        <div data-testid="suggestion-tiles" className="grid w-full max-w-[640px] grid-cols-1 gap-3 sm:grid-cols-3">
+        <div data-testid="suggestion-tiles" className="grid w-full max-w-[760px] grid-cols-1 gap-3 sm:grid-cols-3">
           {tiles.map((s, i) => (
             <SuggestionTile key={`${s.kind}:${s.id ?? i}`} s={s} onOpenPanel={onOpenPanel} onFillTake={fillTake} />
           ))}

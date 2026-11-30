@@ -38,11 +38,11 @@ describe('Stage', () => {
   it('greets by part of day and first name', () => {
     const { unmount } = render(<Harness />);
     expect(screen.getByText('Morning, Ara.')).toBeInTheDocument();
-    expect(screen.getByText('What should we make?')).toBeInTheDocument();
+    expect(screen.getByText('What did you talk about today?')).toBeInTheDocument();
     unmount();
     vi.setSystemTime(new Date(2026, 10, 27, 14, 0));
     const r2 = render(<Harness firstName={null} />);
-    expect(screen.getByText('Afternoon.')).toBeInTheDocument();
+    expect(screen.queryByText(/^Afternoon/)).toBeNull();
     r2.unmount();
     vi.setSystemTime(new Date(2026, 10, 27, 20, 0));
     render(<Harness />);
