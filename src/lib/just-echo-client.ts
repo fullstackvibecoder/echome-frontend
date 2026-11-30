@@ -41,6 +41,7 @@ export type PublicEvent =
   | { type: 'receipt'; verb: string; label: string; link?: string; panel?: PanelTarget }
   | { type: 'confirm'; tool: string; preview: string; expiresAt: number }
   | { type: 'upgrade'; message: string; status: 402 | 403 }
+  | { type: 'video_job'; uploadId: string; outputs: RequestedOutput[]; createdAt: string }
   | {
       type: 'job_done';
       jobType: 'generation' | 'video';

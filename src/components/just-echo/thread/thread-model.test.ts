@@ -153,3 +153,24 @@ describe('collapseReceipts', () => {
     expect(items[0]).toMatchObject({ count: 2 });
   });
 });
+
+describe('thread-model video_job', () => {
+  const vj = msg({
+    id: 'v1',
+    role: 'event',
+    event: { type: 'video_job', uploadId: 'u1', outputs: ['clips'], createdAt: '2026-11-30T00:00:00Z' },
+  });
+  const done = (jobId: string) =>
+    msg({ id: 'd' + jobId, role: 'event', event: { type: 'job_done', jobType: 'video', jobId, state: 'ready', label: 'Video' } });
+
+  it('maps the event to a video_job item', () => {
+    expect(itemsFromMessages([vj], 0)).toEqual([
+      { kind: 'video_job', key: 'v1', uploadId: 'u1', outputs: ['clips'], createdAt: '2026-11-30T00:00:00Z' },
+    ]);
+  });
+
+  it('drops the job_done for the same upload so one card shows, keeps others', () => {
+    const items = itemsFromMessages([vj, done('u1'), done('u2')], 0);
+    expect(items.map((i) => i.kind)).toEqual(['video_job', 'job']);
+  });
+});
