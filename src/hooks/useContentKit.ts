@@ -159,6 +159,8 @@ interface UseContentKitDetailReturn {
     carousel: any | null;
     content: any[];
     noClipsReason?: string | null;
+    /** Platforms that failed in a partial kit (content-kits GET). */
+    failedPlatforms?: string[];
   } | null;
   loading: boolean;
   error: string | null;
@@ -224,6 +226,7 @@ export function useContentKitDetail(options: UseContentKitDetailOptions): UseCon
               carousel,
               content: [],
               noClipsReason: data.noClipsReason ?? null,
+              failedPlatforms: data.failedPlatforms ?? [],
             });
             return;
           }
@@ -300,11 +303,13 @@ export function useContentKitDetail(options: UseContentKitDetailOptions): UseCon
 
             // Fetch carousel data separately — clips endpoint doesn't return it
             let carousel = null;
+            let failedPlatforms: string[] = [];
             if (contentKit?.id) {
               try {
                 const kitResponse = await api.contentKits.get(contentKit.id);
                 if (kitResponse.success && kitResponse.data) {
                   carousel = (kitResponse.data as any).carousel || null;
+                  failedPlatforms = kitResponse.data.failedPlatforms ?? [];
                 }
               } catch {
                 // Carousel fetch failed — not critical, continue without it
@@ -316,6 +321,7 @@ export function useContentKitDetail(options: UseContentKitDetailOptions): UseCon
               contentKit: contentKit || null,
               carousel,
               content: [],
+              failedPlatforms,
             });
             return;
           }
