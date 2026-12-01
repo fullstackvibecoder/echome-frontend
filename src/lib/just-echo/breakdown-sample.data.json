@@ -77,7 +77,22 @@
   "kit": {
     "clips": 5,
     "posts": 3,
-    "carousel": true,
-    "blog": true
+    "carousel": {
+      "slideCount": 10,
+      "slides": [
+        "/sample-kit/breakdown/slide-1.webp",
+        "/sample-kit/breakdown/slide-2.webp",
+        "/sample-kit/breakdown/slide-3.webp",
+        "/sample-kit/breakdown/slide-4.webp"
+      ]
+    },
+    "post": {
+      "platform": "linkedin",
+      "text": "Everyone's buzzing about terminated listings like it's some crash signal, but here's the deal: it's not. Since late September, housing supply has been on a natural decline, and condos followed suit mid-October. This isn't chaos, it's seasonal behavior.\n\nTerminated listings? Often just a strategy reset. Sellers might terminate to reprice and sidestep stale listings or when a bidding war strategy doesn't hit the mark. The big picture is that Toronto homeowners aren't over-leveraged as some narratives suggest.\n\nTiming the market perfectly is a myth. It's more about aligning with your personal nee"
+    },
+    "blog": {
+      "title": "Terminated Listings Don't Signal Market Crash",
+      "excerpt": "Housing supply in Toronto has been steadily decreasing since late September, with condos following that same pattern since mid-October. I wanted to let you know because terminated listings get a lot of attention, but they don't actually signal a market crash at all."
+    }
   }
 }

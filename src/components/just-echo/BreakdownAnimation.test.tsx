@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render } from '@testing-library/react';
 import { BreakdownAnimation } from './BreakdownAnimation';
-import { BREAKDOWN, kitChips, momentSegments, cleanCue, CAPTION_CHUNK_WORDS } from '@/lib/just-echo/breakdown-sample';
+import { BREAKDOWN, momentSegments, cleanCue, CAPTION_CHUNK_WORDS } from '@/lib/just-echo/breakdown-sample';
 
 let frames: Array<(ts: number) => void> = [];
 let reducedMotion = false;
@@ -51,7 +51,41 @@ describe('BreakdownAnimation', () => {
     });
     expect(container.querySelectorAll('[data-moment-card]')).toHaveLength(3);
     expect(container.querySelectorAll('[data-clip-captions]')).toHaveLength(3);
-    expect(container.querySelectorAll('img').length).toBe(BREAKDOWN.source.frames.length + 3);
+    expect(container.querySelectorAll('img').length).toBe(BREAKDOWN.source.frames.length + 3 + BREAKDOWN.kit.carousel.slides.length);
+  });
+
+  it('renders the kit pieces from the data: carousel stack with its count, the post and the blog', () => {
+    reducedMotion = true;
+    const { container } = render(<BreakdownAnimation />);
+    const { carousel, post, blog } = BREAKDOWN.kit;
+    expect(container.querySelector('[data-carousel-badge]')!.textContent).toBe(`${carousel.slideCount} slides`);
+    const srcs = Array.from(container.querySelectorAll('[data-slide]')).map((i) => i.getAttribute('src'));
+    expect(srcs.sort()).toEqual([...carousel.slides].sort());
+    expect(container.querySelector('[data-piece="post"]')!.textContent).toContain(post.text.split(/\n\s*\n/)[0]);
+    expect(container.querySelector('[data-piece="post"]')!.textContent).toContain('LinkedIn post');
+    const blogEl = container.querySelector('[data-piece="blog"]')!;
+    expect(blogEl.textContent).toContain(blog.title);
+    expect(blogEl.textContent).toContain(blog.excerpt);
+    expect(container.querySelector('[data-breakdown-chips]')).toBeNull();
+  });
+
+  it('the pieces pop in after the clips while playing', () => {
+    const { container } = render(<BreakdownAnimation />);
+    const op = () => (container.querySelector('[data-piece="blog"]') as HTMLElement).style.opacity;
+    runFrames(0, 8000);
+    expect(op()).toBe('0');
+    runFrames(8050, 10500);
+    expect(op()).toBe('1');
+  });
+
+  it('compact keeps the carousel stack and leaves the post and blog to a wider container', () => {
+    reducedMotion = true;
+    const { container } = render(<BreakdownAnimation compact />);
+    expect(container.querySelector('[data-piece="carousel"]')).not.toBeNull();
+    expect(container.querySelectorAll('[data-slide]').length).toBeGreaterThan(0);
+    const side = (container.querySelector('[data-piece="post"]') as HTMLElement).parentElement!;
+    expect(side.className).toContain('hidden');
+    expect(side.className).toContain('@[400px]:flex');
   });
 
   it('has no video element', () => {
@@ -69,8 +103,11 @@ describe('BreakdownAnimation', () => {
     container.querySelectorAll('[data-segment]').forEach((s) => expect((s as HTMLElement).dataset.lit).toBe('true'));
     container.querySelectorAll('[data-moment-card]').forEach((c) => expect((c as HTMLElement).style.opacity).toBe('1'));
     container.querySelectorAll('[data-clip-captions]').forEach((c) => expect(c.textContent!.length).toBeGreaterThan(0));
-    const chips = Array.from(container.querySelectorAll('[data-breakdown-chips] li')).map((l) => l.textContent);
-    expect(chips).toEqual(kitChips(BREAKDOWN.kit));
+    expect(container.querySelectorAll('[data-slide]')).toHaveLength(BREAKDOWN.kit.carousel.slides.length);
+    container.querySelectorAll('[data-slide]').forEach((i) => expect((i as HTMLElement).style.opacity).toBe('1'));
+    for (const piece of ['carousel', 'post', 'blog']) expect(container.querySelector(`[data-piece="${piece}"]`)).not.toBeNull();
+    expect(container.querySelector('[data-piece="post"]')!.getAttribute('style')).toContain('opacity: 1');
+    expect(container.querySelector('[data-piece="blog"]')!.getAttribute('style')).toContain('opacity: 1');
     expect(container.querySelector('[data-playhead]')).toBeNull();
     expect(frames).toHaveLength(0);
   });
