@@ -47,6 +47,11 @@ export function adaptKit(data: KitData) {
         score: c.qualityScore ?? null,
         reason: c.selectionReason?.trim() || undefined,
         thumb: c.thumbnailUrl,
+        captionUrl: c.captionUrl,
+        captionStyle: c.captionStyle,
+        captionPosition: c.captionPosition,
+        captionsBurnedIn: c.captionsBurnedIn,
+        hasCaptions: c.hasCaptions,
       }))
     : [];
   const slides = show.carousel ? (carousel?.slides ?? []).map((s: { publicUrl?: string; imageUrl?: string }) => s.publicUrl || s.imageUrl || '').filter(Boolean) : [];

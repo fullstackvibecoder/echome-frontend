@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const get = vi.fn();
 vi.mock('@/lib/api-client', () => ({ api: { contentKits: { get: (...a: unknown[]) => get(...a) }, clips: {} } }));
@@ -105,5 +105,51 @@ describe('KitResultView read only', () => {
     expect(screen.queryByText('Try saying')).toBeNull();
     expect(screen.getByText('Best one')).toBeTruthy();
     expect(screen.getByText('88')).toBeTruthy();
+  });
+});
+
+describe('KitResultCard captions', () => {
+  const fetchMock = vi.fn();
+  let trigger: ((v: boolean) => void)[] = [];
+  beforeEach(() => {
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async () => new Response('1\n00:00:00,000 --> 00:00:02,000\nreal caption\n'));
+    vi.stubGlobal('fetch', fetchMock);
+    trigger = [];
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(cb: (e: Array<{ isIntersecting: boolean }>) => void) {
+          trigger.push((v) => cb([{ isIntersecting: v }]));
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+  });
+
+  it('fetches the SRT only once the card is near the viewport and shows it on the poster', async () => {
+    get.mockResolvedValue(
+      kitResponse({
+        clips: [clip('a', 80, { thumbnailUrl: '/t.jpg', captionUrl: 'https://s/real-a.srt', captionsBurnedIn: false, hasCaptions: true, captionStyle: 'modern' })],
+      }),
+    );
+    const { container } = render(<KitResultCard kitId="k1" onOpenPanel={vi.fn()} />);
+    await screen.findByText('Best one');
+    expect(fetchMock).not.toHaveBeenCalled();
+    act(() => trigger.forEach((t) => t(true)));
+    await waitFor(() => expect(container.querySelector('[data-clip-captions]')?.textContent).toBe('real caption'));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws no overlay for a burned-in clip and never fetches its SRT', async () => {
+    get.mockResolvedValue(
+      kitResponse({ clips: [clip('a', 80, { thumbnailUrl: '/t.jpg', captionUrl: 'https://s/real-b.srt', captionsBurnedIn: true, hasCaptions: true })] }),
+    );
+    const { container } = render(<KitResultCard kitId="k1" onOpenPanel={vi.fn()} />);
+    await screen.findByText('Best one');
+    act(() => trigger.forEach((t) => t(true)));
+    expect(container.querySelector('[data-clip-captions]')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

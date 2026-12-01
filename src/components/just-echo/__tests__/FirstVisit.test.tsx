@@ -3,7 +3,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { FirstVisit } from '../FirstVisit';
 import { Stage } from '../Stage';
-import { SAMPLE_KIT } from '@/lib/just-echo/sample-kit';
+import { SAMPLES } from '@/lib/just-echo/samples';
 
 function setup(over: Partial<Parameters<typeof FirstVisit>[0]> = {}) {
   const props = {
@@ -43,24 +43,13 @@ describe('FirstVisit', () => {
     expect(props.onOpenPanel).toHaveBeenCalledWith({ kind: 'sample' });
   });
 
-  it('the whole card opens the sample', async () => {
-    const { props } = setup();
-    await userEvent.setup().click(screen.getByRole('button', { name: /Your raw \d+ minute video/ }));
-    expect(props.onOpenPanel).toHaveBeenCalledWith({ kind: 'sample' });
-  });
-
-  it('each tile opens the sample at its section', async () => {
+  it('each thumbnail opens the sample at its kit', async () => {
     const { props } = setup();
     const user = userEvent.setup();
-    const tile = (label: string) => screen.getByRole('button', { name: new RegExp(`^See the \\d+ ${label} in the sample$`) });
-    await user.click(tile('clips'));
-    expect(props.onOpenPanel).toHaveBeenLastCalledWith({ kind: 'sample', filter: { section: 'clips' } });
-    await user.click(tile('posts'));
-    expect(props.onOpenPanel).toHaveBeenLastCalledWith({ kind: 'sample', filter: { section: 'posts' } });
-    await user.click(tile('slides'));
-    expect(props.onOpenPanel).toHaveBeenLastCalledWith({ kind: 'sample', filter: { section: 'carousel' } });
-    await user.click(tile('blog'));
-    expect(props.onOpenPanel).toHaveBeenLastCalledWith({ kind: 'sample', filter: { section: 'blog' } });
+    for (const sample of SAMPLES) {
+      await user.click(screen.getByRole('button', { name: `Open the sample: ${sample.kitTitle}` }));
+      expect(props.onOpenPanel).toHaveBeenLastCalledWith({ kind: 'sample', filter: { kit: sample.slug } });
+    }
   });
 
   it('a chosen file goes to onVideo with the current outputs', () => {
@@ -70,16 +59,20 @@ describe('FirstVisit', () => {
     expect(props.onVideo).toHaveBeenCalledWith(file, ['clips', 'posts']);
   });
 
-  it('the sample card shows the real kit', () => {
+  it('the sample card shows three captioned thumbnails', () => {
     setup();
     const card = screen.getByRole('region', { name: 'See a real one first' });
-    expect(card.textContent).toContain(`${SAMPLE_KIT.sourceMinutes} minutes`);
-    expect(card.textContent).not.toContain('propped');
-    expect(card.textContent).toContain(`${SAMPLE_KIT.clips.length} clips`);
-    expect(card.textContent).toContain(`${SAMPLE_KIT.slides.length} slides`);
-    expect(card.textContent).toContain('1 blog');
-    const img = card.querySelector('img')!;
-    expect(img.getAttribute('src')).toContain(SAMPLE_KIT.clips[0].thumb.split('/').pop()!);
+    expect(card.textContent).toContain('Real agents, real days');
+    expect(card.querySelectorAll('img')).toHaveLength(3);
+    expect(card.querySelectorAll('video')).toHaveLength(0);
+    for (const s of SAMPLES) {
+      expect(card.textContent).toContain(s.kitTitle);
+      expect(card.querySelector(`img[src="${s.clip.thumb}"]`)).not.toBeNull();
+    }
+    // Each thumbnail carries a still caption (the first segment, lowercase as the founder spoke it).
+    expect(card.querySelectorAll('[data-clip-captions]')).toHaveLength(3);
+    expect(card.querySelector('[data-clip-captions]')!.textContent).toContain(SAMPLES[0].clip.captions[0].text.split(' ')[0]);
+    expect(screen.queryByRole('button', { name: /in the sample$/ })).toBeNull();
   });
 
   it('has no em dash', () => {

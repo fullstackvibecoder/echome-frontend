@@ -3,7 +3,8 @@
 import { useRef, type MutableRefObject, type ReactNode } from 'react';
 import { Car, Clapperboard, Coffee, Home } from 'lucide-react';
 import { Button } from '@/components/ds/Button';
-import { SAMPLE_KIT } from '@/lib/just-echo/sample-kit';
+import { SAMPLES, sampleSegments } from '@/lib/just-echo/samples';
+import { ClipCaptionLayer } from './thread/ClipCaptionLayer';
 import type { PanelTarget, RequestedOutput } from '@/lib/just-echo-client';
 
 const IDEAS = [
@@ -88,72 +89,36 @@ export function FirstVisit({ onOpenPanel, onVideo, outputsRef, children }: First
 const FOCUS =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--je-accent)]';
 
-type SampleSection = 'clips' | 'posts' | 'carousel' | 'blog';
-
 function SampleCard({ onOpenPanel }: { onOpenPanel: (t: PanelTarget) => void }) {
-  const { sourceMinutes, clips, slides, posts, blog } = SAMPLE_KIT;
-  const thumb = clips[0]?.thumb;
-  const postCount = Object.values(posts).filter((p) => p && p.trim()).length;
-  const stats = [
-    clips.length > 0 && { n: clips.length, label: 'clips', section: 'clips' },
-    postCount > 0 && { n: postCount, label: 'posts', section: 'posts' },
-    slides.length > 0 && { n: slides.length, label: 'slides', section: 'carousel' },
-    blog?.lead && { n: 1, label: 'blog', section: 'blog' },
-  ].filter(Boolean) as { n: number; label: string; section: SampleSection }[];
-  const openSection = (section: SampleSection) => onOpenPanel({ kind: 'sample', filter: { section } });
   return (
     <section aria-label="See a real one first" className="flex w-full max-w-[1040px] flex-col gap-4">
       <div className="flex flex-col items-center gap-2 text-center">
-        <h2 className="text-[22px] font-black md:text-[24px]">See a real one first</h2>
-        {sourceMinutes > 0 && (
-          <p className="max-w-[600px] text-[14px] text-je-muted">
-            An agent talked for <span className="je-mono">{sourceMinutes}</span> minutes. This is everything Echo made from it.
-          </p>
-        )}
+        <h2 className="text-[22px] font-black md:text-[24px]">Real agents, real days</h2>
+        <p className="max-w-[600px] text-[14px] text-je-muted">
+          Phone video in the car, on a boat, in a selfie. This is what Echo made from each one, captions and all.
+        </p>
       </div>
-      <div className="group relative flex flex-col items-center gap-5 rounded-[22px] border border-je-hair bg-je-item p-5 transition-colors hover:border-je-accent hover:bg-je-tint md:flex-row md:justify-center md:gap-8 md:p-6">
-        {thumb && (
-          <div className="flex flex-col items-center gap-2">
-            {/* Stretched button: its ::after covers the whole card, so the card opens the sample. */}
+      <ul className="grid grid-cols-3 gap-3 md:gap-6">
+        {SAMPLES.map((s) => (
+          <li key={s.slug} className="mx-auto flex w-full max-w-[220px] flex-col gap-2">
             <button
               type="button"
-              aria-label={`Your raw ${sourceMinutes} minute video. See everything Echo made from it`}
-              onClick={() => onOpenPanel({ kind: 'sample' })}
-              className="block cursor-pointer rounded-[14px] after:absolute after:inset-0 after:rounded-[22px] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-[var(--je-accent)]"
+              aria-label={`Open the sample: ${s.kitTitle}`}
+              onClick={() => onOpenPanel({ kind: 'sample', filter: { kit: s.slug } })}
+              className={`group relative block aspect-[9/16] w-full cursor-pointer overflow-hidden rounded-[14px] border border-je-faint transition-colors hover:border-je-accent ${FOCUS}`}
+              style={{ background: 'var(--je-thumb)' }}
             >
-              <span className="relative block h-[200px] w-[113px] overflow-hidden rounded-[14px] border border-je-faint">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={thumb} alt="" className="h-full w-full object-cover" />
-                {sourceMinutes > 0 && (
-                  <span className="je-mono absolute bottom-2 left-2 rounded-[6px] bg-black/70 px-2 py-[2px] text-[12px] font-bold text-white">
-                    {sourceMinutes} min
-                  </span>
-                )}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={s.clip.thumb} alt="" className="h-full w-full object-cover" />
+              <ClipCaptionLayer clip={{ captions: sampleSegments(s), captionStyle: 'modern', captionsBurnedIn: false }} currentTime={null} />
+              <span className="je-mono absolute left-2 top-2 z-[3] rounded-[6px] bg-[rgba(8,9,13,.8)] px-2 py-[3px] text-[11px] font-bold text-[#F2F3F7]">
+                {s.sourceMinutes} min
               </span>
             </button>
-            <span className="text-[12px] text-je-muted">Your raw video</span>
-          </div>
-        )}
-        {stats.length > 0 && (
-          <ul className="relative z-10 grid grid-cols-2 gap-3 md:grid-cols-4">
-            {stats.map((s) => (
-              <li key={s.label}>
-                <button
-                  type="button"
-                  aria-label={`See the ${s.n} ${s.label} in the sample`}
-                  onClick={() => openSection(s.section)}
-                  className={`flex h-full w-full cursor-pointer flex-col rounded-[12px] border border-je-hair bg-je-item px-4 py-3 text-left transition-colors hover:border-je-accent hover:bg-je-tint ${FOCUS}`}
-                >
-                  <span>
-                    <span className="je-mono text-[20px] font-bold">{s.n}</span>{' '}
-                    <span className="text-[13px] text-je-muted">{s.label}</span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+            <span className="text-[12px] leading-[1.35] text-je-muted md:text-[13px]">{s.kitTitle}</span>
+          </li>
+        ))}
+      </ul>
       <div className="flex justify-center">
         <Button onClick={() => onOpenPanel({ kind: 'sample' })}>Open the sample kit</Button>
       </div>
