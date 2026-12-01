@@ -13,7 +13,7 @@ const API_BASE =
 
 // ---- Panels ----
 
-export const PANEL_KINDS = ['kit', 'clips', 'carousel', 'calendar', 'voice', 'list', 'sample'] as const;
+export const PANEL_KINDS = ['kit', 'clips', 'carousel', 'calendar', 'voice', 'list', 'sample', 'listing_reel'] as const;
 export type PanelKind = (typeof PANEL_KINDS)[number];
 export type PanelTarget = { kind: PanelKind; id?: string; filter?: Record<string, string> };
 
@@ -509,6 +509,15 @@ export function getReelProfile(): Promise<ReelProfile> {
 
 export function updateReelProfile(patch: ReelProfilePatch): Promise<ReelProfile> {
   return call(() => apiClient.patch('/listing-reels/profile', patch));
+}
+
+export function confirmReelProfile(fields: ReelProfileField[]): Promise<ReelProfile> {
+  return call(() => apiClient.post('/listing-reels/profile/confirm', { fields }));
+}
+
+/** Fresh download links for an approved reel (409 "Approve this reel first." otherwise). */
+export function getListingReelDownload(id: string): Promise<ListingReelApproval> {
+  return call(() => apiClient.get(`/listing-reels/${encodeURIComponent(id)}/download`));
 }
 
 export function listListingReels(): Promise<{ reels: ListingReelListItem[]; balance: number }> {

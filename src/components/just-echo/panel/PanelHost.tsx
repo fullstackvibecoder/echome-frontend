@@ -4,6 +4,7 @@ import type { PanelTarget } from '@/lib/just-echo-client';
 import { CarouselPanel } from './CarouselPanel';
 import { ClipsPanel } from './ClipsPanel';
 import { KitPanel } from './KitPanel';
+import { ListingReelPanel } from './ListingReelPanel';
 import { SamplePanel } from './SamplePanel';
 import { fullPageHref, panelTitle } from './panel-targets';
 
@@ -12,6 +13,7 @@ function PanelBody({ target, refreshKey, onMakeYourOwn }: { target: PanelTarget;
   if (target.id) {
     if (target.kind === 'kit') return <KitPanel key={target.id} kitId={target.id} refreshKey={refreshKey} />;
     if (target.kind === 'carousel') return <CarouselPanel key={target.id} kitId={target.id} refreshKey={refreshKey} />;
+    if (target.kind === 'listing_reel') return <ListingReelPanel key={target.id} reelId={target.id} refreshKey={refreshKey} />;
     if (target.kind === 'clips') return <ClipsPanel key={target.id} uploadId={target.id} refreshKey={refreshKey} />;
   }
   return <p className="text-[13px] text-je-muted">This view is moving into the panel. For now it opens as a full page.</p>;
