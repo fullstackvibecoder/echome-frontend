@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('@/lib/api-client', () => ({ api: { clips: {} } }));
@@ -10,6 +10,7 @@ vi.mock('@/components/ExportProgressModal', () => ({ ExportProgressModal: () => 
 
 import { ClipList } from './ClipList';
 import type { VideoClip } from '@/lib/api-client';
+import { resetClipCaptionCache } from '@/lib/just-echo/clip-captions';
 
 const clips = [
   { id: 'a', title: 'First', duration: 65, videoUploadId: 'u' },
@@ -25,5 +26,52 @@ describe('ClipList', () => {
     expect(screen.queryByTestId('editor')).toBeNull();
     await userEvent.click(screen.getByText('Second'));
     expect(screen.getByTestId('editor')).toHaveTextContent('Second');
+  });
+});
+
+describe('ClipList captions', () => {
+  const fetchMock = vi.fn();
+  let triggers: Array<(v: boolean) => void> = [];
+  beforeEach(() => {
+    resetClipCaptionCache();
+    triggers = [];
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async () => new Response('1\n00:00:00,000 --> 00:00:02,000\npanel caption\n'));
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(cb: (e: Array<{ isIntersecting: boolean }>) => void) {
+          triggers.push((v) => cb([{ isIntersecting: v }]));
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const withCaps = [
+    { id: 'a', title: 'Has captions', duration: 30, videoUploadId: 'u', thumbnailUrl: '/a.jpg', captionUrl: 'https://s/a.srt', captionsBurnedIn: false, hasCaptions: true },
+    { id: 'b', title: 'Burned in', duration: 30, videoUploadId: 'u', thumbnailUrl: '/b.jpg', captionUrl: 'https://s/b.srt', captionsBurnedIn: true, hasCaptions: true },
+    { id: 'c', title: 'No captions', duration: 30, videoUploadId: 'u', thumbnailUrl: '/c.jpg', captionsBurnedIn: false, hasCaptions: false },
+  ] as unknown as VideoClip[];
+
+  it('fetches lazily and shows a still caption only on the clip that needs one', async () => {
+    const { container } = render(<ClipList clips={withCaps} uploadId="u" />);
+    expect(container.querySelectorAll('[data-clip-captions]')).toHaveLength(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    act(() => triggers.forEach((t) => t(true)));
+    await waitFor(() => expect(container.querySelector('[data-clip-captions]')?.textContent).toBe('panel caption'));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith('https://s/a.srt');
+  });
+
+  it('caches per url when the same clip renders twice', async () => {
+    const dup = [withCaps[0], { ...withCaps[0], id: 'a2' }] as unknown as VideoClip[];
+    const { container } = render(<ClipList clips={dup} uploadId="u" />);
+    act(() => triggers.forEach((t) => t(true)));
+    await waitFor(() => expect(container.querySelectorAll('[data-clip-captions]')[1].textContent).toBe('panel caption'));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
