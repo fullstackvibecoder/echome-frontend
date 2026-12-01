@@ -2,7 +2,8 @@
 
 import { useLayoutEffect, useRef } from 'react';
 import type { PanelTarget } from '@/lib/just-echo-client';
-import type { ThreadItem } from './thread-model';
+import { endsWithFinishedResult, type ThreadItem } from './thread-model';
+import { AfterResultRow } from './AfterResultRow';
 import { api } from '@/lib/api-client';
 import { VideoJobCard } from './VideoJobCard';
 import { JobBar, LeaveLine } from './VideoJobParts';
@@ -26,9 +27,16 @@ export type ThreadProps = {
   openPanel?: PanelTarget | null;
   /** Percent of a video file being uploaded to storage, or null. Not safe to leave until it ends. */
   uploadProgress?: number | null;
+  /** Video jobs that finished, so the thread knows a result is done. Owned by the parent. */
+  doneVideoIds?: ReadonlySet<string>;
+  onVideoDone?: (uploadId: string) => void;
+  /** Shows the "Make something else" row under a finished result. Omit to hide it. */
+  afterResult?: { onNew: () => void; onKeep: () => void } | null;
 };
 
-export function Thread({ items, onOpenPanel, onConfirm, confirmingId, setDraft, openPanel, uploadProgress = null }: ThreadProps) {
+const NO_IDS: ReadonlySet<string> = new Set();
+
+export function Thread({ items, onOpenPanel, onConfirm, confirmingId, setDraft, openPanel, uploadProgress = null, doneVideoIds = NO_IDS, onVideoDone, afterResult = null }: ThreadProps) {
   const ref = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
   const prevLen = useRef(0);
@@ -90,6 +98,7 @@ export function Thread({ items, onOpenPanel, onConfirm, confirmingId, setDraft, 
                 panelOpen={openPanel?.kind === 'clips' && openPanel.id === item.uploadId}
                 onOpenPanel={onOpenPanel}
                 setDraft={setDraft}
+                onDone={onVideoDone}
                 onRetry={async () => {
                   // Same restart the upload flow uses, with the outputs the user chose.
                   await api.clips.process(item.uploadId, item.outputs.length > 0 ? { outputs: item.outputs } : {});
@@ -102,6 +111,9 @@ export function Thread({ items, onOpenPanel, onConfirm, confirmingId, setDraft, 
             return <ErrorRow key={item.key} item={item} />;
         }
       })}
+      {afterResult && uploadProgress === null && endsWithFinishedResult(items, doneVideoIds) && (
+        <AfterResultRow onNew={afterResult.onNew} onKeep={afterResult.onKeep} />
+      )}
       {uploadProgress !== null && (
         <div className="flex flex-col gap-2 rounded-[14px] border border-je-hair bg-je-item p-3" data-testid="upload-row">
           <div className="flex items-baseline justify-between text-[13px] font-bold">

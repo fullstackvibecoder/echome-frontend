@@ -34,10 +34,19 @@ describe('ConversationList', () => {
     render(<ConversationList {...p} conversations={convs} />);
     await user.click(screen.getByRole('button', { name: 'Search' }));
     expect(p.onSearch).toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'New' }));
+    await user.click(screen.getByRole('button', { name: /New chat/ }));
     expect(p.onNew).toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: /Second/ }));
     expect(p.onPick).toHaveBeenCalledWith('b');
+  });
+
+  it('New chat is a full-width primary button with a plus icon and a shortcut tooltip', () => {
+    render(<ConversationList {...props} conversations={[]} />);
+    const btn = screen.getByRole('button', { name: 'New chat' });
+    expect(btn).toHaveClass('w-full', 'je-grad');
+    expect(btn.querySelector('svg')).not.toBeNull();
+    expect(btn).toHaveAttribute('title', expect.stringContaining('Shift+O'));
+    expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument();
   });
 
   it('avatar menu links to the classic view', () => {

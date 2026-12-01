@@ -178,3 +178,21 @@ export function effectiveConfirmState(
   if (item.state === 'running' && item.expiresAt + 60 < nowSec) return 'failed';
   return item.state;
 }
+
+/** A finished kit or clips result: a ready job that points at a kit or clips, or a video job that completed. */
+export function isFinishedResult(item: ThreadItem, doneVideoIds: ReadonlySet<string>): boolean {
+  if (item.kind === 'job') return item.state === 'ready' && (item.panel?.kind === 'kit' || item.panel?.kind === 'clips');
+  if (item.kind === 'video_job') return doneVideoIds.has(item.uploadId);
+  return false;
+}
+
+/** True when the conversation already holds a finished kit or clips result. */
+export function hasFinishedResult(items: ThreadItem[], doneVideoIds: ReadonlySet<string>): boolean {
+  return items.some((i) => isFinishedResult(i, doneVideoIds));
+}
+
+/** True when the latest thing in the thread is a finished kit or clips result. */
+export function endsWithFinishedResult(items: ThreadItem[], doneVideoIds: ReadonlySet<string>): boolean {
+  const last = items[items.length - 1];
+  return !!last && isFinishedResult(last, doneVideoIds);
+}
