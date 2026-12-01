@@ -8,7 +8,7 @@ import { stageLabel, type ClipStage } from '@/components/echo/clip-progress';
 import { KitResultCard } from './KitResultCard';
 import { ClipThumbs, JobBar, JobMeta, JobSteps, LeaveLine, useElapsedSeconds } from './VideoJobParts';
 import { VideoJobFailure } from './VideoJobFailure';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { MAX_POLL_FAILURES, useVideoJob } from './useVideoJob';
 import { barFor, isLinkSource, jobStage, stepsFor, wantsFor, wordCount } from './video-job-model';
 
@@ -25,6 +25,8 @@ export type VideoJobCardProps = {
   panelOpen?: boolean;
   onOpenPanel: (t: PanelTarget) => void;
   setDraft?: (v: string) => void;
+  /** Called once the job has completed, so the thread can offer a next step. */
+  onDone?: (uploadId: string) => void;
   /** Restarts a failed upload. The card resumes polling once it resolves. */
   onRetry: () => void | Promise<void>;
 };
@@ -35,7 +37,7 @@ export type VideoJobCardProps = {
  * desktop the full view lives there, so the stages are hidden here (xl and up).
  * It turns into the result card when the job completes.
  */
-export function VideoJobCard({ uploadId, outputs, createdAt, panelOpen = false, onOpenPanel, setDraft, onRetry }: VideoJobCardProps) {
+export function VideoJobCard({ uploadId, outputs, createdAt, panelOpen = false, onOpenPanel, setDraft, onDone, onRetry }: VideoJobCardProps) {
   const job = useVideoJob(uploadId);
   const { upload, clips, kitId, stalled } = job;
   const [startedAt] = useState(() => {
@@ -45,6 +47,10 @@ export function VideoJobCard({ uploadId, outputs, createdAt, panelOpen = false, 
   const status = upload?.status ?? 'pending';
   const terminal = status === 'completed' || status === 'failed';
   const elapsed = useElapsedSeconds(startedAt, !terminal && !stalled);
+
+  useEffect(() => {
+    if (status === 'completed') onDone?.(uploadId);
+  }, [status, uploadId, onDone]);
 
   if (status === 'completed') {
     if (kitId) return <KitResultCard kitId={kitId} onOpenPanel={onOpenPanel} setDraft={setDraft} />;

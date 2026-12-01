@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Search } from 'lucide-react';
+import { Plus, Search } from 'lucide-react';
 import { IconButton } from '@/components/ds/IconButton';
 import { Button } from '@/components/ds/Button';
 import { ThemeSwitch } from '@/components/ds/ThemeSwitch';
@@ -11,6 +11,9 @@ import type { ConversationSummary } from '@/lib/just-echo-client';
 
 const FOCUS =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--je-accent)]';
+
+/** Shown as the button tooltip. The shortcut is handled in JustEchoApp. */
+export const NEW_CHAT_HINT = 'New chat (Cmd or Ctrl+Shift+O)';
 
 const MENU_LINKS: Array<{ label: string; href: string }> = [
   { label: 'Settings', href: '/app/settings' },
@@ -43,8 +46,9 @@ export function ConversationList({ conversations, loading, activeId, onNew, onSe
       </div>
       <div className="flex items-center gap-2">
         <div className="flex-1">
-          <Button size="sm" onClick={onNew}>
-            New
+          <Button variant="primary" size="sm" className="w-full" title={NEW_CHAT_HINT} onClick={onNew}>
+            <Plus size={14} strokeWidth={2} aria-hidden="true" />
+            New chat
           </Button>
         </div>
         <IconButton label="Search" icon={Search} size={30} onClick={onSearch} />

@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { CalendarPlus, Clapperboard, Video } from 'lucide-react';
 import { Button } from '@/components/ds/Button';
 import { Tile } from '@/components/ds/Tile';
@@ -8,7 +8,9 @@ import type { HomeSuggestion, PanelTarget, RequestedOutput } from '@/lib/just-ec
 import { EchoBox } from './EchoBox';
 import { FirstVisit } from './FirstVisit';
 import { Thread } from './thread/Thread';
-import type { ThreadItem } from './thread/thread-model';
+import { hasFinishedResult, type ThreadItem } from './thread/thread-model';
+import { NewVideoSuggestion, isKeptHere, markKeptHere } from './NewVideoSuggestion';
+import { findVideoLink } from '@/lib/just-echo/video-link';
 
 export type StageProps = {
   mode: 'new' | 'thread';
@@ -38,7 +40,31 @@ export type StageProps = {
   samplePanelOpen?: boolean;
   /** The panel open beside the thread, so a job row can stay compact. */
   openPanel?: PanelTarget | null;
+  /** The open conversation, used to remember a "Keep here" choice. */
+  conversationId?: string | null;
+  /** Start a new chat and send this text (a video link) there. */
+  onNewWithText?: (text: string) => void;
+  /** Start a new chat and attach this video file there. */
+  onNewWithVideo?: (file: File, outputs: RequestedOutput[]) => void;
 };
+
+export const STEER_PLACEHOLDER = 'Steer it...';
+export const STEER_KIT_PLACEHOLDER = 'Steer this kit, or start a new chat for something else';
+/** The full line clips in a phone-width box, so narrow screens get the first half. */
+export const STEER_KIT_PLACEHOLDER_SHORT = 'Steer this kit, or start a new chat';
+
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia?.('(max-width: 639px)');
+    if (!mq) return;
+    const sync = () => setNarrow(mq.matches);
+    sync();
+    mq.addEventListener?.('change', sync);
+    return () => mq.removeEventListener?.('change', sync);
+  }, []);
+  return narrow;
+}
 
 function DropZone({ onFile, children }: { onFile?: (file: File) => void; children: ReactNode }) {
   const [over, setOver] = useState(false);
@@ -76,10 +102,48 @@ function partOfDay(): string {
 }
 
 export function Stage(props: StageProps) {
-  const { mode, firstName, suggestions, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew, chipsResetKey, onVideo, videoProgress, videoHint, isNewUser, homeLoading, samplePanelOpen, openPanel } = props;
+  const { mode, firstName, suggestions, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew, chipsResetKey, onVideo, videoProgress, videoHint, isNewUser, homeLoading, samplePanelOpen, openPanel, conversationId, onNewWithText, onNewWithVideo } = props;
   const outputsRef = useRef<RequestedOutput[]>([]);
-  const dropped = onVideo ? (file: File) => onVideo(file, outputsRef.current) : undefined;
-  const videoProps = { onAttachVideo: onVideo, videoProgress, videoHint, outputsRef };
+  const narrow = useNarrow();
+  // Finished video jobs in this thread, so the composer and the new-video offer know a kit exists.
+  const [doneVideoIds, setDoneVideoIds] = useState<ReadonlySet<string>>(() => new Set());
+  const onVideoDone = useCallback((id: string) => {
+    setDoneVideoIds((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
+  }, []);
+  const hasKit = mode === 'thread' && hasFinishedResult(items, doneVideoIds);
+  const keptKey = conversationId ?? 'none';
+  const [, bumpKept] = useState(0);
+  const [pendingVideo, setPendingVideo] = useState<{ file: File; outputs: RequestedOutput[] } | null>(null);
+  const keptHere = isKeptHere(keptKey);
+  const offerNew = hasKit && !keptHere && !sending;
+  // A file chosen or dropped into a conversation that already has a kit waits for the user's answer.
+  const guardedVideo = onVideo
+    ? (file: File, outputs: RequestedOutput[]) => {
+        if (offerNew && onNewWithVideo) setPendingVideo({ file, outputs });
+        else onVideo(file, outputs);
+      }
+    : undefined;
+  const dropped = guardedVideo ? (file: File) => guardedVideo(file, outputsRef.current) : undefined;
+  const videoProps = { onAttachVideo: guardedVideo, videoProgress, videoHint, outputsRef };
+  const draftLink = offerNew && onNewWithText ? findVideoLink(draft) : null;
+  const showOffer = pendingVideo !== null || draftLink !== null;
+  function keepHere() {
+    markKeptHere(keptKey);
+    bumpKept((n) => n + 1);
+    if (pendingVideo && onVideo) onVideo(pendingVideo.file, pendingVideo.outputs);
+    setPendingVideo(null);
+  }
+  function newChat() {
+    if (pendingVideo) {
+      onNewWithVideo?.(pendingVideo.file, pendingVideo.outputs);
+      setPendingVideo(null);
+    } else {
+      onNewWithText?.(draft);
+    }
+  }
+  function focusComposer() {
+    document.querySelector<HTMLElement>('[data-echo-input]')?.focus();
+  }
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const dropRef = useRef<HTMLInputElement>(null);
 
@@ -98,10 +162,11 @@ export function Stage(props: StageProps) {
       <DropZone onFile={dropped}>
         <div className="flex h-full min-h-0 flex-col">
           <div className="min-h-0 flex-1">
-            <Thread items={items} onOpenPanel={onOpenPanel} onConfirm={onConfirm} confirmingId={confirmingId} setDraft={setDraft} openPanel={openPanel} uploadProgress={videoProgress ?? null} />
+            <Thread items={items} onOpenPanel={onOpenPanel} onConfirm={onConfirm} confirmingId={confirmingId} setDraft={setDraft} openPanel={openPanel} uploadProgress={videoProgress ?? null} doneVideoIds={doneVideoIds} onVideoDone={onVideoDone} afterResult={sending ? null : { onNew, onKeep: focusComposer }} />
           </div>
           <div className="p-4">
-            <EchoBox onSend={onSend} disabled={sending} placeholder="Steer it..." autoFocus value={draft} onChange={setDraft} resetKey={chipsResetKey} {...videoProps} />
+            {showOffer && <NewVideoSuggestion onNewChat={newChat} onKeepHere={keepHere} />}
+            <EchoBox onSend={onSend} disabled={sending} placeholder={hasKit ? (narrow ? STEER_KIT_PLACEHOLDER_SHORT : STEER_KIT_PLACEHOLDER) : STEER_PLACEHOLDER} autoFocus value={draft} onChange={setDraft} resetKey={chipsResetKey} {...videoProps} />
           </div>
         </div>
       </DropZone>

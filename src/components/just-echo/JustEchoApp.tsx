@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { CalendarDays, Menu, X } from 'lucide-react';
+import { CalendarDays, Menu, Plus, X } from 'lucide-react';
 import { IconButton } from '@/components/ds/IconButton';
 import { cx } from '@/components/ds/cx';
 import { useAuth } from '@/hooks/useAuth';
@@ -221,6 +221,31 @@ export function JustEchoApp() {
     setParams({ c: null, open: null });
   }, [setParams]);
 
+  // A link or file carried over from "New chat" on the new-video offer. Held in a ref, then
+  // sent once the URL has dropped ?c= and the thread is empty.
+  const carryRef = useRef<{ text?: string; file?: File; outputs?: RequestedOutput[] } | null>(null);
+  const startNewWithText = useCallback(
+    (text: string) => {
+      carryRef.current = { text };
+      startNew();
+    },
+    [startNew],
+  );
+  const startNewWithVideo = useCallback(
+    (file: File, outputs: RequestedOutput[]) => {
+      carryRef.current = { file, outputs };
+      startNew();
+    },
+    [startNew],
+  );
+  useEffect(() => {
+    const carry = carryRef.current;
+    if (!carry || conversationId !== null) return;
+    carryRef.current = null;
+    if (carry.file) void attachVideo(carry.file, carry.outputs ?? []);
+    else if (carry.text) void sendDraft(carry.text);
+  }, [conversationId, attachVideo, sendDraft]);
+
   const pick = useCallback(
     (id: string) => {
       setListOpen(false);
@@ -235,6 +260,9 @@ export function JustEchoApp() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setSearchOpen((v) => !v);
+      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        startNew();
       } else if (e.key === 'Escape' && !e.defaultPrevented) {
         setListOpen(false);
         setHomeOpen(false);
@@ -245,7 +273,7 @@ export function JustEchoApp() {
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [closePanel]);
+  }, [closePanel, startNew]);
 
   // A user with no kits sees the sample on the right instead of an empty "This week".
   // Decided from the home payload (isNewUser: no kit yet) and never while the payload
@@ -263,7 +291,10 @@ export function JustEchoApp() {
       <div className="flex h-full flex-col xl:grid xl:grid-cols-[208px_1fr_392px]">
         <header className="flex items-center justify-between gap-2 border-b border-je-hair p-3 xl:hidden">
           <IconButton label="Conversations" icon={Menu} onClick={() => setListOpen(true)} />
-          <IconButton label="This week" icon={CalendarDays} onClick={() => setHomeOpen(true)} />
+          <div className="flex items-center gap-2">
+            <IconButton label="New chat" icon={Plus} onClick={startNew} />
+            <IconButton label="This week" icon={CalendarDays} onClick={() => setHomeOpen(true)} />
+          </div>
         </header>
 
         <aside
@@ -312,6 +343,9 @@ export function JustEchoApp() {
             homeLoading={home.loading && !home.data}
             samplePanelOpen={sidePanel?.kind === 'sample'}
             openPanel={panel}
+            conversationId={conversationId}
+            onNewWithText={startNewWithText}
+            onNewWithVideo={startNewWithVideo}
           />
         </main>
 
