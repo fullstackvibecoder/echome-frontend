@@ -78,12 +78,12 @@ test.describe('Just Echo redesign', () => {
     await expect(page.getByRole('button', { name: 'Choose a video' })).toBeVisible();
     await expect(makeOwn).toBeHidden();
 
-    // The button, the raw video card and the tiles all reopen it.
+    // The button and the thumbnails both reopen it.
     await page.getByRole('button', { name: 'Open the sample kit' }).click();
     await expect(makeOwn).toBeVisible();
     await makeOwn.click();
     await expect(makeOwn).toBeHidden();
-    await page.getByRole('button', { name: /^See the \d+ posts in the sample$/ }).click();
+    await page.getByRole('button', { name: /^Open the sample: / }).first().click();
     await expect(makeOwn).toBeVisible();
     await makeOwn.click();
     await expect(makeOwn).toBeHidden();

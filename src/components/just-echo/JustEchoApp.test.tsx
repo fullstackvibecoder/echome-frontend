@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, within } from '@testing-library/react';
+import { SAMPLES } from '@/lib/just-echo/samples';
 import userEvent from '@testing-library/user-event';
 
 const replace = vi.fn();
@@ -362,16 +363,16 @@ describe('JustEchoApp', () => {
       expect(within(side).getByText('things Echo knows about you')).toBeInTheDocument();
     });
 
-    it('a first-visit tile opens the sample at that section and closing it dismisses it', async () => {
+    it('a first-visit thumbnail opens the sample at that kit and closing it dismisses it', async () => {
       const user = userEvent.setup();
       isNewUser = true;
       const scroll = vi.fn();
       Element.prototype.scrollIntoView = scroll;
       render(<JustEchoApp />);
-      await user.click(screen.getByRole('button', { name: /^See the \d+ posts in the sample$/ }));
+      await user.click(screen.getByRole('button', { name: new RegExp(`^Open the sample: ${SAMPLES[1].kitTitle}`) }));
       expect(replace).toHaveBeenLastCalledWith('/app?open=sample', { scroll: false });
       expect(scroll).toHaveBeenCalled();
-      expect((scroll.mock.contexts[0] as HTMLElement).getAttribute('data-kit-section')).toBe('posts');
+      expect((scroll.mock.contexts[0] as HTMLElement).getAttribute('data-sample-kit')).toBe(SAMPLES[1].slug);
     });
   });
 });

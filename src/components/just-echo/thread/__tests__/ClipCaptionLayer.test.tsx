@@ -1,0 +1,91 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, render, waitFor } from '@testing-library/react';
+import { ClipCaptionLayer, posterTime } from '../ClipCaptionLayer';
+import { resetClipCaptionCache } from '@/lib/just-echo/clip-captions';
+
+const segs = [
+  { text: 'one two', start: 0, end: 2, words: [] },
+  { text: 'three four', start: 2, end: 4, words: [] },
+];
+const SRT = '1\n00:00:00,000 --> 00:00:02,000\nfetched caption\n';
+
+describe('ClipCaptionLayer', () => {
+  it('shows the segment for the current time', () => {
+    const { container, rerender } = render(<ClipCaptionLayer clip={{ captions: segs }} currentTime={1} />);
+    expect(container.textContent).toBe('one two');
+    rerender(<ClipCaptionLayer clip={{ captions: segs }} currentTime={3} />);
+    expect(container.textContent).toBe('three four');
+    rerender(<ClipCaptionLayer clip={{ captions: segs }} currentTime={9} />);
+    expect(container.textContent).toBe('');
+  });
+
+  it('shows the first segment on the poster', () => {
+    const { container } = render(<ClipCaptionLayer clip={{ captions: segs }} currentTime={null} />);
+    expect(container.textContent).toBe('one two');
+  });
+
+  it('poster time reveals the whole first line of a long segment', () => {
+    const long = { text: 'a b c d e f g h i j', start: 0, end: 10, words: [] };
+    const { container } = render(<ClipCaptionLayer clip={{ captions: [long] }} currentTime={null} />);
+    expect(container.textContent).toBe('a b c d e f');
+    expect(posterTime(undefined)).toBe(0);
+  });
+
+  it('draws nothing when the captions are burned in', () => {
+    const { container } = render(<ClipCaptionLayer clip={{ captions: segs, captionsBurnedIn: true }} currentTime={1} />);
+    expect(container.innerHTML).toBe('');
+  });
+
+  it('draws nothing when the clip has no captions', () => {
+    const a = render(<ClipCaptionLayer clip={{}} currentTime={null} />);
+    expect(a.container.innerHTML).toBe('');
+    const b = render(<ClipCaptionLayer clip={{ captionUrl: 'https://x/c.srt', hasCaptions: false }} currentTime={null} />);
+    expect(b.container.innerHTML).toBe('');
+  });
+
+  describe('real clips fetch lazily', () => {
+    let fetchMock: ReturnType<typeof vi.fn>;
+    let trigger: ((visible: boolean) => void) | null = null;
+    beforeEach(() => {
+      resetClipCaptionCache();
+      fetchMock = vi.fn(async () => new Response(SRT));
+      vi.stubGlobal('fetch', fetchMock);
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          constructor(cb: (e: Array<{ isIntersecting: boolean }>) => void) {
+            trigger = (v) => cb([{ isIntersecting: v }]);
+          }
+          observe() {}
+          disconnect() {}
+        },
+      );
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('does not fetch until visible, then fetches and shows the caption', async () => {
+      const clip = { captionUrl: 'https://x/lazy.srt', captionsBurnedIn: false };
+      const { container } = render(<ClipCaptionLayer clip={clip} currentTime={null} />);
+      expect(fetchMock).not.toHaveBeenCalled();
+      act(() => trigger!(true));
+      await waitFor(() => expect(container.textContent).toBe('fetched caption'));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('caches per url across cards', async () => {
+      const clip = { captionUrl: 'https://x/shared.srt', captionsBurnedIn: false };
+      const a = render(<ClipCaptionLayer clip={clip} currentTime={null} />);
+      act(() => trigger!(true));
+      await waitFor(() => expect(a.container.textContent).toBe('fetched caption'));
+      const b = render(<ClipCaptionLayer clip={clip} currentTime={null} />);
+      act(() => trigger!(true));
+      await waitFor(() => expect(b.container.textContent).toBe('fetched caption'));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('never fetches when burned in', () => {
+      render(<ClipCaptionLayer clip={{ captionUrl: 'https://x/burned.srt', captionsBurnedIn: true }} currentTime={null} />);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+});

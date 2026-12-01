@@ -1,8 +1,9 @@
 'use client';
 
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Play } from 'lucide-react';
 import { Button } from '@/components/ds/Button';
+import { ClipCaptionLayer, type ClipCaptionSource } from './ClipCaptionLayer';
 
 export type ClipItem = {
   title: string;
@@ -13,7 +14,7 @@ export type ClipItem = {
   reason?: string;
   thumb?: string;
   video?: string;
-};
+} & ClipCaptionSource;
 
 export type PostsData = { linkedin?: string; instagram?: string; email?: string };
 export type BlogData = { lead: string; questions: string[] };
@@ -44,6 +45,108 @@ function SectionHead({ title, note, action }: { title: ReactNode; note?: string;
 const PLAY_FOCUS =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--je-accent)]';
 
+/** One clip plays at a time across everything that shares a player. */
+export function usePlayOne() {
+  const [playing, setPlaying] = useState<string | null>(null);
+  const videos = useRef(new Map<string, HTMLVideoElement>());
+  return {
+    playing,
+    register: (id: string, el: HTMLVideoElement | null) => {
+      if (el) videos.current.set(id, el);
+      else videos.current.delete(id);
+    },
+    start: (id: string) => {
+      videos.current.forEach((v, k) => {
+        if (k !== id) v.pause();
+      });
+      setPlaying(id);
+    },
+    stop: (id: string) => setPlaying((cur) => (cur === id ? null : cur)),
+    play: (id: string) => {
+      // Not awaited: browsers may reject play() (autoplay policy, network); the clip stays on its poster.
+      void videos.current.get(id)?.play()?.catch(() => undefined);
+    },
+  };
+}
+
+export type Player = ReturnType<typeof usePlayOne>;
+
+/** The 9:16 frame of a clip: poster or video, captions on top, score and length badges. */
+export function ClipFrame({ clip, id, player, playable }: { clip: ClipItem; id: string; player: Player; playable?: boolean }) {
+  const [time, setTime] = useState<number | null>(null);
+  const isPlaying = player.playing === id;
+  const inline = !!(playable && clip.video);
+  useEffect(() => {
+    if (!isPlaying) return;
+    let raf = 0;
+    const tick = () => {
+      const v = document.querySelector<HTMLVideoElement>(`video[data-clip-id="${id}"]`);
+      if (v) setTime(v.currentTime);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [isPlaying, id]);
+  return (
+    <div className="relative aspect-[9/16] overflow-hidden rounded-[14px]" style={{ background: 'var(--je-thumb)' }}>
+      {inline ? (
+        <>
+          <video
+            ref={(el) => player.register(id, el)}
+            data-clip-id={id}
+            src={clip.video}
+            poster={clip.thumb}
+            preload="none"
+            playsInline
+            controls={isPlaying}
+            aria-label={`Clip: ${clip.title}`}
+            onPlay={() => player.start(id)}
+            onPause={() => player.stop(id)}
+            onEnded={() => {
+              player.stop(id);
+              setTime(null);
+            }}
+            onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+            onSeeked={(e) => setTime(e.currentTarget.currentTime)}
+            className="block h-full w-full object-cover"
+          />
+          <ClipCaptionLayer clip={clip} currentTime={time} />
+          {!isPlaying && (
+            <button
+              type="button"
+              aria-label={`Play clip: ${clip.title}`}
+              onClick={() => player.play(id)}
+              className={`absolute inset-0 z-[2] flex cursor-pointer items-center justify-center bg-black/10 transition-colors hover:bg-black/25 ${PLAY_FOCUS}`}
+            >
+              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[rgba(8,9,13,.78)] text-[#F2F3F7]">
+                <Play size={22} strokeWidth={0} fill="currentColor" className="ml-[2px]" aria-hidden="true" />
+              </span>
+            </button>
+          )}
+        </>
+      ) : clip.thumb ? (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={clip.thumb} alt={`Clip: ${clip.title}`} className="block h-full w-full object-cover" />
+          <ClipCaptionLayer clip={clip} currentTime={null} />
+        </>
+      ) : clip.video ? (
+        <video src={clip.video} muted playsInline preload="metadata" aria-label={`Clip: ${clip.title}`} className="block h-full w-full object-cover" />
+      ) : null}
+      {clip.score !== null && (
+        <span className="je-mono pointer-events-none absolute left-2 top-2 z-[3] rounded-[7px] bg-[rgba(8,9,13,.82)] px-[9px] py-1 text-[12px] font-bold text-[#F2F3F7]">
+          {clip.score}
+        </span>
+      )}
+      {Number.isFinite(clip.seconds) && !isPlaying && (
+        <span className="je-mono pointer-events-none absolute bottom-2 right-2 z-[3] rounded-[6px] bg-[rgba(8,9,13,.8)] px-2 py-[3px] text-[11px] font-bold text-[#F2F3F7]">
+          {formatSeconds(clip.seconds)}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function ClipsSection({
   clips,
   onOpenClips,
@@ -54,16 +157,9 @@ export function ClipsSection({
   /** Clips with a video play inline, one at a time. */
   playable?: boolean;
 }) {
-  const [playing, setPlaying] = useState<number | null>(null);
-  const videos = useRef<Array<HTMLVideoElement | null>>([]);
+  const player = usePlayOne();
   if (clips.length === 0) return null;
   const scored = clips.some((c) => c.score !== null);
-  const startPlaying = (i: number) => {
-    videos.current.forEach((v, j) => {
-      if (v && j !== i) v.pause();
-    });
-    setPlaying(i);
-  };
   return (
     <div data-kit-section="clips" className="@container flex flex-col gap-3">
       <SectionHead
@@ -80,57 +176,7 @@ export function ClipsSection({
       <ul className="grid grid-cols-2 gap-[14px] @lg:grid-cols-3 @3xl:grid-cols-5">
         {clips.map((clip, i) => (
           <li key={`${i}:${clip.title}`} className="flex flex-col gap-2">
-            <div className="relative aspect-[9/16] overflow-hidden rounded-[14px]" style={{ background: 'var(--je-thumb)' }}>
-              {playable && clip.video ? (
-                <>
-                  <video
-                    ref={(el) => {
-                      videos.current[i] = el;
-                    }}
-                    src={clip.video}
-                    poster={clip.thumb}
-                    preload="none"
-                    playsInline
-                    controls={playing === i}
-                    aria-label={`Clip: ${clip.title}`}
-                    onPlay={() => startPlaying(i)}
-                    onPause={() => setPlaying((cur) => (cur === i ? null : cur))}
-                    onEnded={() => setPlaying((cur) => (cur === i ? null : cur))}
-                    className="block h-full w-full object-cover"
-                  />
-                  {playing !== i && (
-                    <button
-                      type="button"
-                      aria-label={`Play clip: ${clip.title}`}
-                      onClick={() => {
-                        // Not awaited: browsers may reject play() (autoplay policy, network); the clip stays on its poster.
-                        void videos.current[i]?.play()?.catch(() => undefined);
-                      }}
-                      className={`absolute inset-0 flex cursor-pointer items-center justify-center bg-black/10 transition-colors hover:bg-black/25 ${PLAY_FOCUS}`}
-                    >
-                      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[rgba(8,9,13,.78)] text-[#F2F3F7]">
-                        <Play size={22} strokeWidth={0} fill="currentColor" className="ml-[2px]" aria-hidden="true" />
-                      </span>
-                    </button>
-                  )}
-                </>
-              ) : clip.thumb ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={clip.thumb} alt={`Clip: ${clip.title}`} className="block h-full w-full object-cover" />
-              ) : clip.video ? (
-                <video src={clip.video} muted playsInline preload="metadata" aria-label={`Clip: ${clip.title}`} className="block h-full w-full object-cover" />
-              ) : null}
-              {clip.score !== null && (
-                <span className="je-mono pointer-events-none absolute left-2 top-2 rounded-[7px] bg-[rgba(8,9,13,.82)] px-[9px] py-1 text-[12px] font-bold text-[#F2F3F7]">
-                  {clip.score}
-                </span>
-              )}
-              {Number.isFinite(clip.seconds) && playing !== i && (
-                <span className="je-mono pointer-events-none absolute bottom-2 right-2 rounded-[6px] bg-[rgba(8,9,13,.8)] px-2 py-[3px] text-[11px] font-bold text-[#F2F3F7]">
-                  {formatSeconds(clip.seconds)}
-                </span>
-              )}
-            </div>
+            <ClipFrame clip={clip} id={String(i)} player={player} playable={playable} />
             {i === 0 && clip.score !== null && (
               <span className="je-grad w-fit rounded-[7px] px-[9px] py-[3px] text-[11px] font-bold text-je-on-grad">Best one</span>
             )}
