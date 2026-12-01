@@ -231,9 +231,10 @@ export function JustEchoApp() {
   );
 
   // Photos (and a voice memo) for a listing reel. Upload first, then attach the job to the thread.
+  const uploadedReelFiles = useRef(new Map<File, string>());
   const sendPhotos = useCallback<PhotosHandler>(
     async (files, text, voice) => {
-      const result = await sendListingReel({ files, text, voice, getConversationId: conv.ensureConversation });
+      const result = await sendListingReel({ files, text, voice, getConversationId: conv.ensureConversation, uploaded: uploadedReelFiles.current });
       if (result.ok) {
         await conv.refresh(text || `${files.length} photos`);
         void list.refresh();

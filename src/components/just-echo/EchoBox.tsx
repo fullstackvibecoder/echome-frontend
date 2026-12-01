@@ -7,6 +7,7 @@ import type { RequestedOutput } from '@/lib/just-echo-client';
 import { inferOutputs, OUTPUT_ORDER } from '@/lib/just-echo/infer-outputs';
 import {
   MIN_PHOTOS_LINE,
+  WAIT_FOR_UPLOAD_LINE,
   MIN_REEL_PHOTOS,
   REEL_FAILED_LINE,
   UPLOAD_FAILED_LINE,
@@ -43,6 +44,18 @@ export type EchoBoxProps = {
   addFilesRef?: MutableRefObject<((files: File[]) => void) | null>;
 };
 
+// A stable id per staged file, so thumbnails keep their identity when others are removed.
+const fileIds = new WeakMap<File, number>();
+let nextFileId = 0;
+function fileId(file: File): number {
+  let id = fileIds.get(file);
+  if (id === undefined) {
+    id = nextFileId++;
+    fileIds.set(file, id);
+  }
+  return id;
+}
+
 /** What the line under the box says, when it is not plain text. */
 type Notice = { kind: 'text'; text: string } | { kind: 'no_reels' };
 
@@ -76,22 +89,33 @@ export function EchoBox({ onSend, disabled, placeholder, autoFocus, value, onCha
   const ref = useRef<HTMLTextAreaElement>(null);
   // null = the user has not tapped a chip, so the selection follows the typed text.
   const [manual, setManual] = useState<RequestedOutput[] | null>(null);
+  const [photos, setPhotos] = useState<File[]>([]);
+  const [voice, setVoice] = useState<File | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const valueRef = useRef(value);
+  useLayoutEffect(() => {
+    valueRef.current = value;
+  });
   const [seenKey, setSeenKey] = useState(resetKey);
   if (seenKey !== resetKey) {
     setSeenKey(resetKey);
     setManual(null);
+    // A different conversation: staged files and their notice belong to the old one.
+    setPhotos([]);
+    setVoice(null);
+    setNotice(null);
   }
   const selected = manual ?? inferOutputs(value);
   useLayoutEffect(() => {
     if (outputsRef) outputsRef.current = selected;
   });
 
-  const [photos, setPhotos] = useState<File[]>([]);
-  const [voice, setVoice] = useState<File | null>(null);
-  const [notice, setNotice] = useState<Notice | null>(null);
-  const [uploading, setUploading] = useState(false);
-
   function handleFiles(files: File[]) {
+    if (uploading) {
+      setNotice({ kind: 'text', text: WAIT_FOR_UPLOAD_LINE });
+      return;
+    }
     const plan = planDrop(files, photos.length);
     if (plan.kind === 'error') {
       setNotice({ kind: 'text', text: plan.line });
@@ -127,17 +151,21 @@ export function EchoBox({ onSend, disabled, placeholder, autoFocus, value, onCha
     }
     setNotice(null);
     setUploading(true);
+    const sentPhotos = photos;
+    const sentVoice = voice;
+    const sentText = value.trim();
     let result: Awaited<ReturnType<PhotosHandler>>;
     try {
-      result = await onPhotos(photos, value.trim(), voice ?? undefined);
+      result = await onPhotos(sentPhotos, sentText, sentVoice ?? undefined);
     } catch {
       result = { ok: false, reason: 'failed' };
     }
     setUploading(false);
     if (result.ok) {
-      setPhotos([]);
-      setVoice(null);
-      onChange('');
+      // Only what was sent goes; anything added or typed during the upload stays.
+      setPhotos((cur) => cur.filter((f) => !sentPhotos.includes(f)));
+      setVoice((cur) => (cur === sentVoice ? null : cur));
+      if (valueRef.current.trim() === sentText) onChange('');
     } else if (result.reason === 'no_reels') {
       setNotice({ kind: 'no_reels' });
     } else if (result.reason === 'upload') {
@@ -187,8 +215,8 @@ export function EchoBox({ onSend, disabled, placeholder, autoFocus, value, onCha
     <div className="flex flex-col gap-2">
       {(photos.length > 0 || voice) && (
         <ul aria-label="Attached files" className="flex flex-wrap items-center gap-2 px-1">
-          {photos.map((f, i) => (
-            <Thumb key={`${f.name}-${f.size}-${f.lastModified}-${i}`} file={f} onRemove={() => setPhotos((cur) => cur.filter((_, j) => j !== i))} />
+          {photos.map((f) => (
+            <Thumb key={fileId(f)} file={f} onRemove={() => setPhotos((cur) => cur.filter((x) => x !== f))} />
           ))}
           {voice && (
             <li className="flex items-center gap-1 rounded-full border border-je-hair bg-je-item py-1 pl-3 pr-1 text-[12px] text-je-muted">

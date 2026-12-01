@@ -43,4 +43,28 @@ describe('sendListingReel', () => {
     client.create.mockRejectedValueOnce(new JustEchoHttpError('Reels are paused.', 503, 'LISTING_REELS_PAUSED'));
     await expect(sendListingReel({ files: photos, text: '', getConversationId })).resolves.toEqual({ ok: false, reason: 'failed', message: 'Reels are paused.' });
   });
+
+  it('reuses uploaded keys when a retry follows a failed job creation', async () => {
+    client.upload.mockImplementation(async (files: File[]) => files.map((f) => `key-${f.name}`));
+    client.create.mockRejectedValueOnce(new JustEchoHttpError('boom', 500)).mockResolvedValueOnce({ event: {} });
+    const uploaded = new Map<File, string>();
+    await expect(sendListingReel({ files: photos, text: '', getConversationId, uploaded })).resolves.toMatchObject({ ok: false, reason: 'failed' });
+    expect(client.upload).toHaveBeenCalledTimes(1);
+    await expect(sendListingReel({ files: photos, text: '', getConversationId, uploaded })).resolves.toEqual({ ok: true });
+    expect(client.upload).toHaveBeenCalledTimes(1);
+    expect(client.create).toHaveBeenLastCalledWith('c1', { photoKeys: ['key-a.jpg', 'key-b.jpg', 'key-c.jpg'] });
+    expect(uploaded.size).toBe(0);
+  });
+
+  it('drops cached keys for files that are no longer staged and uploads only new ones', async () => {
+    client.upload.mockImplementation(async (files: File[]) => files.map((f) => `key-${f.name}`));
+    client.create.mockRejectedValueOnce(new JustEchoHttpError('boom', 500)).mockResolvedValueOnce({ event: {} });
+    const uploaded = new Map<File, string>();
+    await sendListingReel({ files: photos, text: '', getConversationId, uploaded });
+    const extra = new File(['x'], 'd.jpg', { type: 'image/jpeg' });
+    const next = [photos[0], photos[1], extra];
+    await sendListingReel({ files: next, text: '', getConversationId, uploaded });
+    expect(client.upload).toHaveBeenLastCalledWith([extra]);
+    expect(client.create).toHaveBeenLastCalledWith('c1', { photoKeys: ['key-a.jpg', 'key-b.jpg', 'key-d.jpg'] });
+  });
 });

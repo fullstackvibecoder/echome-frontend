@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { useState } from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { useState, type MutableRefObject } from 'react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { RequestedOutput } from '@/lib/just-echo-client';
 import type { PhotoSendResult } from '@/lib/just-echo/reel-files';
@@ -162,13 +162,17 @@ describe('EchoBox listing reel photo drop', () => {
     onPhotos = vi.fn(async (): Promise<PhotoSendResult> => ({ ok: true })),
     onAttachVideo = vi.fn(),
     onSend = vi.fn(),
+    addFilesRef,
+    resetKey,
   }: {
+    addFilesRef?: MutableRefObject<((files: File[]) => void) | null>;
+    resetKey?: string;
     onPhotos?: (files: File[], text: string, voice?: File) => Promise<PhotoSendResult>;
     onAttachVideo?: (f: File, o: RequestedOutput[]) => void;
     onSend?: (t: string) => void;
   }) {
     const [v, setV] = useState('');
-    return <EchoBox onSend={onSend} disabled={false} placeholder="Ask Echo" value={v} onChange={setV} onAttachVideo={onAttachVideo} onPhotos={onPhotos} />;
+    return <EchoBox onSend={onSend} disabled={false} placeholder="Ask Echo" value={v} onChange={setV} onAttachVideo={onAttachVideo} onPhotos={onPhotos} addFilesRef={addFilesRef} resetKey={resetKey} />;
   }
   const input = () => screen.getByTestId('echo-video-input') as HTMLInputElement;
   const removeButtons = () => screen.queryAllByRole('button', { name: /^Remove photo/ });
@@ -301,5 +305,77 @@ describe('EchoBox listing reel photo drop', () => {
     await user.click(screen.getByRole('button', { name: 'Remove photo a.jpg' }));
     expect(removeButtons()).toHaveLength(0);
   });
-});
 
+  it('drop during upload is refused with the wait line', async () => {
+    const user = userEvent.setup();
+    let finish: (r: PhotoSendResult) => void = () => {};
+    const onPhotos = vi.fn(() => new Promise<PhotoSendResult>((r) => { finish = r; }));
+    const addFilesRef = { current: null } as MutableRefObject<((files: File[]) => void) | null>;
+    render(<Reel onPhotos={onPhotos} addFilesRef={addFilesRef} />);
+    await user.upload(input(), photos(3));
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    act(() => addFilesRef.current?.(photos(2)));
+    expect(screen.getByText('Wait for the photos to finish uploading.')).toBeInTheDocument();
+    expect(removeButtons()).toHaveLength(3);
+    finish({ ok: false, reason: 'upload' });
+    await waitFor(() => expect(screen.queryByText('Uploading photos…')).toBeNull());
+    expect(removeButtons()).toHaveLength(3);
+  });
+
+  it('text typed during upload survives a successful send', async () => {
+    const user = userEvent.setup();
+    let finish: (r: PhotoSendResult) => void = () => {};
+    const onPhotos = vi.fn(() => new Promise<PhotoSendResult>((r) => { finish = r; }));
+    render(<Reel onPhotos={onPhotos} />);
+    await user.upload(input(), photos(3));
+    const box = screen.getByPlaceholderText('Ask Echo') as HTMLTextAreaElement;
+    await user.type(box, 'sent note');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.type(box, ' plus more');
+    finish({ ok: true });
+    await waitFor(() => expect(removeButtons()).toHaveLength(0));
+    expect(box.value).toBe('sent note plus more');
+  });
+
+  it('text matching what was sent is cleared on success', async () => {
+    const user = userEvent.setup();
+    render(<Reel />);
+    await user.upload(input(), photos(3));
+    const box = screen.getByPlaceholderText('Ask Echo') as HTMLTextAreaElement;
+    await user.type(box, 'note');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(box.value).toBe(''));
+  });
+
+  it('switching conversations clears staged photos and the voice memo', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Reel resetKey="a" />);
+    await user.upload(input(), [...photos(3), new File(['a'], 'memo.m4a', { type: 'audio/mp4' })]);
+    expect(removeButtons()).toHaveLength(3);
+    rerender(<Reel resetKey="b" />);
+    expect(removeButtons()).toHaveLength(0);
+    expect(screen.queryByText('memo.m4a')).toBeNull();
+  });
+
+  it('Enter sends staged photos', async () => {
+    const user = userEvent.setup();
+    const onPhotos = vi.fn(async (): Promise<PhotoSendResult> => ({ ok: true }));
+    const onSend = vi.fn();
+    render(<Reel onPhotos={onPhotos} onSend={onSend} />);
+    const files = photos(3);
+    await user.upload(input(), files);
+    await user.type(screen.getByPlaceholderText('Ask Echo'), 'hi{Enter}');
+    expect(onPhotos).toHaveBeenCalledWith(files, 'hi', undefined);
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it('a voice memo alone shows the minimum photos line', async () => {
+    const user = userEvent.setup();
+    const onPhotos = vi.fn();
+    render(<Reel onPhotos={onPhotos} />);
+    await user.upload(input(), new File(['a'], 'memo.m4a', { type: 'audio/mp4' }));
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(screen.getByText('Add at least 3 photos for a reel.')).toBeInTheDocument();
+    expect(onPhotos).not.toHaveBeenCalled();
+  });
+});

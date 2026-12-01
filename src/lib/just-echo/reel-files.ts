@@ -12,6 +12,7 @@ export const MAX_PHOTOS_LINE = 'Up to 12 photos per reel.';
 export const PHOTO_TYPE_LINE = 'Use JPG, PNG or WebP photos.';
 export const MIXED_DROP_LINE = 'Send the video and the photos separately.';
 export const UNSUPPORTED_DROP_LINE = 'Drop photos, a voice memo or a video.';
+export const WAIT_FOR_UPLOAD_LINE = 'Wait for the photos to finish uploading.';
 export const UPLOAD_FAILED_LINE = "Some photos didn't upload. Try again.";
 export const REEL_FAILED_LINE = 'That did not go through. Try again.';
 

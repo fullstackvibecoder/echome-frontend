@@ -14,20 +14,30 @@ export async function sendListingReel(args: {
   text: string;
   voice?: File;
   getConversationId: () => Promise<string>;
+  /**
+   * Keys of files already uploaded, so a retry after a later failure does not upload again.
+   * Pruned to the files being sent, and emptied once the reel starts.
+   */
+  uploaded?: Map<File, string>;
 }): Promise<PhotoSendResult> {
   const { files, text, voice, getConversationId } = args;
-  let photoKeys: string[];
-  let voiceKey: string | undefined;
+  const uploaded = args.uploaded ?? new Map<File, string>();
+  const sending = new Set<File>(voice ? [...files, voice] : files);
+  for (const f of [...uploaded.keys()]) if (!sending.has(f)) uploaded.delete(f);
+  const missing = (list: File[]) => list.filter((f) => !uploaded.has(f));
   try {
-    const [photos, memo] = await Promise.all([
-      uploadListingPhotos(files),
-      voice ? uploadListingPhotos([voice]) : Promise.resolve([] as string[]),
+    const [photoMissing, voiceMissing] = [missing(files), voice ? missing([voice]) : []];
+    const [photoKeysNew, voiceKeysNew] = await Promise.all([
+      photoMissing.length ? uploadListingPhotos(photoMissing) : Promise.resolve([] as string[]),
+      voiceMissing.length ? uploadListingPhotos(voiceMissing) : Promise.resolve([] as string[]),
     ]);
-    photoKeys = photos;
-    voiceKey = memo[0];
+    photoMissing.forEach((f, i) => uploaded.set(f, photoKeysNew[i]));
+    voiceMissing.forEach((f, i) => uploaded.set(f, voiceKeysNew[i]));
   } catch {
     return { ok: false, reason: 'upload' };
   }
+  const photoKeys = files.map((f) => uploaded.get(f) as string);
+  const voiceKey = voice ? uploaded.get(voice) : undefined;
   try {
     const conversationId = await getConversationId();
     await createListingReelJob(conversationId, {
@@ -35,6 +45,7 @@ export async function sendListingReel(args: {
       ...(text ? { note: text } : {}),
       ...(voiceKey ? { voiceKey } : {}),
     });
+    uploaded.clear();
     return { ok: true };
   } catch (err) {
     if (err instanceof JustEchoHttpError && err.status === 402 && err.code === 'NO_REELS_LEFT') {
