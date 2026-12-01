@@ -49,6 +49,10 @@ export type PublicEvent =
       state: 'ready' | 'failed';
       label: string;
       panel?: PanelTarget;
+      /** Why a job failed, in words for the user. */
+      reason?: string;
+      /** A ready kit saved without some platforms. note is words for the user. */
+      partial?: { platforms: string[]; note: string };
     };
 
 export interface PublicMessage {
@@ -121,9 +125,17 @@ export interface SuggestedCreator {
   platform: 'youtube' | 'instagram';
   url: string;
   blurb: string;
+  region?: string;
+}
+
+export interface DraftReadyItem {
+  kitId: string;
+  title: string | null;
+  createdAt: string;
 }
 
 export type WhatsNextCard =
+  | { kind: 'drafts_ready'; count: number; drafts: DraftReadyItem[] }
   | { kind: 'post_kit'; kitId: string; title: string | null; readyCount: number; thumbnailUrl: string | null }
   | {
       kind: 'radar_take';

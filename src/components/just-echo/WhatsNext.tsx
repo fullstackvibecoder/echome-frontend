@@ -2,14 +2,14 @@
 
 import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Clapperboard, Film, Lightbulb, Radar, Sparkles, Archive, Send } from 'lucide-react';
+import { Clapperboard, FileText, Film, Lightbulb, Radar, Sparkles, Archive, Send } from 'lucide-react';
 import { Button } from '@/components/ds/Button';
 import { Thumb } from '@/components/ds/Thumb';
 import { cx } from '@/components/ds/cx';
 import { api } from '@/lib/api-client';
 import { detectVideoUrlTarget } from '@/lib/url-platform';
 import { showErrorToast, showSuccessToast } from '@/lib/toast';
-import type { PanelTarget, SuggestedCreator, WhatsNextCard } from '@/lib/just-echo-client';
+import type { DraftReadyItem, PanelTarget, SuggestedCreator, WhatsNextCard } from '@/lib/just-echo-client';
 
 /** Cards shown at once. The server orders them; the rest stay hidden. */
 export const WHATS_NEXT_MAX = 4;
@@ -59,6 +59,104 @@ function Title({ children }: { children: ReactNode }) {
 }
 function Body({ children }: { children: ReactNode }) {
   return <p className="text-[13px] leading-[1.4] text-je-muted">{children}</p>;
+}
+
+/**
+ * Daily drafts Echo wrote from the user's knowledge. Opening one marks it
+ * reviewed (JustEchoApp does that when the kit panel opens), Keep marks it
+ * reviewed without opening, Dismiss deletes it after a second tap.
+ */
+function DraftsReady({
+  card,
+  onOpenPanel,
+  onChanged,
+}: {
+  card: Extract<WhatsNextCard, { kind: 'drafts_ready' }>;
+  onOpenPanel: (t: PanelTarget) => void;
+  onChanged: () => void;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
+
+  async function keep(d: DraftReadyItem) {
+    setBusy(d.kitId);
+    try {
+      await api.drafts.recordAction(d.kitId, 'reviewed');
+      onChanged();
+    } catch (err) {
+      showErrorToast(err, 'keeping a draft');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function dismiss(d: DraftReadyItem) {
+    setBusy(d.kitId);
+    try {
+      await api.drafts.dismiss(d.kitId);
+      setConfirming(null);
+      onChanged();
+    } catch (err) {
+      showErrorToast(err, 'dismissing a draft');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const more = card.count - card.drafts.length;
+  return (
+    <Card label="Drafts ready" icon={<FileText size={14} strokeWidth={1.7} />} testId="wn-drafts-ready">
+      <Title>{card.count === 1 ? '1 draft ready from your knowledge' : `${card.count} drafts ready from your knowledge`}</Title>
+      <ul className="flex flex-col gap-3" aria-label="Drafts">
+        {card.drafts.map((d) => (
+          <li key={d.kitId} className="flex flex-col gap-2">
+            <span className="line-clamp-2 text-[13px] font-bold text-je-ink">{d.title?.trim() || 'Untitled draft'}</span>
+            <div className="flex flex-wrap gap-2">
+              {confirming === d.kitId ? (
+                <>
+                  <Button size="sm" loading={busy === d.kitId} disabled={busy !== null} onClick={() => void dismiss(d)} aria-label={`Delete draft ${d.title ?? ''}`.trim()}>
+                    Delete draft
+                  </Button>
+                  <button type="button" className={LINK_BTN} onClick={() => setConfirming(null)}>
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    disabled={busy !== null}
+                    onClick={() => onOpenPanel({ kind: 'kit', id: d.kitId })}
+                    aria-label={`Open draft ${d.title ?? ''}`.trim()}
+                  >
+                    Open
+                  </Button>
+                  <Button size="sm" loading={busy === d.kitId} disabled={busy !== null} onClick={() => void keep(d)} aria-label={`Keep draft ${d.title ?? ''}`.trim()}>
+                    Keep
+                  </Button>
+                  <button
+                    type="button"
+                    className={LINK_BTN}
+                    disabled={busy !== null}
+                    onClick={() => setConfirming(d.kitId)}
+                    aria-label={`Dismiss draft ${d.title ?? ''}`.trim()}
+                  >
+                    Dismiss
+                  </button>
+                </>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {more > 0 && (
+        <Link href="/app/library" className="text-[12px] font-bold text-je-muted underline">
+          {more === 1 ? '1 more in your library' : `${more} more in your library`}
+        </Link>
+      )}
+    </Card>
+  );
 }
 
 function RadarStart({ card, onChanged }: { card: Extract<WhatsNextCard, { kind: 'radar_start' }>; onChanged: () => void }) {
@@ -222,6 +320,8 @@ function BankContent({ card, onRecord }: { card: Extract<WhatsNextCard, { kind: 
 
 function WhatsNextCardView({ card, ...p }: { card: WhatsNextCard } & Omit<WhatsNextProps, 'cards'>) {
   switch (card.kind) {
+    case 'drafts_ready':
+      return <DraftsReady card={card} onOpenPanel={p.onOpenPanel} onChanged={p.onChanged} />;
     case 'post_kit': {
       const n = card.readyCount;
       return (

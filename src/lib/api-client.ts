@@ -2592,10 +2592,11 @@ export const api = {
           carousel: raw.carousel ?? null,
           reelContent: raw.reelContent ?? null,
           noClipsReason: raw.noClipsReason ?? null,
+          failedPlatforms: Array.isArray(raw.failedPlatforms) ? (raw.failedPlatforms as string[]) : [],
         },
       } as {
         success: boolean;
-        data: { kit: ContentKit; upload: VideoUpload | null; clips: VideoClip[]; carousel: any; reelContent: any; noClipsReason?: string | null };
+        data: { kit: ContentKit; upload: VideoUpload | null; clips: VideoClip[]; carousel: any; reelContent: any; noClipsReason?: string | null; failedPlatforms: string[] };
       };
     },
 

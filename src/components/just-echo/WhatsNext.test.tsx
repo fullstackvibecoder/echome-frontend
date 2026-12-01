@@ -4,8 +4,14 @@ import userEvent from '@testing-library/user-event';
 
 const follow = vi.fn();
 const requestGmailAccess = vi.fn();
+const recordAction = vi.fn();
+const dismissDraft = vi.fn();
 vi.mock('@/lib/api-client', () => ({
-  api: { creators: { follow: (...a: unknown[]) => follow(...a) }, social: { requestGmailAccess: () => requestGmailAccess() } },
+  api: {
+    creators: { follow: (...a: unknown[]) => follow(...a) },
+    social: { requestGmailAccess: () => requestGmailAccess() },
+    drafts: { recordAction: (...a: unknown[]) => recordAction(...a), dismiss: (...a: unknown[]) => dismissDraft(...a) },
+  },
 }));
 const toastOk = vi.fn();
 const toastErr = vi.fn();
@@ -30,6 +36,15 @@ const bank = (gmail: 'connected' | 'available' | 'request' | 'off' = 'request'):
 });
 const upgrade: WhatsNextCard = { kind: 'upgrade', points: ['Unlimited kits. Free is a fixed number of kits in total.', 'Auto-post to your connected accounts.'], quota: { used: 3, limit: 5 } };
 const teaser: WhatsNextCard = { kind: 'listing_reels_soon' };
+
+const draftsReady = (count = 2): WhatsNextCard => ({
+  kind: 'drafts_ready',
+  count,
+  drafts: [
+    { kitId: 'd1', title: 'Why renters stay renters', createdAt: '2026-12-01T06:00:00Z' },
+    { kitId: 'd2', title: null, createdAt: '2026-12-01T06:00:00Z' },
+  ],
+});
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -181,9 +196,65 @@ describe('radar_start', () => {
   });
 });
 
+describe('drafts_ready', () => {
+  it('is the first card with the count, titles and an untitled fallback', () => {
+    render(<WhatsNext cards={[draftsReady(), postKit]} {...handlers()} />);
+    const card = screen.getByTestId('wn-drafts-ready');
+    expect(within(card).getByText('2 drafts ready from your knowledge')).toBeInTheDocument();
+    expect(within(card).getByText('Why renters stay renters')).toBeInTheDocument();
+    expect(within(card).getByText('Untitled draft')).toBeInTheDocument();
+    expect(screen.getAllByRole('region')[0]).toBe(card);
+  });
+
+  it('says 1 draft in the singular and links the rest to the library', () => {
+    const one: WhatsNextCard = { kind: 'drafts_ready', count: 1, drafts: [{ kitId: 'd1', title: 'Why renters stay renters', createdAt: 'x' }] };
+    const { unmount } = render(<WhatsNext cards={[one]} {...handlers()} />);
+    expect(screen.getByText('1 draft ready from your knowledge')).toBeInTheDocument();
+    unmount();
+    render(<WhatsNext cards={[draftsReady(5)]} {...handlers()} />);
+    expect(screen.getByRole('link', { name: '3 more in your library' })).toHaveAttribute('href', '/app/library');
+  });
+
+  it('Open shows the kit in the panel', async () => {
+    const h = handlers();
+    render(<WhatsNext cards={[draftsReady()]} {...h} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Open draft Why renters stay renters' }));
+    expect(h.onOpenPanel).toHaveBeenCalledWith({ kind: 'kit', id: 'd1' });
+  });
+
+  it('Keep records reviewed and refreshes', async () => {
+    recordAction.mockResolvedValue(undefined);
+    const h = handlers();
+    render(<WhatsNext cards={[draftsReady()]} {...h} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Keep draft Why renters stay renters' }));
+    expect(recordAction).toHaveBeenCalledWith('d1', 'reviewed');
+    await waitFor(() => expect(h.onChanged).toHaveBeenCalled());
+  });
+
+  it('Dismiss asks first, then deletes through the dismiss route', async () => {
+    dismissDraft.mockResolvedValue(undefined);
+    const h = handlers();
+    render(<WhatsNext cards={[draftsReady()]} {...h} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss draft Why renters stay renters' }));
+    expect(dismissDraft).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Delete draft Why renters stay renters' }));
+    expect(dismissDraft).toHaveBeenCalledWith('d1');
+    await waitFor(() => expect(h.onChanged).toHaveBeenCalled());
+  });
+
+  it('a failed Keep shows the error and does not refresh', async () => {
+    recordAction.mockRejectedValue(new Error('nope'));
+    const h = handlers();
+    render(<WhatsNext cards={[draftsReady()]} {...h} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Keep draft Why renters stay renters' }));
+    await waitFor(() => expect(toastErr).toHaveBeenCalled());
+    expect(h.onChanged).not.toHaveBeenCalled();
+  });
+});
+
 describe('copy rules', () => {
   it('no em dashes in any card text', () => {
-    render(<WhatsNext cards={[postKit, radarStart([]), nextVideo, upgrade]} {...handlers()} />);
+    render(<WhatsNext cards={[draftsReady(), postKit, radarStart([]), nextVideo, upgrade]} {...handlers()} />);
     expect(document.body.textContent).not.toMatch(/[—–]/);
     expect(document.body.textContent).not.toMatch(/#\w/);
   });

@@ -15,7 +15,7 @@ export type ThreadItem =
   | { kind: 'upgrade'; key: string; message: string; code?: string }
   | { kind: 'limit'; key: string }
   | { kind: 'video_job'; key: string; uploadId: string; outputs: RequestedOutput[]; createdAt: string }
-  | { kind: 'job'; key: string; label: string; state: 'ready' | 'failed'; panel?: PanelTarget }
+  | { kind: 'job'; key: string; label: string; state: 'ready' | 'failed'; panel?: PanelTarget; note?: string }
   | { kind: 'error'; key: string; message: string };
 
 const CONFIRM_STATES: readonly ConfirmState[] = [
@@ -95,7 +95,7 @@ export function itemsFromMessages(messages: PublicMessage[], nowSec: number): Th
           break;
         case 'job_done':
           if (e.jobType === 'video' && videoUploads.has(e.jobId)) break;
-          items.push({ kind: 'job', key: m.id, label: e.label, state: e.state, panel: e.panel });
+          items.push({ kind: 'job', key: m.id, label: e.label, state: e.state, panel: e.panel, ...(e.partial?.note ? { note: e.partial.note } : {}) });
           break;
       }
     }
