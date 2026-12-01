@@ -17,7 +17,15 @@ export type BreakdownMoment = {
 export type BreakdownSample = {
   source: { title: string; minutes: number; frames: string[] };
   moments: BreakdownMoment[];
-  kit: { clips: number; posts: number; carousel: boolean; blog: boolean };
+  kit: {
+    clips: number;
+    posts: number;
+    /** The cover first. slideCount is the real kit's total; slides holds the few we show. */
+    carousel: { slideCount: number; slides: string[] };
+    /** Shown verbatim and clamped by the UI. */
+    post: { platform: string; text: string };
+    blog: { title: string; excerpt: string };
+  };
 };
 
 /**
@@ -53,12 +61,8 @@ export function momentSegments(m: BreakdownMoment): CaptionSegment[] {
   });
 }
 
-/** "5 clips", "3 posts", "Carousel", "Blog": only what the data says the kit holds. */
-export function kitChips(kit: BreakdownSample['kit']): string[] {
-  const chips: string[] = [];
-  if (kit.clips > 0) chips.push(`${kit.clips} ${kit.clips === 1 ? 'clip' : 'clips'}`);
-  if (kit.posts > 0) chips.push(`${kit.posts} ${kit.posts === 1 ? 'post' : 'posts'}`);
-  if (kit.carousel) chips.push('Carousel');
-  if (kit.blog) chips.push('Blog');
-  return chips;
+/** "LinkedIn" for linkedin, otherwise the platform capitalised. */
+export function platformLabel(platform: string): string {
+  if (platform.toLowerCase() === 'linkedin') return 'LinkedIn';
+  return platform.charAt(0).toUpperCase() + platform.slice(1);
 }

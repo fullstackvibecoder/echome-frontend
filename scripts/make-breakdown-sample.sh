@@ -9,7 +9,11 @@
 #   moments: [{ start, end, score, title, srt, cues?, frameAt?, frameVideo? }]
 #            start/end are seconds in the source. srt cues are copied verbatim (first `cues`, default 2).
 #            frameAt (seconds) and frameVideo override where the moment's frame is taken from (default: source, midpoint).
-#   kit:     { clips, posts, carousel, blog }
+#   kit:     { clips, posts, carousel, post, blog } or { clips, posts, piecesFile }
+#            carousel: { slideCount, slides: [png paths, cover first] }   (slides become 360px webp)
+#            post:     { platform, text }       blog: { title, excerpt }       (text is shown verbatim, clamped by the UI)
+#            piecesFile: path to a kit-pieces.json ({ carousel: { slide_count, slides: [{ localFile }] }, post, blog: { firstParagraph } });
+#            slide files resolve against the piecesFile's folder. Explicit carousel/post/blog fields win over it.
 # Relative paths in the config resolve against the config's folder. Needs ffmpeg, cwebp (brew install webp) and node.
 # After running: review the JSON and the webp files in public/sample-kit/breakdown, then commit.
 set -euo pipefail
@@ -21,7 +25,7 @@ CONFIG="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 OUT_DIR="$ROOT/public/sample-kit/breakdown"
 OUT_JSON="$ROOT/src/lib/just-echo/breakdown-sample.data.json"
 mkdir -p "$OUT_DIR"
-rm -f "$OUT_DIR"/strip-*.webp "$OUT_DIR"/moment-*.webp
+rm -f "$OUT_DIR"/strip-*.webp "$OUT_DIR"/moment-*.webp "$OUT_DIR"/slide-*.webp
 
 CONFIG="$CONFIG" OUT_DIR="$OUT_DIR" OUT_JSON="$OUT_JSON" node --input-type=module - <<'NODE'
 import { readFileSync, writeFileSync, rmSync } from 'node:fs';
@@ -92,11 +96,37 @@ const moments = cfg.moments.map((m, i) => {
   };
 });
 
+// Kit pieces: carousel stack, one post, one blog. Explicit config fields win over piecesFile.
+const kitIn = cfg.kit ?? {};
+const pieces = kitIn.piecesFile ? JSON.parse(readFileSync(abs(kitIn.piecesFile), 'utf8')) : null;
+const piecesDir = kitIn.piecesFile ? path.dirname(abs(kitIn.piecesFile)) : base;
+const carouselIn =
+  kitIn.carousel ??
+  (pieces?.carousel && {
+    slideCount: pieces.carousel.slide_count,
+    slides: pieces.carousel.slides.map((sl) => path.join(piecesDir, sl.localFile)),
+  });
+const postIn = kitIn.post ?? (pieces?.post && { platform: pieces.post.platform, text: pieces.post.text });
+const blogIn = kitIn.blog ?? (pieces?.blog && { title: pieces.blog.title, excerpt: pieces.blog.firstParagraph });
+if (!carouselIn || !postIn || !blogIn) throw new Error('kit needs carousel, post and blog (or a piecesFile that has them)');
+const slides = carouselIn.slides.map((file, i) => {
+  const name = `slide-${i + 1}.webp`;
+  execFileSync('cwebp', ['-quiet', '-q', '70', '-resize', '360', '0', typeof file === 'string' && path.isAbsolute(file) ? file : abs(file), '-o', path.join(process.env.OUT_DIR, name)]);
+  return `/sample-kit/breakdown/${name}`;
+});
+const kit = {
+  clips: kitIn.clips,
+  posts: kitIn.posts,
+  carousel: { slideCount: carouselIn.slideCount ?? slides.length, slides },
+  post: { platform: postIn.platform, text: postIn.text },
+  blog: { title: blogIn.title, excerpt: blogIn.excerpt },
+};
+
 const data = {
   ...(cfg._note ? { _note: cfg._note } : {}),
   source: { title: cfg.source.title, minutes, frames },
   moments,
-  kit: cfg.kit,
+  kit,
 };
 writeFileSync(process.env.OUT_JSON, JSON.stringify(data, null, 2) + '\n');
 console.log(`wrote ${process.env.OUT_JSON} (${nFrames} strip frames, ${moments.length} moments)`);

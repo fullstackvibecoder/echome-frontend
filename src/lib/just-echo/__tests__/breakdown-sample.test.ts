@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { BREAKDOWN, kitChips } from '../breakdown-sample';
+import { BREAKDOWN, platformLabel } from '../breakdown-sample';
 
 function strings(v: unknown): string[] {
   if (typeof v === 'string') return [v];
@@ -41,8 +41,18 @@ describe('BREAKDOWN data', () => {
     }
   });
 
-  it('chips come from the kit counts', () => {
-    expect(kitChips({ clips: 5, posts: 3, carousel: true, blog: true })).toEqual(['5 clips', '3 posts', 'Carousel', 'Blog']);
-    expect(kitChips({ clips: 1, posts: 0, carousel: false, blog: true })).toEqual(['1 clip', 'Blog']);
+  it('has kit pieces with real slides, a post and a blog', () => {
+    const { carousel, post, blog } = BREAKDOWN.kit;
+    expect(carousel.slides.length).toBeGreaterThanOrEqual(3);
+    expect(carousel.slideCount).toBeGreaterThanOrEqual(carousel.slides.length);
+    for (const f of carousel.slides) expect(existsSync(join(process.cwd(), 'public', f)), f).toBe(true);
+    expect(post.text.length).toBeGreaterThan(0);
+    expect(blog.title.length).toBeGreaterThan(0);
+    expect(blog.excerpt.length).toBeGreaterThan(0);
+  });
+
+  it('labels platforms', () => {
+    expect(platformLabel('linkedin')).toBe('LinkedIn');
+    expect(platformLabel('instagram')).toBe('Instagram');
   });
 });

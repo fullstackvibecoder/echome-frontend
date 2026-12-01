@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { BREAKDOWN, kitChips, momentSegments, type BreakdownSample } from '@/lib/just-echo/breakdown-sample';
+import { BREAKDOWN, momentSegments, platformLabel, type BreakdownSample } from '@/lib/just-echo/breakdown-sample';
 import { ClipCaptionLayer } from './thread/ClipCaptionLayer';
 
 /** Milliseconds on the loop clock. One loop is LOOP long: scan, find, break down, kit, hold, fade. */
 export const TIMELINE = {
-  loop: 11200,
+  loop: 12600,
   fadeIn: 350,
   scanStart: 350,
   scanEnd: 3300,
@@ -14,12 +14,14 @@ export const TIMELINE = {
   liftStagger: 500,
   liftDur: 700,
   captionDur: 3000,
-  chipStart: 8400,
-  chipStagger: 240,
-  chipDur: 350,
-  fadeOutStart: 10400,
+  /** The kit pieces (carousel, post, blog) replace the old text chips as the last beat. */
+  piecesStart: 8300,
+  pieceStagger: 550,
+  pieceDur: 500,
+  slideStagger: 130,
+  fadeOutStart: 11700,
   /** Where the loop is parked for reduced motion: everything shown, nothing fading. */
-  final: 10000,
+  final: 11000,
 } as const;
 
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
@@ -89,7 +91,7 @@ function useLoopClock(root: React.RefObject<HTMLElement | null>) {
 
 function stepLabel(t: number): string {
   if (t < TIMELINE.scanEnd) return 'Finding the best moments';
-  if (t < TIMELINE.chipStart) return 'Cutting captioned clips';
+  if (t < TIMELINE.piecesStart) return 'Cutting captioned clips';
   return 'Kit ready';
 }
 
@@ -108,13 +110,12 @@ export function BreakdownAnimation({ compact = false, data = BREAKDOWN }: Props)
   const { t, playing, reduced } = useLoopClock(root);
   const { source, moments, kit } = data;
   const total = Math.max(1, source.minutes * 60);
-  const chips = kitChips(kit);
 
   const fade =
     t < TIMELINE.fadeIn ? easeOut(t / TIMELINE.fadeIn) : t > TIMELINE.fadeOutStart ? 1 - clamp01((t - TIMELINE.fadeOutStart) / (TIMELINE.loop - TIMELINE.fadeOutStart)) : 1;
   const scan = clamp01((t - TIMELINE.scanStart) / (TIMELINE.scanEnd - TIMELINE.scanStart));
   const showPlayhead = !reduced && t >= TIMELINE.scanStart && t <= TIMELINE.scanEnd + 200;
-  const kenEnd = TIMELINE.chipStart + 2200;
+  const kenEnd = TIMELINE.piecesStart + 2200;
 
   return (
     <div
@@ -235,24 +236,90 @@ export function BreakdownAnimation({ compact = false, data = BREAKDOWN }: Props)
         })}
       </ul>
 
-      <ul
-        aria-label="The rest of the kit"
-        data-breakdown-chips
-        className={`flex flex-wrap justify-center gap-2 ${compact ? 'hidden @[400px]:flex' : ''}`}
-      >
-        {chips.map((c, i) => {
-          const p = reduced ? 1 : easeBack((t - (TIMELINE.chipStart + i * TIMELINE.chipStagger)) / TIMELINE.chipDur);
-          return (
-            <li
-              key={c}
-              className="rounded-full border border-je-faint bg-je-item px-3 py-[5px] text-[12px] font-bold text-je-ink-2"
-              style={{ opacity: clamp01(p), transform: `scale(${Math.max(0, 0.6 + 0.4 * p)})` }}
-            >
-              {c}
-            </li>
-          );
-        })}
-      </ul>
+      <KitPieces kit={kit} t={t} reduced={reduced} compact={compact} />
+    </div>
+  );
+}
+
+const pieceProgress = (t: number, i: number, reduced: boolean) =>
+  reduced ? 1 : easeBack((t - (TIMELINE.piecesStart + i * TIMELINE.pieceStagger)) / TIMELINE.pieceDur);
+
+/** The last beat: a carousel stack, a post and a blog from the same kit. Space is always reserved, so nothing shifts. */
+function KitPieces({ kit, t, reduced, compact }: { kit: BreakdownSample['kit']; t: number; reduced: boolean; compact: boolean }) {
+  const { carousel, post, blog } = kit;
+  const stackIn = pieceProgress(t, 0, reduced);
+  const postIn = pieceProgress(t, 1, reduced);
+  const blogIn = pieceProgress(t, 2, reduced);
+  const n = carousel.slides.length;
+  // Compact keeps the stack and drops the post and blog until there is room for them.
+  const side = compact ? 'hidden @[400px]:flex' : 'flex';
+  const firstPara = post.text.split(/\n\s*\n/)[0];
+  return (
+    <div
+      data-breakdown-pieces
+      className={`grid items-start gap-3 ${compact ? 'grid-cols-1 justify-items-center @[400px]:grid-cols-[132px_1fr] @[400px]:justify-items-stretch' : 'grid-cols-[132px_1fr]'}`}
+    >
+      <div data-piece="carousel" className="relative w-[132px] pb-1" aria-label={`Carousel, ${carousel.slideCount} slides`}>
+        <div className="relative ml-0 aspect-[4/5] w-[88px]">
+          {carousel.slides
+            .map((src, k) => ({ src, k }))
+            .reverse()
+            .map(({ src, k }) => {
+              // Back slides deal in first, the cover lands last on top.
+              const p = reduced ? 1 : easeOut((t - (TIMELINE.piecesStart + (n - 1 - k) * TIMELINE.slideStagger)) / 450);
+              return (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  key={k}
+                  src={src}
+                  alt=""
+                  draggable={false}
+                  data-slide={k}
+                  className="absolute inset-0 h-full w-full rounded-[8px] border border-je-faint object-cover shadow-[0_4px_14px_rgba(0,0,0,.35)]"
+                  style={{
+                    zIndex: n - k,
+                    opacity: p,
+                    transformOrigin: '0% 100%',
+                    transform: `translate(${(k * 8 - 24 * (1 - p)).toFixed(2)}px, ${(-k * 2 + 12 * (1 - p)).toFixed(2)}px) rotate(${(k * 3 * p).toFixed(2)}deg) scale(${0.85 + 0.15 * p})`,
+                  }}
+                />
+              );
+            })}
+          <span
+            data-carousel-badge
+            className="je-grad je-mono absolute -bottom-[6px] left-[6px] rounded-[7px] px-[7px] py-[2px] text-[11px] font-bold text-je-on-grad"
+            style={{ zIndex: n + 1, opacity: clamp01(stackIn), transform: `scale(${Math.max(0, stackIn)})` }}
+          >
+            {carousel.slideCount} slides
+          </span>
+        </div>
+      </div>
+      <div className={`min-w-0 flex-col gap-2 ${side}`}>
+        <article
+          data-piece="post"
+          className="rounded-[12px] border border-je-hair bg-je-item p-[10px]"
+          style={{ opacity: clamp01(postIn), transform: `translateY(${(1 - Math.min(1, postIn)) * 12}px)` }}
+        >
+          <p className="mb-1 flex items-center gap-[6px] text-[11px] font-bold text-je-muted">
+            {post.platform.toLowerCase() === 'linkedin' && (
+              <span aria-hidden="true" className="flex h-[14px] w-[14px] items-center justify-center rounded-[3px] bg-je-tint text-[9px] font-black text-je-accent">
+                in
+              </span>
+            )}
+            {platformLabel(post.platform)} post
+          </p>
+          <p className="line-clamp-3 break-words text-[12px] leading-[1.4] text-je-ink-2">{firstPara}</p>
+        </article>
+        <article
+          data-piece="blog"
+          className="rounded-[12px] border border-je-hair bg-je-item p-[10px]"
+          style={{ opacity: clamp01(blogIn), transform: `translateY(${(1 - Math.min(1, blogIn)) * 12}px)` }}
+        >
+          <p className="mb-1 text-[11px] font-bold text-je-muted">Blog</p>
+          <p className="line-clamp-2 break-words text-[13px] font-black leading-[1.25]">{blog.title}</p>
+          <p className="mt-1 line-clamp-2 break-words text-[12px] leading-[1.4] text-je-ink-2">{blog.excerpt}</p>
+        </article>
+      </div>
     </div>
   );
 }
