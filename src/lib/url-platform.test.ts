@@ -74,3 +74,16 @@ describe('detectVideoUrlTarget', () => {
     expect(detectVideoUrlTarget('https://example.com/post')).toBeNull();
   });
 });
+
+import { isDriveFolderUrl as _isDriveFolderUrl } from './url-platform';
+describe('google drive links', () => {
+  it('routes Drive file links to the recording path, not the blog scraper', () => {
+    expect(detectIngestUrlKind('https://drive.google.com/file/d/1AbCdEfGhIjKl/view')).toBe('recording');
+    expect(detectIngestUrlKind('https://docs.google.com/document/d/1AbCdEfGhIjKl/edit')).toBe('blog');
+  });
+  it('spots folder links', () => {
+    expect(_isDriveFolderUrl('https://drive.google.com/drive/folders/1AbCdEfGhIjKl')).toBe(true);
+    expect(_isDriveFolderUrl('https://drive.google.com/drive/u/0/folders/1AbCdEfGhIjKl')).toBe(true);
+    expect(_isDriveFolderUrl('https://drive.google.com/file/d/1AbCdEfGhIjKl/view')).toBe(false);
+  });
+});

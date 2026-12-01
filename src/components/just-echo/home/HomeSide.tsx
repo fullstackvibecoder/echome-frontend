@@ -21,6 +21,22 @@ function nextUpDetail(iso: string): string {
   return `Next · ${day} ${time}`;
 }
 
+/** "4 videos, 3 files" from the server breakdown; null when nothing to say. */
+function knowledgeBreakdown(b: NonNullable<HomeData['knowledge']>['breakdown']): string | null {
+  if (!b) return null;
+  const parts = (
+    [
+      [b.videos, 'video', 'videos'],
+      [b.files, 'file', 'files'],
+      [b.emails, 'email export', 'email exports'],
+      [b.imports, 'import', 'imports'],
+    ] as const
+  )
+    .filter(([n]) => n > 0)
+    .map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
+  return parts.length > 0 ? parts.join(', ') : null;
+}
+
 export function HomeSide({
   data,
   onOpen,
@@ -170,6 +186,11 @@ export function HomeSide({
               <span className="je-grad-text text-[28px] font-black leading-none">{knowledge.count}</span>
               <span className="text-[13px] text-je-muted">things Echo knows about you</span>
             </span>
+            {knowledgeBreakdown(knowledge.breakdown) && (
+              <span data-testid="knowledge-breakdown" className="text-[12px] text-je-muted">
+                {knowledgeBreakdown(knowledge.breakdown)}
+              </span>
+            )}
             {knowledge.sparkline && knowledge.sparkline.length > 0 && <Sparkline values={knowledge.sparkline} />}
             {knowledge.today != null && knowledge.today > 0 && (
               <span className="je-mono text-[11px] text-je-muted">{`+${knowledge.today} today`}</span>

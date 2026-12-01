@@ -10,7 +10,7 @@
  * Two kinds matter to the KB ingest path:
  *   - importable: has a real Your-Voice importer (youtube/instagram) or is a
  *     generic page the blog importer can crawl (blog).
- *   - recording: a personal video recording (Zoom/Loom/Vimeo). There is NO KB
+ *   - recording: a personal video recording (Zoom/Loom/Vimeo/Google Drive). There is NO KB
  *     importer for these — they're clip-into-a-kit sources, handled by the
  *     Create video pipeline, not Your Voice. Ingesting one is a user mistake.
  */
@@ -23,7 +23,15 @@ export type IngestUrlKind = IngestImportPlatform | 'recording';
 const YOUTUBE_RE = /youtube\.com|youtu\.be/i;
 const INSTAGRAM_RE = /instagram\.com/i;
 /** Personal recording hosts that the Create video pipeline downloads/clips. */
-const RECORDING_RE = /zoom\.us|loom\.com|vimeo\.com/i;
+const RECORDING_RE = /zoom\.us|loom\.com|vimeo\.com|drive\.google\.com|drive\.usercontent\.google\.com/i;
+
+/** A Google Drive folder link: only a single shared video file works. */
+export function isDriveFolderUrl(url: string): boolean {
+  return /^https?:\/\/drive\.google\.com\/(?:drive\/(?:u\/\d+\/)?)?folders\//i.test(url.trim());
+}
+
+export const DRIVE_FOLDER_MESSAGE =
+  "That's a Drive folder. Share the video file itself (right-click, Share, Copy link).";
 
 /**
  * Pull the first http(s) URL out of free text, trimming trailing punctuation

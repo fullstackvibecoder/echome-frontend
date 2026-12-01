@@ -104,12 +104,56 @@ export interface HomeSuggestion {
   id?: string;
 }
 
+// ---- What's next row (server-ordered; the web shows the first four on desktop) ----
+
+export interface KnowledgeBreakdown {
+  videos: number;
+  files: number;
+  emails: number;
+  imports: number;
+}
+
+export type GmailState = 'connected' | 'available' | 'request' | 'off';
+
+export interface SuggestedCreator {
+  name: string;
+  role: string;
+  platform: 'youtube' | 'instagram';
+  url: string;
+  blurb: string;
+}
+
+export type WhatsNextCard =
+  | { kind: 'post_kit'; kitId: string; title: string | null; readyCount: number; thumbnailUrl: string | null }
+  | {
+      kind: 'radar_take';
+      contentId: string;
+      title: string;
+      thumbnailUrl: string | null;
+      creatorName: string | null;
+      creatorId: string | null;
+      platform: string | null;
+      url: string | null;
+    }
+  | { kind: 'radar_start'; creators: SuggestedCreator[]; canPasteAny: true }
+  | { kind: 'next_video'; topic: string; why: string | null }
+  | {
+      kind: 'bank_content';
+      total: number;
+      breakdown: KnowledgeBreakdown | null;
+      ways: { video: true; mbox: true; blog: true; gmail: GmailState };
+    }
+  | { kind: 'upgrade'; points: string[]; quota: { used: number; limit: number } | null }
+  | { kind: 'listing_reels_soon' };
+
 export interface HomeData {
   justEcho: boolean;
   week: { posts: HomePost[] } | null;
   nextUp: { id: string; scheduledAt: string; platforms: string[]; title: string | null } | null;
   ready: { items: ReadyItem[] } | null;
-  knowledge: { count: number; today: number | null; sparkline: number[] | null } | null;
+  knowledge: { count: number; today: number | null; sparkline: number[] | null; breakdown?: KnowledgeBreakdown | null } | null;
+  /** Ordered next steps. Optional so an older backend still parses. */
+  whatsNext?: WhatsNextCard[];
   suggestions: HomeSuggestion[];
   /** True until the user has made a kit. Optional so older responses still parse. */
   isNewUser?: boolean;
