@@ -64,6 +64,7 @@ function setup(initial: string | null = null) {
     onPanel: vi.fn(),
     onTitle: vi.fn(),
     onTurnDone: vi.fn(),
+    onJobDone: vi.fn(),
   };
   const hook = renderHook(
     (props: { id: string | null }) =>
@@ -548,5 +549,38 @@ describe('useConversation polling', () => {
       await vi.advanceTimersByTimeAsync(60_000);
     });
     expect(getConversation).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('useConversation onJobDone', () => {
+  const job = (state: JobView['state']): JobView => ({ jobType: 'generation', jobId: 'j1', state, progressPercent: null, panel: null });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('fires once when a processing job finishes on a poll', async () => {
+    vi.useFakeTimers();
+    vi.mocked(getConversation)
+      .mockResolvedValueOnce(conv([], [job('processing')]))
+      .mockResolvedValue(conv([], [job('ready')]));
+    const { cb } = setup('c1');
+    await act(async () => {});
+    expect(cb.onJobDone).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(cb.onJobDone).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(cb.onJobDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not fire when a conversation loads with no job running', async () => {
+    vi.mocked(getConversation).mockResolvedValue(conv([], [job('ready')]));
+    const { cb } = setup('c1');
+    await waitFor(() => expect(getConversation).toHaveBeenCalled());
+    expect(cb.onJobDone).not.toHaveBeenCalled();
   });
 });

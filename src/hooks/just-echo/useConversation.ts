@@ -42,6 +42,8 @@ interface Options {
   onTurnDone: () => void;
   /** Echo finished a tool (the event carries no kit id, so this fires for any tool). */
   onToolDone?: () => void;
+  /** A job that was processing in this conversation finished (ready or failed). */
+  onJobDone?: () => void;
 }
 
 function isAbort(err: unknown): boolean {
@@ -86,6 +88,7 @@ export function useConversation(opts: Options): {
   const sendingRef = useRef(false);
   const reloadSeqRef = useRef(0);
   const confirmingRef = useRef<string | null>(null);
+  const jobRunningRef = useRef(false);
   const optsRef = useRef(opts);
   useEffect(() => {
     optsRef.current = opts;
@@ -106,7 +109,11 @@ export function useConversation(opts: Options): {
       const data = await getConversation(id);
       if (stale()) return;
       setItems([...itemsFromMessages(data.messages, Date.now() / 1000), ...keep]);
-      setJobRunning(data.jobs.some((j) => j.state === 'processing'));
+      const running = data.jobs.some((j) => j.state === 'processing');
+      const wasRunning = jobRunningRef.current;
+      jobRunningRef.current = running;
+      setJobRunning(running);
+      if (wasRunning && !running) optsRef.current.onJobDone?.();
       setNotFound(false);
     } catch (err) {
       if (stale()) return;
@@ -133,6 +140,7 @@ export function useConversation(opts: Options): {
     setSending(false);
     setNotFound(false);
     setConfirmingId(null);
+    jobRunningRef.current = false;
     setJobRunning(false);
     if (conversationId === null) {
       setLoading(false);

@@ -42,7 +42,7 @@ export function ClipsSection({ clips, onOpenClips }: { clips: ClipItem[]; onOpen
   if (clips.length === 0) return null;
   const scored = clips.some((c) => c.score !== null);
   return (
-    <div className="flex flex-col gap-3">
+    <div className="@container flex flex-col gap-3">
       <SectionHead
         title={`${clips.length} ${clips.length === 1 ? 'clip' : 'clips'}`}
         note={scored ? 'Scored out of 100, best first' : undefined}
@@ -54,7 +54,7 @@ export function ClipsSection({ clips, onOpenClips }: { clips: ClipItem[]; onOpen
           )
         }
       />
-      <ul className="grid grid-cols-2 gap-[14px] sm:grid-cols-3 lg:grid-cols-5">
+      <ul className="grid grid-cols-2 gap-[14px] @lg:grid-cols-3 @3xl:grid-cols-5">
         {clips.map((clip, i) => (
           <li key={`${i}:${clip.title}`} className="flex flex-col gap-2">
             <div className="relative aspect-[9/16] overflow-hidden rounded-[14px]" style={{ background: 'var(--je-thumb)' }}>
@@ -65,12 +65,8 @@ export function ClipsSection({ clips, onOpenClips }: { clips: ClipItem[]; onOpen
                 <video src={clip.video} muted playsInline preload="metadata" aria-label={`Clip: ${clip.title}`} className="block h-full w-full object-cover" />
               ) : null}
               {clip.score !== null && (
-                <span
-                  className={`je-mono absolute left-2 top-2 rounded-[7px] px-[9px] py-1 text-[12px] font-bold ${
-                    i === 0 ? 'je-grad text-je-on-grad' : 'bg-[rgba(8,9,13,.82)] text-[#F2F3F7]'
-                  }`}
-                >
-                  {i === 0 ? `Best one · ${clip.score}` : clip.score}
+                <span className="je-mono absolute left-2 top-2 rounded-[7px] bg-[rgba(8,9,13,.82)] px-[9px] py-1 text-[12px] font-bold text-[#F2F3F7]">
+                  {clip.score}
                 </span>
               )}
               {Number.isFinite(clip.seconds) && (
@@ -79,6 +75,9 @@ export function ClipsSection({ clips, onOpenClips }: { clips: ClipItem[]; onOpen
                 </span>
               )}
             </div>
+            {i === 0 && clip.score !== null && (
+              <span className="je-grad w-fit rounded-[7px] px-[9px] py-[3px] text-[11px] font-bold text-je-on-grad">Best one</span>
+            )}
             <span className="text-[13px] font-bold leading-[1.35]">{clip.title}</span>
             {clip.reason ? <span className="text-[12px] leading-[1.45] text-je-muted">{clip.reason}</span> : null}
           </li>
@@ -136,7 +135,7 @@ export function PostPreviews({ posts }: { posts: PostsData }) {
   return (
     <div className="flex flex-col gap-3">
       <SectionHead title={`${shown.length} ${shown.length === 1 ? 'post' : 'posts'}`} />
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 @lg:grid-cols-3">
         {shown.map(([key, label]) => (
           <div key={key} className="flex flex-col gap-2 rounded-[14px] border border-je-hair bg-je-item p-[14px]">
             <span className="text-[12px] font-bold text-je-muted">{label}</span>
@@ -185,12 +184,14 @@ export type KitResultViewProps = {
 export function KitResultView({ title, clips, slides, posts, blog, readOnly, onSchedule, onOpenKit, onOpenClips, onTry }: KitResultViewProps) {
   const hasSide = slides.length > 0 || !!blog;
   return (
-    <div className="flex flex-col gap-[18px]">
-      <section aria-label="Your kit" className="flex flex-col gap-7 rounded-[22px] border border-je-hair bg-je-panel p-[26px]">
+    <div className="@container flex flex-col gap-[18px]">
+      <section aria-label="Your kit" className="flex flex-col gap-7 rounded-[22px] border border-je-hair bg-je-panel p-4 @lg:p-[26px]">
         <div className="flex flex-wrap items-center justify-between gap-[14px]">
           <div className="flex min-w-0 flex-col gap-1">
             <span className="text-[13px] font-bold text-je-ok">Ready</span>
-            <h2 className="break-words text-[22px] font-black tracking-[-0.01em]">{title}</h2>
+            <h2 title={title} className="line-clamp-2 break-words text-[20px] font-black tracking-[-0.01em] @lg:text-[22px]">
+              {title}
+            </h2>
           </div>
           <div className="flex gap-[10px]">
             {!readOnly && onSchedule && (
