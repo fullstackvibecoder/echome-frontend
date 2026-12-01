@@ -40,6 +40,8 @@ export function panelTitle(t: PanelTarget): string {
       return 'Calendar';
     case 'voice':
       return 'Your voice';
+    case 'sample':
+      return 'Sample kit';
     case 'list': {
       const source = listSource(t);
       if (source === 'list_drafts') return 'Drafts';
@@ -61,6 +63,8 @@ export function fullPageHref(t: PanelTarget): string {
       return '/app/calendar';
     case 'voice':
       return '/app/voice';
+    case 'sample':
+      return '/app';
     case 'list':
       return listSource(t) === 'list_recent_posts' ? '/app/calendar' : '/app/library';
   }

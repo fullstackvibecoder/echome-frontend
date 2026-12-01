@@ -18,6 +18,7 @@ import { CONTENT_TYPE_CONFIG } from '@/lib/content-kit-utils';
 import api from '@/lib/api-client';
 import { useAuth } from '@/hooks/useAuth';
 import { showErrorToast } from '@/lib/toast';
+import { downloadClip } from '@/lib/clips/download-clip';
 import { ContentCategory } from '@/types';
 import { CalendarPlus, Film, Pen } from 'lucide-react';
 import { useVoiceContext } from '@/contexts/voice-context';
@@ -260,38 +261,23 @@ export default function ContentKitDetailContent() {
      *  to the backend's skip_captions path. */
     skipCaptions: boolean = false,
   ) => {
-    const uploadId = clip.videoUploadId || id;
-
-    // Legacy clips have captions already burned in — serve the existing URL directly
-    if (clip.captionsBurnedIn !== false) {
-      const legacyUrl = viewMode === 'split' ? clip.splitScreenUrl : clip.exports?.[0]?.url;
-      if (legacyUrl) {
-        window.open(legacyUrl, '_blank');
-        return;
-      }
-    }
-
-    setExportingClip(true);
-    setExportingClipId(clip.id); // Opens the modal + SSE subscription
-    try {
-      const r = await api.clips.exportClip(uploadId, clip.id, {
-        captionStyle: captionStyleOverride ?? captionStyle,
-        viewMode,
-        addCaptions: skipCaptions ? false : captionsEnabled,
-      });
-      if (r.data?.export?.url) {
-        window.open(r.data.export.url, '_blank');
-      } else {
-        showErrorToast('Export failed.');
-      }
-    } catch (err) {
-      showErrorToast(err, 'exporting clip');
-    } finally {
-      setExportingClip(false);
-      // Modal auto-closes 1.2s after export_complete SSE event,
-      // but clear the ID here as a safety net in case SSE dropped
-      setTimeout(() => setExportingClipId(null), 1500);
-    }
+    await downloadClip({
+      clip,
+      fallbackUploadId: id,
+      viewMode,
+      captionStyle: captionStyleOverride ?? captionStyle,
+      addCaptions: skipCaptions ? false : captionsEnabled,
+      onStart: (clipId) => {
+        setExportingClip(true);
+        setExportingClipId(clipId); // Opens the modal + SSE subscription
+      },
+      onFinish: () => {
+        setExportingClip(false);
+        // Modal auto-closes 1.2s after export_complete SSE event,
+        // but clear the ID here as a safety net in case SSE dropped
+        setTimeout(() => setExportingClipId(null), 1500);
+      },
+    });
   };
 
   const handleScheduleSave = async (data: {
@@ -674,10 +660,10 @@ export default function ContentKitDetailContent() {
               </div>
 
               <div className="space-y-4">
-                {/* Substack card — opens modal */}
+                {/* Search-ready blog card — opens modal */}
                 {detail?.contentKit?.contentBlog && (
                   <OutputCard
-                    title="Substack"
+                    title="Search-ready blog"
                     platform="substack"
                     variant="text"
                     thumbnailFallback={detail.contentKit.contentBlog.slice(0, 150)}
@@ -809,7 +795,7 @@ export default function ContentKitDetailContent() {
         </div>
       )}
 
-      {/* Substack Editor Modal */}
+      {/* Search-ready blog editor modal */}
       <SubstackEditorModal
         open={substackModalOpen}
         onClose={() => setSubstackModalOpen(false)}
@@ -817,6 +803,7 @@ export default function ContentKitDetailContent() {
         title={detail?.contentKit?.title || 'Untitled'}
         contentKitId={detail?.contentKit?.id || id}
         onContentUpdate={() => refresh()}
+        blogSeo={detail?.contentKit?.blogSeo ?? null}
       />
 
       {/* Clip Editor Modal */}

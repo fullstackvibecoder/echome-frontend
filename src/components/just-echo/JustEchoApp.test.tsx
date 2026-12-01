@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -27,6 +27,8 @@ type ConvOpts = {
   panel: unknown;
   onCreated: (id: string) => void;
   onPanel: (t: unknown) => void;
+  onTitle: (id: string, title: string) => void;
+  onJobDone?: () => void;
 };
 let lastOpts: ConvOpts | null = null;
 let convState = { items: [] as unknown[], loading: false, sending: false, notFound: false, confirmingId: null as string | null };
@@ -39,15 +41,24 @@ vi.mock('@/hooks/just-echo/useConversation', () => ({
     return { ...convState, send: (t: string) => { send(t); o.onCreated('11111111-1111-4111-8111-111111111111'); return sendDeferred ?? Promise.resolve(sendResult); }, confirm: vi.fn() };
   },
 }));
+const setTitle = vi.fn();
+const listRefresh = vi.fn();
+let listConversations: Array<{ id: string; title: string | null; updatedAt: string; thumbnailUrl: null; jobRunning: boolean }> = [];
 vi.mock('@/hooks/just-echo/useConversationList', () => ({
-  useConversationList: () => ({ conversations: [], loading: false, error: false, refresh: vi.fn(), setTitle: vi.fn() }),
+  useConversationList: () => ({ conversations: listConversations, loading: false, error: false, refresh: listRefresh, setTitle }),
 }));
+const homeRefresh = vi.fn();
+let isNewUser = false;
+let homeLoading = false;
+let readyItems: Array<{ kind: string; id: string; title?: string }> = [];
 vi.mock('@/hooks/just-echo/useHomeData', () => ({
   useHomeData: () => ({
-    data: { justEcho: true, week: null, nextUp: null, ready: { items: [] }, knowledge: null, suggestions: [] },
-    loading: false,
+    data: homeLoading
+      ? null
+      : { isNewUser, justEcho: true, week: null, nextUp: null, ready: { items: readyItems }, knowledge: { count: 0, today: null, sparkline: null }, suggestions: [] },
+    loading: homeLoading,
     error: false,
-    refresh: vi.fn(),
+    refresh: homeRefresh,
   }),
 }));
 
@@ -62,13 +73,21 @@ beforeEach(() => {
   sendDeferred = null;
   params = new URLSearchParams();
   lastOpts = null;
+  isNewUser = false;
+  homeLoading = false;
+  readyItems = [];
+  window.sessionStorage.clear();
+  setTitle.mockReset();
+  listRefresh.mockReset();
+  homeRefresh.mockReset();
+  listConversations = [];
   convState = { items: [], loading: false, sending: false, notFound: false, confirmingId: null };
 });
 
 describe('JustEchoApp', () => {
   it('renders the new-conversation stage with no c param', () => {
     render(<JustEchoApp />);
-    expect(screen.getByText('What should we make?')).toBeInTheDocument();
+    expect(screen.getByText('What did you talk about today?')).toBeInTheDocument();
     expect(lastOpts?.conversationId).toBeNull();
   });
 
@@ -77,7 +96,7 @@ describe('JustEchoApp', () => {
     render(<JustEchoApp />);
     expect(lastOpts?.conversationId).toBe(UUID);
     expect(lastOpts?.panel).toEqual({ kind: 'kit', id: 'abc' });
-    expect(screen.queryByText('What should we make?')).toBeNull();
+    expect(screen.queryByText('What did you talk about today?')).toBeNull();
     expect(screen.getByRole('region', { name: 'Kit' })).toBeInTheDocument();
   });
 
@@ -141,7 +160,7 @@ describe('JustEchoApp', () => {
     convState.items = [{ kind: 'user', key: 'u', text: 'hello there' }];
     render(<JustEchoApp />);
     expect(screen.getByText('hello there')).toBeInTheDocument();
-    expect(screen.queryByText('What should we make?')).toBeNull();
+    expect(screen.queryByText('What did you talk about today?')).toBeNull();
   });
 
   it('the box keeps focus after the first send', async () => {
@@ -232,5 +251,181 @@ describe('JustEchoApp', () => {
     expect(url).toContain('c=A');
     expect(url).not.toContain('c=B');
     expect(url).toContain('open=voice');
+  });
+
+  it('Make your own focuses the drop button on the first-visit screen', async () => {
+    const user = userEvent.setup();
+    isNewUser = true;
+    params = new URLSearchParams('open=sample');
+    render(<JustEchoApp />);
+    await user.click(screen.getByRole('button', { name: 'Make your own' }));
+    await vi.waitFor(() => expect(document.activeElement).toBe(document.querySelector('[data-echo-drop]')));
+    expect(document.activeElement).toHaveAccessibleName('Choose a video');
+  });
+
+  it('Make your own falls back to the Echo box when there is no drop button', async () => {
+    const user = userEvent.setup();
+    params = new URLSearchParams('open=sample');
+    render(<JustEchoApp />);
+    await user.click(screen.getByRole('button', { name: 'Make your own' }));
+    await vi.waitFor(() => expect(document.activeElement).toBe(document.querySelector('[data-echo-input]')));
+  });
+
+  it('routes the title event to the sidebar list', () => {
+    render(<JustEchoApp />);
+    act(() => lastOpts?.onTitle('c1', 'Rate hike talk'));
+    expect(setTitle).toHaveBeenCalledWith('c1', 'Rate hike talk');
+  });
+
+  it('refreshes the this-week panel and the list when a job in the open thread finishes', () => {
+    render(<JustEchoApp />);
+    act(() => lastOpts?.onJobDone?.());
+    expect(homeRefresh).toHaveBeenCalledTimes(1);
+    expect(listRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes the this-week panel when the list stops showing a running job', () => {
+    const row = (jobRunning: boolean) => [{ id: 'a', title: 'A', updatedAt: '', thumbnailUrl: null, jobRunning }];
+    listConversations = row(true);
+    const { rerender } = render(<JustEchoApp />);
+    expect(homeRefresh).not.toHaveBeenCalled();
+    listConversations = row(false);
+    rerender(<JustEchoApp />);
+    expect(homeRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  describe('sample kit on the right for a user with no kits', () => {
+    it('shows the labelled sample by default, not the empty home side', () => {
+      isNewUser = true;
+      render(<JustEchoApp />);
+      const side = document.querySelector('[data-side]') as HTMLElement;
+      expect(within(side).getByText('Sample')).toBeInTheDocument();
+      expect(within(side).getByRole('button', { name: 'Make your own' })).toBeInTheDocument();
+      expect(within(side).queryByText('things Echo knows about you')).toBeNull();
+      expect(replace).not.toHaveBeenCalled();
+    });
+
+    it('shows the normal home side once the user has kits', () => {
+      isNewUser = false;
+      render(<JustEchoApp />);
+      const side = document.querySelector('[data-side]') as HTMLElement;
+      expect(within(side).queryByText('Sample')).toBeNull();
+      expect(within(side).getByText('things Echo knows about you')).toBeInTheDocument();
+    });
+
+    it('shows neither while the home data loads', () => {
+      isNewUser = true;
+      homeLoading = true;
+      render(<JustEchoApp />);
+      const side = document.querySelector('[data-side]') as HTMLElement;
+      expect(within(side).queryByText('Sample')).toBeNull();
+      expect(within(side).queryByText('things Echo knows about you')).toBeNull();
+    });
+
+    it('does not flash the home side before the sample when loading ends', () => {
+      isNewUser = true;
+      homeLoading = true;
+      const { rerender } = render(<JustEchoApp />);
+      homeLoading = false;
+      rerender(<JustEchoApp />);
+      const side = document.querySelector('[data-side]') as HTMLElement;
+      expect(within(side).getByText('Sample')).toBeInTheDocument();
+      expect(within(side).queryByText('things Echo knows about you')).toBeNull();
+    });
+
+    it('shows the home side while a job is processing', () => {
+      isNewUser = true;
+      readyItems = [{ kind: 'running', id: 'j1', title: 'My video' }];
+      render(<JustEchoApp />);
+      const side = document.querySelector('[data-side]') as HTMLElement;
+      expect(within(side).queryByText('Sample')).toBeNull();
+      expect(within(side).getByText('things Echo knows about you')).toBeInTheDocument();
+    });
+
+    it('closing it shows the home side and keeps it closed after a re-render', async () => {
+      isNewUser = true;
+      const { rerender } = render(<JustEchoApp />);
+      const side = document.querySelector('[data-side]') as HTMLElement;
+      await userEvent.setup().click(within(side).getByRole('button', { name: 'Close' }));
+      expect(within(side).queryByText('Sample')).toBeNull();
+      expect(within(side).getByText('things Echo knows about you')).toBeInTheDocument();
+      rerender(<JustEchoApp />);
+      expect(within(side).queryByText('Sample')).toBeNull();
+    });
+
+    it('stays closed for the session after a reload', () => {
+      isNewUser = true;
+      window.sessionStorage.setItem('je-sample-dismissed', '1');
+      render(<JustEchoApp />);
+      const side = document.querySelector('[data-side]') as HTMLElement;
+      expect(within(side).queryByText('Sample')).toBeNull();
+      expect(within(side).getByText('things Echo knows about you')).toBeInTheDocument();
+    });
+
+    describe('only one breakdown animation on screen', () => {
+      const original = window.matchMedia;
+      const wide = (matches: boolean) => {
+        window.matchMedia = ((q: string) => ({
+          matches: matches && q.includes('min-width: 1280px'),
+          media: q,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          addListener: () => {},
+          removeListener: () => {},
+          onchange: null,
+          dispatchEvent: () => false,
+        })) as unknown as typeof window.matchMedia;
+      };
+      afterEach(() => {
+        window.matchMedia = original;
+      });
+      const count = () => document.querySelectorAll('[data-breakdown]').length;
+
+      it('wide with the panel open: the panel has it, the card is a slim link', () => {
+        wide(true);
+        isNewUser = true;
+        render(<JustEchoApp />);
+        expect(count()).toBe(1);
+        expect(document.querySelector('[data-side] [data-breakdown]')).not.toBeNull();
+        expect(screen.getByRole('button', { name: /See how Echo works/ })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Open the sample kit' })).toBeNull();
+      });
+
+      it('wide with the panel closed: the card shows it inline', () => {
+        wide(true);
+        isNewUser = true;
+        window.sessionStorage.setItem('je-sample-dismissed', '1');
+        render(<JustEchoApp />);
+        expect(count()).toBe(1);
+        expect(document.querySelector('[data-side] [data-breakdown]')).toBeNull();
+        expect(screen.getByRole('button', { name: 'Open the sample kit' })).toBeInTheDocument();
+      });
+
+      it('closing the panel brings the inline animation back, still just one', async () => {
+        wide(true);
+        isNewUser = true;
+        render(<JustEchoApp />);
+        const side = document.querySelector('[data-side]') as HTMLElement;
+        await userEvent.setup().click(within(side).getByRole('button', { name: 'Close' }));
+        expect(count()).toBe(1);
+        expect(screen.getByRole('button', { name: 'Open the sample kit' })).toBeInTheDocument();
+      });
+
+      it('the slim link focuses the open panel', async () => {
+        wide(true);
+        isNewUser = true;
+        render(<JustEchoApp />);
+        await userEvent.setup().click(screen.getByRole('button', { name: /See how Echo works/ }));
+        expect(document.activeElement).toBe(document.querySelector('[data-sample-panel]'));
+      });
+    });
+
+    it('the first-visit card opens the sample panel', async () => {
+      const user = userEvent.setup();
+      isNewUser = true;
+      render(<JustEchoApp />);
+      await user.click(screen.getByRole('button', { name: 'Open the sample kit' }));
+      expect(replace).toHaveBeenLastCalledWith('/app?open=sample', { scroll: false });
+    });
   });
 });

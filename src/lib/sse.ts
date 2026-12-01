@@ -1,10 +1,13 @@
 /**
  * Minimal SSE reader: yields the JSON payload of each `data: ` frame.
  * Frames are separated by a blank line. Frames that do not parse are skipped.
- * Returns after yielding a frame whose `type` is 'done'.
+ * Returns after yielding a frame whose `type` is 'done', unless `untilClose`
+ * is set: then it reads to the end of the stream, for servers that send
+ * frames (such as a conversation title) after 'done'.
  */
 export async function* readSSE<T>(
   body: ReadableStream<Uint8Array>,
+  opts: { untilClose?: boolean } = {},
 ): AsyncGenerator<T, void, unknown> {
   const reader = body.getReader();
   const decoder = new TextDecoder('utf-8');
@@ -41,7 +44,7 @@ export async function* readSSE<T>(
         const event = parse(seg);
         if (event === null) continue;
         yield event;
-        if (isDone(event)) return;
+        if (isDone(event) && !opts.untilClose) return;
       }
     }
   } finally {

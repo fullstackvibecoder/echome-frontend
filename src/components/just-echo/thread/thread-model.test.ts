@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   applyTurnEvent,
+  collapseReceipts,
   effectiveConfirmState,
   itemsFromMessages,
   type ThreadItem,
@@ -50,6 +51,18 @@ describe('thread-model', () => {
     expect((items[3] as Confirm).state).toBe('pending');
     expect((items[4] as Confirm).state).toBe('confirmed');
     expect(items[2]).toMatchObject({ verb: 'SAVED', label: 'Kit', link: '/k' });
+  });
+
+  it('upgrade events keep their code, live and stored', () => {
+    const live = applyTurnEvent([], { type: 'upgrade', message: 'Used up', status: 403, code: 'QUOTA_EXCEEDED' });
+    expect(live).toEqual([{ kind: 'upgrade', key: 'live-upgrade-0', message: 'Used up', code: 'QUOTA_EXCEEDED' }]);
+    const noCode = applyTurnEvent([], { type: 'upgrade', message: 'Needs a plan', status: 402 });
+    expect(noCode[0]).not.toHaveProperty('code');
+    const stored = itemsFromMessages(
+      [msg({ id: 'u', role: 'event', event: { type: 'upgrade', message: 'Used up', status: 403, code: 'QUOTA_EXCEEDED' } })],
+      50,
+    );
+    expect(stored[0]).toMatchObject({ kind: 'upgrade', code: 'QUOTA_EXCEEDED' });
   });
 
   it('appends streamed text to the live echo item', () => {
@@ -124,5 +137,80 @@ describe('thread-model', () => {
     applyTurnEvent(items, { type: 'confirm_pending', messageId: 'm2', tool: 'x', preview: 'p', expiresAt: 1 });
     applyTurnEvent(items, { type: 'error', code: 'e', message: 'm' });
     expect(JSON.stringify(items)).toBe(snapshot);
+  });
+});
+
+describe('collapseReceipts', () => {
+  const r = (key: string, verb: string, label: string): ThreadItem => ({ kind: 'receipt', key, verb, label });
+
+  it('merges consecutive identical receipts into one with a count', () => {
+    const out = collapseReceipts([r('a', 'CHECKED', 'Kit processing'), r('b', 'CHECKED', 'Kit processing'), r('c', 'CHECKED', 'Kit processing')]);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ kind: 'receipt', key: 'a', label: 'Kit processing (x3)', count: 3 });
+  });
+
+  it('keeps non-consecutive duplicates separate', () => {
+    const out = collapseReceipts([r('a', 'CHECKED', 'Kit'), { kind: 'echo', key: 'e', text: 'hi' }, r('b', 'CHECKED', 'Kit')]);
+    expect(out.map((i) => i.key)).toEqual(['a', 'e', 'b']);
+    expect(out[0]).not.toHaveProperty('count');
+  });
+
+  it('is applied by itemsFromMessages', () => {
+    const ev = { type: 'receipt' as const, verb: 'CHECKED', label: 'Kit processing' };
+    const items = itemsFromMessages(
+      [msg({ id: '1', role: 'event', event: ev }), msg({ id: '2', role: 'event', event: ev })],
+      0,
+    );
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ count: 2 });
+  });
+});
+
+describe('thread-model video_job', () => {
+  const vj = msg({
+    id: 'v1',
+    role: 'event',
+    event: { type: 'video_job', uploadId: 'u1', outputs: ['clips'], createdAt: '2026-11-30T00:00:00Z' },
+  });
+  const done = (jobId: string) =>
+    msg({ id: 'd' + jobId, role: 'event', event: { type: 'job_done', jobType: 'video', jobId, state: 'ready', label: 'Video' } });
+
+  it('maps the event to a video_job item', () => {
+    expect(itemsFromMessages([vj], 0)).toEqual([
+      { kind: 'video_job', key: 'v1', uploadId: 'u1', outputs: ['clips'], createdAt: '2026-11-30T00:00:00Z' },
+    ]);
+  });
+
+  it('drops the job_done for the same upload so one card shows, keeps others', () => {
+    const items = itemsFromMessages([vj, done('u1'), done('u2')], 0);
+    expect(items.map((i) => i.kind)).toEqual(['video_job', 'job']);
+  });
+});
+
+describe('clip start receipt becomes the live job row', () => {
+  const started = { type: 'receipt' as const, verb: 'STARTED', label: 'clips from video link', panel: { kind: 'clips' as const, id: 'u9' } };
+
+  it('stored: the STARTED receipt is a video_job, and the later job_done for it is folded in', () => {
+    const items = itemsFromMessages(
+      [
+        msg({ id: 'r', role: 'event', event: started }),
+        msg({ id: 'd', role: 'event', event: { type: 'job_done', jobType: 'video', jobId: 'u9', state: 'ready', label: 'Clips' } }),
+      ],
+      0,
+    );
+    expect(items).toEqual([{ kind: 'video_job', key: 'r', uploadId: 'u9', outputs: [], createdAt: '2026-11-27T00:00:00Z' }]);
+  });
+
+  it('a receipt for something else stays a receipt', () => {
+    const items = itemsFromMessages([msg({ id: 'r', role: 'event', event: { ...started, verb: 'FETCHED' } })], 0);
+    expect(items[0].kind).toBe('receipt');
+  });
+
+  it('live: the panel event converts the receipt', () => {
+    let items = applyTurnEvent([], { type: 'tool_start', toolCallId: 't1', summary: 'Starting clips' } as never);
+    items = applyTurnEvent(items, { type: 'tool_done', toolCallId: 't1', receipt: { verb: 'STARTED', label: 'clips from video link' } } as never);
+    expect(items[0].kind).toBe('receipt');
+    items = applyTurnEvent(items, { type: 'panel', toolCallId: 't1', target: { kind: 'clips', id: 'u9' } });
+    expect(items[0]).toMatchObject({ kind: 'video_job', uploadId: 'u9' });
   });
 });

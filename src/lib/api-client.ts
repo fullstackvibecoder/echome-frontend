@@ -138,6 +138,14 @@ apiClient.interceptors.request.use(
   }
 );
 
+/**
+ * Just Echo endpoints (backend src/routes/just-echo.ts). The older Echo pill
+ * (/echo/chat) is not included: it keeps the global toasts.
+ */
+export function isJustEchoUrl(url: string): boolean {
+  return /\/echo\/(conversations|home|access)(\/|\?|$)/.test(url);
+}
+
 // Response interceptor - handle errors
 apiClient.interceptors.response.use(
   (response) => response,
@@ -175,8 +183,12 @@ apiClient.interceptors.response.use(
       }
     }
 
+    // The Just Echo screen shows plan limits (402, 403 quota, 429 daily cap) as
+    // an in-thread card, so these requests must not also raise the global toast.
+    const isJustEchoRequest = isJustEchoUrl(requestUrl);
+
     // Handle 402 Payment Required - subscription needed for this feature
-    if (error.response?.status === 402 && typeof window !== 'undefined') {
+    if (error.response?.status === 402 && !isJustEchoRequest && typeof window !== 'undefined') {
       import('sonner').then(({ toast }) => {
         toast.error('Subscription required', {
           description: 'This feature requires a paid plan.',
@@ -190,7 +202,7 @@ apiClient.interceptors.response.use(
     }
 
     // Handle 403 Forbidden - quota/subscription limit reached
-    if (error.response?.status === 403) {
+    if (error.response?.status === 403 && !isJustEchoRequest) {
       // The backend sends `error` either as a string (e.g. /generate) or as an
       // AppError object { message, code } (e.g. clips/reels/central gate).
       // Read the message from either shape so the quota toast fires for both.
@@ -2309,6 +2321,8 @@ export const api = {
       targetFormat?: 'portrait' | 'landscape' | 'square';
       captionStyle?: 'modern' | 'classic' | 'bold' | 'minimal' | 'highlight' | 'karaoke' | 'underline' | 'word_by_word';
       generateContent?: boolean;
+      /** Which outputs to make. Takes precedence over generateContent. 'written' is the legacy posts + blog pair. */
+      outputs?: Array<'clips' | 'posts' | 'carousel' | 'blog' | 'reel' | 'written'>;
       knowledgeBaseId?: string;
       /**
        * Normalize video before processing (audio loudness + codec standardization)
@@ -2358,6 +2372,10 @@ export const api = {
           upload: VideoUpload;
           clips: VideoClip[];
           contentKit: ContentKit | null;
+          /** Latest processing job for the upload. Absent on a backend without the field. */
+          jobId?: string | null;
+          /** Whether this run writes posts, carousel or blog. Absent or null when unknown. */
+          writesContent?: boolean | null;
         };
       };
     },
@@ -2511,6 +2529,29 @@ export const api = {
 
   // -------- CONTENT KITS --------
   contentKits: {
+    /** Download the search-ready blog package (ZIP). Sends the user's auth header via the shared client. */
+    downloadBlogPackage: async (kitId: string, fallbackSlug?: string) => {
+      const response = await apiClient.get(`/content-kits/${encodeURIComponent(kitId)}/blog-package`, {
+        responseType: 'blob',
+        timeout: 60000,
+      });
+      const disposition = String(response.headers?.['content-disposition'] ?? '');
+      const fallback = `${fallbackSlug || 'blog'}-blog-package.zip`;
+      // Prefer the RFC 5987 filename* form over the plain filename.
+      const star = /filename\*\s*=\s*(?:[\w-]+'[^']*')?"?([^";]+)"?/i.exec(disposition);
+      const plain = /filename\s*=\s*"?([^";]+)"?/i.exec(disposition);
+      const raw = star?.[1] ?? plain?.[1];
+      let filename = fallback;
+      if (raw) {
+        try {
+          filename = decodeURIComponent(raw) || fallback;
+        } catch {
+          filename = fallback;
+        }
+      }
+      return { blob: response.data as Blob, filename };
+    },
+
     /** Get content kit with full data */
     get: async (kitId: string) => {
       const response = await apiClient.get(`/content-kits/${kitId}`);
@@ -2536,6 +2577,8 @@ export const api = {
         carouselStatus: k.carousel_status ?? 'none',
         clipsStatus: k.clips_status ?? 'none',
         inputType: k.input_type ?? 'text',
+        requestedOutputs: Array.isArray(k.requested_outputs) ? k.requested_outputs : null,
+        blogSeo: k.blog_seo && typeof k.blog_seo === 'object' ? k.blog_seo : null,
         thumbnailUrl: k.thumbnail_url ?? undefined,
         createdAt: k.created_at,
         updatedAt: k.updated_at ?? k.created_at,
@@ -5043,6 +5086,15 @@ export interface ClipTrimStatus {
   media: { url: string; thumbnailUrl: string | null };
 }
 
+export interface BlogSeo {
+  seoTitle: string;
+  metaDescription: string;
+  slug: string;
+  primaryKeyword: string;
+  relatedKeywords: string[];
+  imageAlt: string;
+}
+
 export interface ContentKit {
   id: string;
   userId: string;
@@ -5065,6 +5117,10 @@ export interface ContentKit {
   carouselStatus?: string;
   clipsStatus?: string;
   inputType?: string;
+  /** What the user asked for. null = old kit, show every output. */
+  requestedOutputs?: Array<'clips' | 'posts' | 'carousel' | 'blog' | 'reel'> | null;
+  /** Search-ready blog metadata. null = old kit generated before SEO details existed. */
+  blogSeo?: BlogSeo | null;
   thumbnailUrl?: string;
   createdAt: string;
   updatedAt: string;

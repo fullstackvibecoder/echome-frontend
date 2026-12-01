@@ -75,3 +75,19 @@ describe('Panel extras', () => {
     expect(screen.getByRole('button', { name: 'Extra' })).toBeInTheDocument();
   });
 });
+
+describe('Panel modals', () => {
+  it('escape_in_modal_does_not_close_panel', async () => {
+    const onClose = vi.fn();
+    render(
+      <Panel title="Kit" onClose={onClose}>
+        <div role="dialog" aria-modal="true">
+          <button type="button">In modal</button>
+        </div>
+      </Panel>,
+    );
+    screen.getByRole('button', { name: 'In modal' }).focus();
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});

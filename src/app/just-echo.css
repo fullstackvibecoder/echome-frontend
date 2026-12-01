@@ -25,6 +25,15 @@
   --je-r-control: 8px;
   --je-r-item: 12px;
   --je-r-box: 22px;
+  /* Classic components (OutputCard, InlineWrittenContent) read these tokens, which
+     only the classic .app-canvas themes. Map them to the Echo tokens so they match. */
+  --card: var(--je-field);
+  --border: var(--je-hair);
+  --foreground: var(--je-ink);
+  --muted-foreground: var(--je-muted);
+  --surface-container-low: var(--je-item);
+  --surface-container: var(--je-item);
+  --shadow-soft: none;
   color: var(--je-ink);
   font-family: var(--font-satoshi);
 }

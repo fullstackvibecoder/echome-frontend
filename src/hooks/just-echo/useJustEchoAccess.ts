@@ -6,6 +6,28 @@ import { getJustEchoAccess } from '@/lib/just-echo-client';
 export type JustEchoAccess = 'loading' | 'on' | 'off';
 
 const key = (userId: string) => `je-access:${userId}`;
+// The last decision for any user on this browser. Known before /auth/me answers,
+// so the loading screen can match the shell the user is about to get.
+const LAST_KEY = 'je-access-last';
+
+/** 'on' | 'off' from the last visit, or null when this browser has not decided yet. */
+export function readLastAccess(): 'on' | 'off' | null {
+  try {
+    const v = localStorage.getItem(LAST_KEY);
+    return v === '1' ? 'on' : v === '0' ? 'off' : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCache(userId: string, on: boolean) {
+  try {
+    localStorage.setItem(key(userId), on ? '1' : '0');
+    localStorage.setItem(LAST_KEY, on ? '1' : '0');
+  } catch {
+    // storage blocked: state still updates
+  }
+}
 
 function readCache(userId: string | null): JustEchoAccess {
   if (!userId) return 'off';
@@ -41,11 +63,7 @@ export function useJustEchoAccess(userId: string | null): JustEchoAccess {
     let cancelled = false;
     getJustEchoAccess()
       .then((on) => {
-        try {
-          localStorage.setItem(key(userId), on ? '1' : '0');
-        } catch {
-          // storage blocked: state still updates
-        }
+        writeCache(userId, on);
         if (!cancelled) setState({ userId, value: on ? 'on' : 'off' });
       })
       .catch(() => {

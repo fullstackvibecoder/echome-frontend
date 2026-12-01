@@ -52,6 +52,35 @@ describe('just-echo-client', () => {
     expect((caught as JustEchoHttpError).message).toBe(message);
   });
 
+  it('streamTurn yields a title frame that arrives after done', async () => {
+    const enc = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(enc.encode('data: {"type":"done"}\n\ndata: {"type":"title","title":"Rate hike talk"}\n\n'));
+        c.close();
+      },
+    });
+    fetchMock.mockResolvedValue({ ok: true, status: 200, body });
+    const seen: unknown[] = [];
+    for await (const ev of streamTurn('c1', 'hi', null)) seen.push(ev);
+    expect(seen).toEqual([{ type: 'done' }, { type: 'title', title: 'Rate hike talk' }]);
+  });
+
+  it('streamTurn carries the error code from the JSON body (429 ECHO_DAILY_LIMIT)', async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 429,
+      json: () => ({ error: { message: 'Today is used up', code: 'ECHO_DAILY_LIMIT' } }),
+    });
+    let caught: unknown;
+    try {
+      for await (const ev of streamTurn('c1', 'hi', null)) void ev;
+    } catch (err) {
+      caught = err;
+    }
+    expect((caught as JustEchoHttpError).code).toBe('ECHO_DAILY_LIMIT');
+  });
+
   it('streamTurn omits panel when null and sends it when set', async () => {
     fetchMock.mockResolvedValue({ ok: true, status: 200, body: null });
     for await (const ev of streamTurn('c1', 'hi', null)) void ev;
@@ -67,6 +96,14 @@ describe('just-echo-client', () => {
       message: 'hi',
       panel: { kind: 'kit', id: 'k1' },
     });
+  });
+
+  it('streamTurn sends outputs only when non-empty', async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, body: null });
+    for await (const ev of streamTurn('c1', 'hi', null, undefined, ['clips', 'blog'])) void ev;
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ message: 'hi', outputs: ['clips', 'blog'] });
+    for await (const ev of streamTurn('c1', 'hi', null, undefined, [])) void ev;
+    expect('outputs' in JSON.parse(fetchMock.mock.calls[1][1].body)).toBe(false);
   });
 
   it('axios errors become JustEchoHttpError with the response status', async () => {

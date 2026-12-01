@@ -59,7 +59,12 @@ export function useConversationList(): {
   }, [anyRunning, refresh]);
 
   const setTitle = useCallback((id: string, title: string) => {
-    setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, title } : c)));
+    setConversations((prev) =>
+      prev.some((c) => c.id === id)
+        ? prev.map((c) => (c.id === id ? { ...c, title } : c))
+        : // A conversation made this turn is not in the list yet: add it so the title shows now.
+          [{ id, title, updatedAt: new Date().toISOString(), thumbnailUrl: null, jobRunning: false }, ...prev],
+    );
   }, []);
 
   return { conversations, loading, error, refresh, setTitle };

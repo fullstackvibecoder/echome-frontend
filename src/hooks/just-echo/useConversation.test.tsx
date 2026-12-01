@@ -64,6 +64,7 @@ function setup(initial: string | null = null) {
     onPanel: vi.fn(),
     onTitle: vi.fn(),
     onTurnDone: vi.fn(),
+    onJobDone: vi.fn(),
   };
   const hook = renderHook(
     (props: { id: string | null }) =>
@@ -103,7 +104,7 @@ describe('useConversation sending', () => {
 
     expect(createConversation).toHaveBeenCalledTimes(1);
     expect(cb.onCreated).toHaveBeenCalledWith('new1');
-    expect(streamTurn).toHaveBeenCalledWith('new1', 'hi', { kind: 'voice' }, expect.any(AbortSignal));
+    expect(streamTurn).toHaveBeenCalledWith('new1', 'hi', { kind: 'voice' }, expect.any(AbortSignal), undefined);
     const created = cb.onCreated.mock.invocationCallOrder[0];
     expect(vi.mocked(createConversation).mock.invocationCallOrder[0]).toBeLessThan(created);
     expect(created).toBeLessThan(vi.mocked(streamTurn).mock.invocationCallOrder[0]);
@@ -309,8 +310,20 @@ describe('useConversation send errors', () => {
     const { result } = await sendWith(new JustEchoHttpError('nope', 402));
     expect(result.current.items.at(-1)).toMatchObject({
       kind: 'upgrade',
-      message: 'Echo is part of the paid plans.',
+      message: 'That needs a paid plan.',
     });
+  });
+
+  it('maps the daily cap (429 ECHO_DAILY_LIMIT) to a limit card, not an error row', async () => {
+    const { result } = await sendWith(new JustEchoHttpError("You've hit today's Echo limit.", 429, 'ECHO_DAILY_LIMIT'));
+    expect(result.current.items.at(-1)).toMatchObject({ kind: 'limit' });
+    expect(result.current.items.some((i) => i.kind === 'error')).toBe(false);
+    expect(result.current.sending).toBe(false);
+  });
+
+  it('maps 403 QUOTA_EXCEEDED to an upgrade item carrying the code', async () => {
+    const { result } = await sendWith(new JustEchoHttpError('Used up', 403, 'QUOTA_EXCEEDED'));
+    expect(result.current.items.at(-1)).toMatchObject({ kind: 'upgrade', code: 'QUOTA_EXCEEDED' });
   });
 
   it('maps a 404 on send to notFound', async () => {
@@ -407,6 +420,26 @@ describe('useConversation confirms', () => {
     expect(result.current.items[1]).toMatchObject({ kind: 'receipt', verb: 'DELETED', label: 'content kit' });
     expect(cb.onPanel).toHaveBeenCalledWith({ kind: 'calendar' });
     expect(result.current.confirmingId).toBeNull();
+  });
+
+  it('a confirm blocked by the plan shows the upgrade card instead of a plain error', async () => {
+    vi.mocked(getConversation).mockResolvedValue(conv([confirmMsg]));
+    vi.mocked(resolveConfirm).mockResolvedValue({
+      state: 'failed',
+      message: 'Auto-posting is available to free users while you have generations remaining.',
+      upgrade: { status: 402, code: 'SUBSCRIPTION_REQUIRED' },
+    });
+    const { result } = setup('c1');
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+    await act(async () => {
+      await result.current.confirm('cf1', true);
+    });
+    expect(result.current.items[0]).toMatchObject({ kind: 'confirm', state: 'failed' });
+    expect(result.current.items[1]).toMatchObject({
+      kind: 'upgrade',
+      message: 'Auto-posting is available to free users while you have generations remaining.',
+    });
+    expect(result.current.items.some((i) => i.kind === 'error')).toBe(false);
   });
 
   it('a confirmed card refreshes the side via onTurnDone', async () => {
@@ -516,5 +549,66 @@ describe('useConversation polling', () => {
       await vi.advanceTimersByTimeAsync(60_000);
     });
     expect(getConversation).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('useConversation onJobDone', () => {
+  const job = (state: JobView['state']): JobView => ({ jobType: 'generation', jobId: 'j1', state, progressPercent: null, panel: null });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('fires once when a processing job finishes on a poll', async () => {
+    vi.useFakeTimers();
+    vi.mocked(getConversation)
+      .mockResolvedValueOnce(conv([], [job('processing')]))
+      .mockResolvedValue(conv([], [job('ready')]));
+    const { cb } = setup('c1');
+    await act(async () => {});
+    expect(cb.onJobDone).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(cb.onJobDone).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(cb.onJobDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not fire when a conversation loads with no job running', async () => {
+    vi.mocked(getConversation).mockResolvedValue(conv([], [job('ready')]));
+    const { cb } = setup('c1');
+    await waitFor(() => expect(getConversation).toHaveBeenCalled());
+    expect(cb.onJobDone).not.toHaveBeenCalled();
+  });
+});
+
+describe('useConversation first turn of a new conversation', () => {
+  it('keeps the turn live through created, panel, done, then a title after done', async () => {
+    vi.mocked(streamTurn).mockReturnValue(
+      events([
+        { type: 'tool_start', toolCallId: 't1', tool: 'get_voice_brief' } as EchoTurnEvent,
+        { type: 'tool_done', toolCallId: 't1', receipt: { verb: 'Read', label: 'voice brief' } } as EchoTurnEvent,
+        { type: 'panel', toolCallId: 't1', target: { kind: 'voice' } },
+        { type: 'text', content: 'Here you go.' },
+        { type: 'done' },
+        { type: 'title', title: 'LinkedIn post on rate hikes' },
+      ]),
+    );
+    const cb = { onCreated: vi.fn(), onPanel: vi.fn(), onTitle: vi.fn(), onTurnDone: vi.fn() };
+    // Like the app: the parent adopts the created id, and the panel event changes the URL.
+    const { result, rerender } = renderHook(
+      (props: { id: string | null }) => useConversation({ conversationId: props.id, panel: null, ...cb }),
+      { initialProps: { id: null as string | null } },
+    );
+    cb.onCreated.mockImplementation((id: string) => rerender({ id }));
+    cb.onPanel.mockImplementation(() => rerender({ id: 'new1' }));
+    await act(async () => {
+      await result.current.send('Write me a LinkedIn post. Make it now.');
+    });
+    expect(cb.onTitle).toHaveBeenCalledWith('new1', 'LinkedIn post on rate hikes');
+    expect(cb.onTurnDone).toHaveBeenCalledTimes(1);
   });
 });

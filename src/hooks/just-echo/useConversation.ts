@@ -10,11 +10,14 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ECHO_DAILY_LIMIT,
   JustEchoHttpError,
+  QUOTA_EXCEEDED,
   createConversation,
   getConversation,
   resolveConfirm,
   streamTurn,
+  type RequestedOutput,
   type PanelTarget,
 } from '@/lib/just-echo-client';
 import {
@@ -26,7 +29,7 @@ import {
 
 const POLL_MS = 15_000;
 const LOST_CONNECTION = 'Lost connection to Echo. Anything it finished is saved.';
-const UPGRADE_MESSAGE = 'Echo is part of the paid plans.';
+const UPGRADE_MESSAGE = 'That needs a paid plan.';
 const NOT_STARTED = 'Could not start a conversation. Try again.';
 const NOT_DONE = 'That did not go through.';
 
@@ -37,6 +40,10 @@ interface Options {
   onPanel: (target: PanelTarget) => void;
   onTitle: (id: string, title: string) => void;
   onTurnDone: () => void;
+  /** Echo finished a tool (the event carries no kit id, so this fires for any tool). */
+  onToolDone?: () => void;
+  /** A job that was processing in this conversation finished (ready or failed). */
+  onJobDone?: () => void;
 }
 
 function isAbort(err: unknown): boolean {
@@ -54,8 +61,16 @@ export function useConversation(opts: Options): {
   notFound: boolean;
   confirmingId: string | null;
   /** Resolves false when the turn failed before Echo streamed anything. */
-  send: (text: string) => Promise<boolean>;
+  send: (text: string, outputs?: RequestedOutput[]) => Promise<boolean>;
   confirm: (messageId: string, approved: boolean) => Promise<void>;
+  /** The current conversation id, creating a conversation first when there is none. */
+  ensureConversation: () => Promise<string>;
+  /** Show a user row (a video the user attached) in the live thread. */
+  appendUser: (text: string) => void;
+  /** Show a notice row (upgrade or error) in the live thread. */
+  appendNotice: (kind: 'upgrade' | 'error' | 'info', message: string, code?: string) => void;
+  /** Reload the stored thread; keepUserText stays on the end as a live user row (the server does not store it). */
+  refresh: (keepUserText?: string) => Promise<void>;
 } {
   const { conversationId } = opts;
   const [items, setItems] = useState<ThreadItem[]>([]);
@@ -73,6 +88,7 @@ export function useConversation(opts: Options): {
   const sendingRef = useRef(false);
   const reloadSeqRef = useRef(0);
   const confirmingRef = useRef<string | null>(null);
+  const jobRunningRef = useRef(false);
   const optsRef = useRef(opts);
   useEffect(() => {
     optsRef.current = opts;
@@ -93,7 +109,11 @@ export function useConversation(opts: Options): {
       const data = await getConversation(id);
       if (stale()) return;
       setItems([...itemsFromMessages(data.messages, Date.now() / 1000), ...keep]);
-      setJobRunning(data.jobs.some((j) => j.state === 'processing'));
+      const running = data.jobs.some((j) => j.state === 'processing');
+      const wasRunning = jobRunningRef.current;
+      jobRunningRef.current = running;
+      setJobRunning(running);
+      if (wasRunning && !running) optsRef.current.onJobDone?.();
       setNotFound(false);
     } catch (err) {
       if (stale()) return;
@@ -120,6 +140,7 @@ export function useConversation(opts: Options): {
     setSending(false);
     setNotFound(false);
     setConfirmingId(null);
+    jobRunningRef.current = false;
     setJobRunning(false);
     if (conversationId === null) {
       setLoading(false);
@@ -141,7 +162,7 @@ export function useConversation(opts: Options): {
   }, [jobRunning, conversationId, reload]);
 
   const send = useCallback(
-    async (text: string): Promise<boolean> => {
+    async (text: string, outputs?: RequestedOutput[]): Promise<boolean> => {
       const message = text.trim();
       if (!message || sendingRef.current) return true;
       sendingRef.current = true;
@@ -163,7 +184,7 @@ export function useConversation(opts: Options): {
           optsRef.current.onCreated(id);
         }
         let done = false;
-        for await (const event of streamTurn(id, message, optsRef.current.panel, controller.signal)) {
+        for await (const event of streamTurn(id, message, optsRef.current.panel, controller.signal, outputs)) {
           if (!live()) return true;
           streamed = true;
           if (event.type === 'done') {
@@ -171,6 +192,7 @@ export function useConversation(opts: Options): {
             continue;
           }
           if (event.type === 'panel') optsRef.current.onPanel(event.target);
+          if (event.type === 'tool_done') optsRef.current.onToolDone?.();
           if (event.type === 'title') optsRef.current.onTitle(id, event.title);
           if (event.type === 'error') {
             trailing = appendError([], event.message);
@@ -187,8 +209,17 @@ export function useConversation(opts: Options): {
         if (err instanceof JustEchoHttpError && err.status === 404) {
           setNotFound(true);
           setItems([]);
-        } else if (err instanceof JustEchoHttpError && err.status === 402) {
-          setItems((prev) => applyTurnEvent(prev, { type: 'upgrade', message: UPGRADE_MESSAGE, status: 402 }));
+        } else if (err instanceof JustEchoHttpError && err.status === 429 && err.code === ECHO_DAILY_LIMIT) {
+          setItems((prev) => [...prev, { kind: 'limit', key: `limit-${prev.length}` }]);
+        } else if (err instanceof JustEchoHttpError && (err.status === 402 || err.code === QUOTA_EXCEEDED)) {
+          setItems((prev) =>
+            applyTurnEvent(prev, {
+              type: 'upgrade',
+              message: err.status === 402 ? UPGRADE_MESSAGE : err.message,
+              status: err.status === 402 ? 402 : 403,
+              ...(err.code ? { code: err.code } : {}),
+            }),
+          );
         } else if (err instanceof JustEchoHttpError) {
           setItems((prev) => appendError(prev, err.message));
         } else {
@@ -239,11 +270,19 @@ export function useConversation(opts: Options): {
             panel: result.receipt.panel,
           });
         }
-        if (result.state === 'failed') {
+        if (result.state === 'failed' && result.upgrade) {
+          extra.push({
+            kind: 'upgrade',
+            key: `upgrade-${messageId}-${Date.now()}`,
+            message: result.message ?? UPGRADE_MESSAGE,
+            code: result.upgrade.code,
+          });
+        } else if (result.state === 'failed') {
           extra.push({ kind: 'error', key: `error-${messageId}-${Date.now()}`, message: result.message ?? NOT_DONE });
         }
         setCard(result.state, extra);
         if (result.panel) optsRef.current.onPanel(result.panel);
+        if (result.receipt) optsRef.current.onToolDone?.();
         optsRef.current.onTurnDone();
       } catch {
         if (activeIdRef.current === id) {
@@ -259,5 +298,33 @@ export function useConversation(opts: Options): {
     [reload],
   );
 
-  return { items, loading, sending, notFound, confirmingId, send, confirm };
+  const ensureConversation = useCallback(async (): Promise<string> => {
+    if (activeIdRef.current) return activeIdRef.current;
+    const created = await createConversation();
+    activeIdRef.current = created.id;
+    optsRef.current.onCreated(created.id);
+    return created.id;
+  }, []);
+
+  const appendUser = useCallback((text: string) => {
+    setItems((prev) => [...prev, { kind: 'user', key: `live-user-${prev.length}`, text }]);
+  }, []);
+
+  const appendNotice = useCallback((kind: 'upgrade' | 'error' | 'info', message: string, code?: string) => {
+    setItems((prev) =>
+      kind === 'info'
+        ? [...prev, { kind: 'echo', key: `info-${prev.length}-${Date.now()}`, text: message }]
+        : kind === 'upgrade'
+        ? applyTurnEvent(prev, { type: 'upgrade', message, status: code ? 403 : 402, ...(code ? { code } : {}) })
+        : appendError(prev, message),
+    );
+  }, []);
+
+  const refresh = useCallback(async (keepUserText?: string) => {
+    const id = activeIdRef.current;
+    if (!id) return;
+    await reload(id, keepUserText ? [{ kind: 'user', key: 'live-user-video', text: keepUserText }] : []);
+  }, [reload]);
+
+  return { items, loading, sending, notFound, confirmingId, send, confirm, ensureConversation, appendUser, appendNotice, refresh };
 }

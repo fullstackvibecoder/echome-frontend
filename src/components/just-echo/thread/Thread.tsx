@@ -3,7 +3,10 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { PanelTarget } from '@/lib/just-echo-client';
 import type { ThreadItem } from './thread-model';
-import { ConfirmRow, EchoRow, ErrorRow, JobRow, ReceiptRow, UpgradeRow, UserRow, WorkingRow } from './rows';
+import { api } from '@/lib/api-client';
+import { VideoJobCard } from './VideoJobCard';
+import { JobBar, LeaveLine } from './VideoJobParts';
+import { ConfirmRow, EchoRow, ErrorRow, JobRow, LimitRow, ReceiptRow, UpgradeRow, UserRow, WorkingRow } from './rows';
 
 const STICK_PX = 80;
 
@@ -17,9 +20,15 @@ export type ThreadProps = {
   onOpenPanel: (t: PanelTarget) => void;
   onConfirm: (messageId: string, approved: boolean) => void;
   confirmingId: string | null;
+  /** Lets a result card fill the Echo box. */
+  setDraft?: (v: string) => void;
+  /** The panel open beside the thread. A clips panel for a job here takes over the full progress view (desktop). */
+  openPanel?: PanelTarget | null;
+  /** Percent of a video file being uploaded to storage, or null. Not safe to leave until it ends. */
+  uploadProgress?: number | null;
 };
 
-export function Thread({ items, onOpenPanel, onConfirm, confirmingId }: ThreadProps) {
+export function Thread({ items, onOpenPanel, onConfirm, confirmingId, setDraft, openPanel, uploadProgress = null }: ThreadProps) {
   const ref = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
   const prevLen = useRef(0);
@@ -35,7 +44,7 @@ export function Thread({ items, onOpenPanel, onConfirm, confirmingId }: ThreadPr
   // Streamed text grows the last item in place, so the tail signature (not just
   // the length) tells us when there is new content to follow.
   const last = items[items.length - 1];
-  const tail = last ? `${last.key}:${'text' in last ? last.text.length : 0}` : '';
+  const tail = (last ? `${last.key}:${'text' in last ? last.text.length : 0}` : '') + (uploadProgress !== null ? ':up' : '');
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -69,12 +78,40 @@ export function Thread({ items, onOpenPanel, onConfirm, confirmingId }: ThreadPr
             return <ConfirmRow key={item.key} item={item} nowSec={nowSec} confirmingId={confirmingId} onConfirm={onConfirm} />;
           case 'upgrade':
             return <UpgradeRow key={item.key} item={item} />;
+          case 'limit':
+            return <LimitRow key={item.key} />;
+          case 'video_job':
+            return (
+              <VideoJobCard
+                key={item.key}
+                uploadId={item.uploadId}
+                outputs={item.outputs}
+                createdAt={item.createdAt}
+                panelOpen={openPanel?.kind === 'clips' && openPanel.id === item.uploadId}
+                onOpenPanel={onOpenPanel}
+                setDraft={setDraft}
+                onRetry={async () => {
+                  // Same restart the upload flow uses, with the outputs the user chose.
+                  await api.clips.process(item.uploadId, item.outputs.length > 0 ? { outputs: item.outputs } : {});
+                }}
+              />
+            );
           case 'job':
-            return <JobRow key={item.key} item={item} onOpenPanel={onOpenPanel} />;
+            return <JobRow key={item.key} item={item} onOpenPanel={onOpenPanel} setDraft={setDraft} />;
           case 'error':
             return <ErrorRow key={item.key} item={item} />;
         }
       })}
+      {uploadProgress !== null && (
+        <div className="flex flex-col gap-2 rounded-[14px] border border-je-hair bg-je-item p-3" data-testid="upload-row">
+          <div className="flex items-baseline justify-between text-[13px] font-bold">
+            <span>Uploading your video</span>
+            <span className="je-mono text-[11px] font-normal text-je-muted">{Math.round(uploadProgress)}%</span>
+          </div>
+          <JobBar percent={Math.round(uploadProgress)} indeterminate={false} label="Upload progress" thin />
+          <LeaveLine phase="uploading" />
+        </div>
+      )}
     </div>
   );
 }

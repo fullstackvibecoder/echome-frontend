@@ -57,3 +57,6 @@ scripts/ui-audit/output/
 
 # stray Playwright screenshots
 /test-*.png
+
+# just-echo e2e fixture (built by e2e/fixtures/make-just-echo-fixture.sh)
+e2e/fixtures/just-echo-sample.mp4

@@ -10,13 +10,25 @@ import { useThemePref } from '@/hooks/useThemePref';
 import { useConversation } from '@/hooks/just-echo/useConversation';
 import { useConversationList } from '@/hooks/just-echo/useConversationList';
 import { useHomeData } from '@/hooks/just-echo/useHomeData';
-import type { PanelTarget } from '@/lib/just-echo-client';
+import { formatDuration, useEchoVideoUpload } from '@/hooks/just-echo/useEchoVideoUpload';
+import type { PanelTarget, RequestedOutput } from '@/lib/just-echo-client';
 import { ConversationList } from './ConversationList';
 import { Stage } from './Stage';
 import { HomeSide } from './home/HomeSide';
 import { PanelHost } from './panel/PanelHost';
 import { formatOpenParam, isUuid, parseOpenParam, samePanel } from './panel/panel-targets';
 import { CommandK } from './search/CommandK';
+
+const SAMPLE_DISMISSED_KEY = 'je-sample-dismissed';
+const SAMPLE_PANEL: PanelTarget = { kind: 'sample' };
+
+function readDismissed(): boolean {
+  try {
+    return window.sessionStorage.getItem(SAMPLE_DISMISSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 const SIDE_SKELETON = ['h-[96px]', 'h-[64px]', 'h-[64px]'];
 
@@ -37,6 +49,16 @@ export function JustEchoApp() {
   const [listOpen, setListOpen] = useState(false);
   const [homeOpen, setHomeOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  // The sample was closed once; keep it closed for the session. Read after mount so SSR and hydration agree.
+  const [sampleDismissed, setSampleDismissed] = useState(false);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (readDismissed()) setSampleDismissed(true);
+  }, []);
+  // Bumped on every tool_done (the event has no kit id), so an open panel refetches.
+  const [panelRefresh, setPanelRefresh] = useState(0);
+  // Bumped by startNew so the Echo box drops manual chip picks.
+  const [newNonce, setNewNonce] = useState(0);
 
   const list = useConversationList();
   const home = useHomeData();
@@ -93,11 +115,30 @@ export function JustEchoApp() {
     },
     [setParams],
   );
+  const dismissSample = useCallback(() => {
+    setSampleDismissed(true);
+    try {
+      window.sessionStorage.setItem(SAMPLE_DISMISSED_KEY, '1');
+    } catch {
+      // Private mode: in-memory state still holds for this page.
+    }
+  }, []);
   const closePanel = useCallback(() => {
+    if (panel?.kind === 'sample') dismissSample();
     setPanel(null);
     setHomeOpen(false);
     setParams({ open: null });
-  }, [setParams]);
+  }, [setParams, panel, dismissSample]);
+
+  // Sample panel action: close it, then move focus to the Echo box (next to the attach button).
+  const makeYourOwn = useCallback(() => {
+    dismissSample();
+    closePanel();
+    setTimeout(() => {
+      const target = document.querySelector<HTMLElement>('[data-echo-drop]') ?? document.querySelector<HTMLElement>('[data-echo-input]');
+      target?.focus();
+    }, 0);
+  }, [closePanel, dismissSample]);
 
   const conv = useConversation({
     conversationId,
@@ -105,26 +146,74 @@ export function JustEchoApp() {
     onCreated: (id) => setParams({ c: id }),
     onPanel: openPanel,
     onTitle: list.setTitle,
+    onToolDone: () => setPanelRefresh((n) => n + 1),
+    onJobDone: () => {
+      setPanelRefresh((n) => n + 1);
+      void list.refresh();
+      void home.refresh();
+    },
     onTurnDone: () => {
       void list.refresh();
       void home.refresh();
     },
   });
 
+  // A job running in any conversation finished (the list polls only while one runs):
+  // refresh the "this week" panel and any open kit panel.
+  const anyJobRunning = list.conversations.some((c) => c.jobRunning);
+  const wasJobRunning = useRef(false);
+  const refreshHome = home.refresh;
+  useEffect(() => {
+    if (wasJobRunning.current && !anyJobRunning) {
+      setPanelRefresh((n) => n + 1);
+      void refreshHome();
+    }
+    wasJobRunning.current = anyJobRunning;
+  }, [anyJobRunning, refreshHome]);
+
   // Clear the box as soon as a message goes out. If it failed before Echo
   // streamed anything, put the text back, but only into a box still left empty.
   const sendDraft = useCallback(
-    (text: string) => {
+    (text: string, outputs?: RequestedOutput[]) => {
       setDraft('');
-      void conv.send(text).then((ok) => {
+      return conv.send(text, outputs).then((ok) => {
         if (ok === false) setDraft((cur) => (cur === '' ? text : cur));
+        return ok;
       });
     },
     [conv],
   );
 
+  const videoRowRef = useRef('');
+  const upload = useEchoVideoUpload({
+    getConversationId: conv.ensureConversation,
+    onAccepted: (file, seconds) => {
+      videoRowRef.current = seconds === null ? file.name : `${file.name} (${formatDuration(seconds)})`;
+      conv.appendUser(videoRowRef.current);
+    },
+  });
+  const attachVideo = useCallback(
+    async (file: File, outputs: RequestedOutput[]) => {
+      const result = await upload.start(file, outputs);
+      if ('error' in result) {
+        conv.appendNotice(result.error === 'upgrade' ? 'upgrade' : 'error', result.message, result.code);
+        return;
+      }
+      await conv.refresh(videoRowRef.current);
+      // On a wide screen the full progress view opens beside the thread. On a phone it would cover the chat.
+      if (typeof window !== 'undefined' && window.matchMedia?.('(min-width: 1280px)').matches) {
+        openPanel({ kind: 'clips', id: result.uploadId });
+      }
+      if (result.notice) conv.appendNotice('info', result.notice);
+      void list.refresh();
+      void home.refresh();
+    },
+    [upload, conv, list, home, openPanel],
+  );
+
   const startNew = useCallback(() => {
     setDraft('');
+    setNewNonce((n) => n + 1);
     setPanel(null);
     setListOpen(false);
     setHomeOpen(false);
@@ -158,6 +247,14 @@ export function JustEchoApp() {
     return () => window.removeEventListener('keydown', onKey);
   }, [closePanel]);
 
+  // A user with no kits sees the sample on the right instead of an empty "This week".
+  // Decided from the home payload (isNewUser: no kit yet) and never while the payload
+  // is loading, so HomeSide cannot flash first. A running job means a kit is on the way.
+  const readyRunning = home.data?.ready?.items.some((it) => it.kind === 'running') ?? false;
+  const showSampleSide =
+    home.data?.isNewUser === true && !home.loading && !sampleDismissed && !anyJobRunning && !readyRunning && !homeOpen;
+  const sidePanel = panel ?? (showSampleSide ? SAMPLE_PANEL : null);
+  // The implicit sample lives on desktop only; on a phone the side sheet opens for a real panel or "This week".
   const sideSheet = panel !== null || homeOpen;
   const invalidC = cParam !== null && !validC;
 
@@ -203,10 +300,18 @@ export function JustEchoApp() {
             draft={draft}
             setDraft={setDraft}
             onSend={sendDraft}
+            chipsResetKey={`${conversationId ?? 'new'}:${newNonce}`}
             onOpenPanel={openPanel}
             onConfirm={(id, ok) => void conv.confirm(id, ok)}
             confirmingId={conv.confirmingId}
             onNew={startNew}
+            onVideo={(f, o) => void attachVideo(f, o)}
+            videoProgress={upload.progress}
+            videoHint={upload.durationHint}
+            isNewUser={home.data?.isNewUser === true}
+            homeLoading={home.loading && !home.data}
+            samplePanelOpen={sidePanel?.kind === 'sample'}
+            openPanel={panel}
           />
         </main>
 
@@ -215,7 +320,7 @@ export function JustEchoApp() {
           className={cx(
             'min-h-0 overflow-y-auto bg-je-canvas',
             sideSheet ? 'fixed inset-0 z-40 xl:static xl:z-auto' : 'hidden xl:block',
-            panel ? '' : 'p-4',
+            sidePanel ? '' : 'p-4',
           )}
         >
           {homeOpen && !panel && (
@@ -223,8 +328,8 @@ export function JustEchoApp() {
               <IconButton label="Close this week" icon={X} size={30} onClick={() => setHomeOpen(false)} />
             </div>
           )}
-          {panel ? (
-            <PanelHost target={panel} onClose={closePanel} />
+          {sidePanel ? (
+            <PanelHost target={sidePanel} onClose={panel ? closePanel : dismissSample} refreshKey={panelRefresh} onMakeYourOwn={makeYourOwn} />
           ) : home.loading ? (
             <div className="flex flex-col gap-3" aria-hidden="true">
               {SIDE_SKELETON.map((h, i) => (

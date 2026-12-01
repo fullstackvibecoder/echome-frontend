@@ -65,6 +65,17 @@ describe('useConversationList', () => {
     expect(result.current.conversations.map((c) => c.title)).toEqual(['T a', 'New title']);
   });
 
+  it('setTitle adds a conversation the list does not have yet, so a new title shows at once', async () => {
+    vi.mocked(listConversations).mockResolvedValue([row('a')]);
+    const { result } = renderHook(() => useConversationList());
+    await waitFor(() => expect(result.current.conversations).toHaveLength(1));
+    act(() => result.current.setTitle('fresh', 'Rate hike talk'));
+    expect(result.current.conversations.map((c) => [c.id, c.title])).toEqual([
+      ['fresh', 'Rate hike talk'],
+      ['a', 'T a'],
+    ]);
+  });
+
   it('refresh refetches', async () => {
     vi.mocked(listConversations).mockResolvedValueOnce([row('a')]).mockResolvedValue([row('a'), row('b')]);
     const { result } = renderHook(() => useConversationList());

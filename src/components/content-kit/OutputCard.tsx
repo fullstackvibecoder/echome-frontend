@@ -41,6 +41,8 @@ interface OutputCardProps {
   platform?: string;
   /** Variant: 'visual' for clips/carousel/reel (larger), 'text' for posts/articles (compact) */
   variant?: 'visual' | 'text';
+  /** Drawn over the visual thumbnail (e.g. captions). Must not take pointer events. */
+  overlay?: React.ReactNode;
 }
 
 export function OutputCard({
@@ -53,6 +55,7 @@ export function OutputCard({
   badge,
   platform,
   variant = 'visual',
+  overlay,
 }: OutputCardProps) {
   const identity = platform ? PLATFORM_IDENTITY[platform.toLowerCase()] : null;
   const Icon = identity?.icon;
@@ -102,6 +105,8 @@ export function OutputCard({
             </div>
           )}
 
+          {overlay}
+
           {badge && (
             <span className="absolute top-2 right-2 bg-black/60 backdrop-blur-sm text-white text-[10px] font-medium px-2 py-0.5 rounded-full">
               {badge}
@@ -136,7 +141,7 @@ export function OutputCard({
     );
   }
 
-  // Text variant (platform posts, Substack) — compact with platform icon + accent
+  // Text variant (platform posts, blog) — compact with platform icon + accent
   return (
     <button
       type="button"
