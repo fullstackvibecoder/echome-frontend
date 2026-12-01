@@ -306,6 +306,7 @@ export function JustEchoApp() {
             videoHint={upload.durationHint}
             isNewUser={home.data?.isNewUser === true}
             homeLoading={home.loading && !home.data}
+            samplePanelOpen={sidePanel?.kind === 'sample'}
           />
         </main>
 

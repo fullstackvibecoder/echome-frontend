@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, type MutableRefObject, type ReactNode } from 'react';
+import { useRef, useSyncExternalStore, type MutableRefObject, type ReactNode } from 'react';
 import { Car, Clapperboard, Coffee, Home } from 'lucide-react';
 import { Button } from '@/components/ds/Button';
 import { BreakdownAnimation } from './BreakdownAnimation';
@@ -18,12 +18,15 @@ export type FirstVisitProps = {
   onVideo?: (file: File, outputs: RequestedOutput[]) => void;
   /** The outputs the Echo box would send for a video right now. */
   outputsRef: MutableRefObject<RequestedOutput[]>;
+  /** The sample panel is open on the right. On a wide screen the animation lives there, so this card shrinks to a link. */
+  samplePanelOpen?: boolean;
   /** The Echo box (link or idea). */
   children: ReactNode;
 };
 
-export function FirstVisit({ onOpenPanel, onVideo, outputsRef, children }: FirstVisitProps) {
+export function FirstVisit({ onOpenPanel, onVideo, outputsRef, samplePanelOpen = false, children }: FirstVisitProps) {
   const fileRef = useRef<HTMLInputElement>(null);
+  const sideBySide = useSideBySide();
   return (
     <div className="flex h-full flex-col items-center gap-8 overflow-y-auto px-4 py-8 md:gap-10 md:px-10 md:py-12">
       <header className="flex max-w-[820px] flex-col items-center gap-3 text-center">
@@ -73,7 +76,7 @@ export function FirstVisit({ onOpenPanel, onVideo, outputsRef, children }: First
         ))}
       </ul>
 
-      <SampleCard onOpenPanel={onOpenPanel} />
+      <SampleCard onOpenPanel={onOpenPanel} collapsed={samplePanelOpen && sideBySide} />
 
       <div className="flex w-full max-w-[640px] flex-col gap-3">
         <p className="text-center text-[13px] text-je-muted">
@@ -88,7 +91,45 @@ export function FirstVisit({ onOpenPanel, onVideo, outputsRef, children }: First
 const FOCUS =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--je-accent)]';
 
-function SampleCard({ onOpenPanel }: { onOpenPanel: (t: PanelTarget) => void }) {
+/** True when the side column sits next to the chat (the xl grid). Read on the client only, so there is no first-paint jump. */
+const WIDE = '(min-width: 1280px)';
+function useSideBySide(): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      if (typeof window.matchMedia !== 'function') return () => {};
+      const mq = window.matchMedia(WIDE);
+      mq.addEventListener?.('change', cb);
+      return () => mq.removeEventListener?.('change', cb);
+    },
+    () => typeof window.matchMedia === 'function' && window.matchMedia(WIDE).matches,
+    () => false,
+  );
+}
+
+/** Points at the open sample panel: focus it and flash a ring so the eye lands there. */
+function highlightSamplePanel() {
+  const el = document.querySelector<HTMLElement>('[data-sample-panel]');
+  if (!el) return;
+  el.focus();
+  const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!reduce) {
+    el.animate?.(
+      [{ boxShadow: '0 0 0 3px var(--je-accent)' }, { boxShadow: '0 0 0 3px transparent' }],
+      { duration: 1200, easing: 'ease-out' },
+    );
+  }
+}
+
+function SampleCard({ onOpenPanel, collapsed }: { onOpenPanel: (t: PanelTarget) => void; collapsed: boolean }) {
+  if (collapsed) {
+    return (
+      <section aria-label="See a real one first" className="flex w-full max-w-[640px] justify-center">
+        <button type="button" onClick={highlightSamplePanel} className={`text-[14px] font-bold text-je-accent ${FOCUS}`}>
+          See how Echo works <span aria-hidden="true">&rarr;</span>
+        </button>
+      </section>
+    );
+  }
   return (
     <section aria-label="See a real one first" className="flex w-full max-w-[640px] flex-col gap-4">
       <div className="flex flex-col items-center gap-2 text-center">

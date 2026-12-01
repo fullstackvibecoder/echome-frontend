@@ -60,7 +60,8 @@ test.describe('Just Echo redesign', () => {
     await page.goto('/app');
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Talk for 10 minutes. Get a week of content.');
     await expect(page.getByRole('button', { name: 'Choose a video' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Open the sample kit' })).toBeVisible();
+    // The sample panel is open on the right, so the card under the chat is a slim link.
+    await expect(page.getByRole('button', { name: /See how Echo works/ })).toBeVisible();
     await expect(page.locator('[data-echo-input]')).toBeVisible();
   });
 
@@ -70,13 +71,21 @@ test.describe('Just Echo redesign', () => {
     // A user with no kits gets the sample on the right without clicking anything.
     await expect(page.getByText('Sample', { exact: true })).toBeVisible();
     await expect(makeOwn).toBeVisible();
+    // Exactly one animation: the panel's. The card under the chat is a slim link.
+    await expect(page.locator('[data-breakdown]')).toHaveCount(1);
+    await expect(page.locator('[data-side] [data-breakdown]')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: /See how Echo works/ })).toBeVisible();
 
     // Closing it stays closed for the session.
     await page.getByRole('region', { name: 'Sample kit' }).getByRole('button', { name: 'Close' }).click();
     await expect(makeOwn).toBeHidden();
+    // Closed: the card shows the one animation inline.
+    await expect(page.locator('[data-breakdown]')).toHaveCount(1);
+    await expect(page.locator('[data-side] [data-breakdown]')).toHaveCount(0);
     await page.reload();
     await expect(page.getByRole('button', { name: 'Choose a video' })).toBeVisible();
     await expect(makeOwn).toBeHidden();
+    await expect(page.locator('[data-breakdown]')).toHaveCount(1);
 
     // The first-visit card reopens it, and so does the card's Open the sample kit button.
     await page.getByRole('button', { name: 'Open the sample kit' }).click();
@@ -86,6 +95,7 @@ test.describe('Just Echo redesign', () => {
     // The animation shows stills only, so nothing plays or loads video.
     await page.getByRole('button', { name: 'Open the sample kit' }).click();
     await expect(page.getByRole('heading', { name: 'How Echo works' })).toBeVisible();
+    await expect(page.locator('[data-breakdown]')).toHaveCount(1);
     await expect(page.locator('[data-breakdown] [data-moment-card]')).toHaveCount(3);
     await expect(page.locator('[data-breakdown] video')).toHaveCount(0);
     await makeOwn.click();

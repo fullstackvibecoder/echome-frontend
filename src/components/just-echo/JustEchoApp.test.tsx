@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -360,6 +360,64 @@ describe('JustEchoApp', () => {
       const side = document.querySelector('[data-side]') as HTMLElement;
       expect(within(side).queryByText('Sample')).toBeNull();
       expect(within(side).getByText('things Echo knows about you')).toBeInTheDocument();
+    });
+
+    describe('only one breakdown animation on screen', () => {
+      const original = window.matchMedia;
+      const wide = (matches: boolean) => {
+        window.matchMedia = ((q: string) => ({
+          matches: matches && q.includes('min-width: 1280px'),
+          media: q,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          addListener: () => {},
+          removeListener: () => {},
+          onchange: null,
+          dispatchEvent: () => false,
+        })) as unknown as typeof window.matchMedia;
+      };
+      afterEach(() => {
+        window.matchMedia = original;
+      });
+      const count = () => document.querySelectorAll('[data-breakdown]').length;
+
+      it('wide with the panel open: the panel has it, the card is a slim link', () => {
+        wide(true);
+        isNewUser = true;
+        render(<JustEchoApp />);
+        expect(count()).toBe(1);
+        expect(document.querySelector('[data-side] [data-breakdown]')).not.toBeNull();
+        expect(screen.getByRole('button', { name: /See how Echo works/ })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Open the sample kit' })).toBeNull();
+      });
+
+      it('wide with the panel closed: the card shows it inline', () => {
+        wide(true);
+        isNewUser = true;
+        window.sessionStorage.setItem('je-sample-dismissed', '1');
+        render(<JustEchoApp />);
+        expect(count()).toBe(1);
+        expect(document.querySelector('[data-side] [data-breakdown]')).toBeNull();
+        expect(screen.getByRole('button', { name: 'Open the sample kit' })).toBeInTheDocument();
+      });
+
+      it('closing the panel brings the inline animation back, still just one', async () => {
+        wide(true);
+        isNewUser = true;
+        render(<JustEchoApp />);
+        const side = document.querySelector('[data-side]') as HTMLElement;
+        await userEvent.setup().click(within(side).getByRole('button', { name: 'Close' }));
+        expect(count()).toBe(1);
+        expect(screen.getByRole('button', { name: 'Open the sample kit' })).toBeInTheDocument();
+      });
+
+      it('the slim link focuses the open panel', async () => {
+        wide(true);
+        isNewUser = true;
+        render(<JustEchoApp />);
+        await userEvent.setup().click(screen.getByRole('button', { name: /See how Echo works/ }));
+        expect(document.activeElement).toBe(document.querySelector('[data-sample-panel]'));
+      });
     });
 
     it('the first-visit card opens the sample panel', async () => {
