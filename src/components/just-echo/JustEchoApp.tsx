@@ -15,7 +15,9 @@ import { formatDuration, useEchoVideoUpload } from '@/hooks/just-echo/useEchoVid
 import type { PanelTarget, RequestedOutput } from '@/lib/just-echo-client';
 import { sendListingReel } from '@/lib/just-echo/listing-reel-send';
 import type { PhotosHandler } from '@/lib/just-echo/reel-files';
+import { useReelBalance } from '@/hooks/just-echo/useReelBalance';
 import { ConversationList } from './ConversationList';
+import { ReelBalanceBadge } from './ReelBalanceBadge';
 import { Stage } from './Stage';
 import { HomeSide } from './home/HomeSide';
 import { PanelHost } from './panel/PanelHost';
@@ -40,6 +42,7 @@ export function JustEchoApp() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user } = useAuth();
+  const reelBalance = useReelBalance();
   const firstName = user?.name?.trim().split(/\s+/)[0] || null;
 
   const cParam = searchParams?.get('c') ?? null;
@@ -326,6 +329,7 @@ export function JustEchoApp() {
         <header className="flex items-center justify-between gap-2 border-b border-je-hair p-3 xl:hidden">
           <IconButton label="Conversations" icon={Menu} onClick={() => setListOpen(true)} />
           <div className="flex items-center gap-2">
+            <ReelBalanceBadge balance={reelBalance} />
             <IconButton label="New chat" icon={Plus} onClick={startNew} />
             <IconButton label="This week" icon={CalendarDays} onClick={() => setHomeOpen(true)} />
           </div>
@@ -342,6 +346,11 @@ export function JustEchoApp() {
           {listOpen && (
             <div className="mb-2 flex justify-end xl:hidden">
               <IconButton label="Close conversations" icon={X} size={30} onClick={() => setListOpen(false)} />
+            </div>
+          )}
+          {reelBalance > 0 && (
+            <div className="mb-2 hidden xl:block">
+              <ReelBalanceBadge balance={reelBalance} />
             </div>
           )}
           <ConversationList
