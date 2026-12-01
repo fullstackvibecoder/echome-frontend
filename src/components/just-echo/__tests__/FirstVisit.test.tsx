@@ -43,6 +43,26 @@ describe('FirstVisit', () => {
     expect(props.onOpenPanel).toHaveBeenCalledWith({ kind: 'sample' });
   });
 
+  it('the whole card opens the sample', async () => {
+    const { props } = setup();
+    await userEvent.setup().click(screen.getByRole('button', { name: /Your raw \d+ minute video/ }));
+    expect(props.onOpenPanel).toHaveBeenCalledWith({ kind: 'sample' });
+  });
+
+  it('each tile opens the sample at its section', async () => {
+    const { props } = setup();
+    const user = userEvent.setup();
+    const tile = (label: string) => screen.getByRole('button', { name: new RegExp(`^See the \\d+ ${label} in the sample$`) });
+    await user.click(tile('clips'));
+    expect(props.onOpenPanel).toHaveBeenLastCalledWith({ kind: 'sample', filter: { section: 'clips' } });
+    await user.click(tile('posts'));
+    expect(props.onOpenPanel).toHaveBeenLastCalledWith({ kind: 'sample', filter: { section: 'posts' } });
+    await user.click(tile('slides'));
+    expect(props.onOpenPanel).toHaveBeenLastCalledWith({ kind: 'sample', filter: { section: 'carousel' } });
+    await user.click(tile('blog'));
+    expect(props.onOpenPanel).toHaveBeenLastCalledWith({ kind: 'sample', filter: { section: 'blog' } });
+  });
+
   it('a chosen file goes to onVideo with the current outputs', () => {
     const { props, container } = setup();
     const file = new File(['x'], 'talk.mp4', { type: 'video/mp4' });
@@ -52,7 +72,7 @@ describe('FirstVisit', () => {
 
   it('the sample card shows the real kit', () => {
     setup();
-    const card = screen.getByRole('region', { name: 'Sample kit' });
+    const card = screen.getByRole('region', { name: 'See a real one first' });
     expect(card.textContent).toContain(`${SAMPLE_KIT.sourceMinutes} minutes`);
     expect(card.textContent).not.toContain('propped');
     expect(card.textContent).toContain(`${SAMPLE_KIT.clips.length} clips`);

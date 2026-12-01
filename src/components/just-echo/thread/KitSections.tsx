@@ -1,4 +1,7 @@
-import type { ReactNode } from 'react';
+'use client';
+
+import { useRef, useState, type ReactNode } from 'react';
+import { Play } from 'lucide-react';
 import { Button } from '@/components/ds/Button';
 
 export type ClipItem = {
@@ -38,11 +41,31 @@ function SectionHead({ title, note, action }: { title: ReactNode; note?: string;
   );
 }
 
-export function ClipsSection({ clips, onOpenClips }: { clips: ClipItem[]; onOpenClips?: () => void }) {
+const PLAY_FOCUS =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--je-accent)]';
+
+export function ClipsSection({
+  clips,
+  onOpenClips,
+  playable,
+}: {
+  clips: ClipItem[];
+  onOpenClips?: () => void;
+  /** Clips with a video play inline, one at a time. */
+  playable?: boolean;
+}) {
+  const [playing, setPlaying] = useState<number | null>(null);
+  const videos = useRef<Array<HTMLVideoElement | null>>([]);
   if (clips.length === 0) return null;
   const scored = clips.some((c) => c.score !== null);
+  const startPlaying = (i: number) => {
+    videos.current.forEach((v, j) => {
+      if (v && j !== i) v.pause();
+    });
+    setPlaying(i);
+  };
   return (
-    <div className="@container flex flex-col gap-3">
+    <div data-kit-section="clips" className="@container flex flex-col gap-3">
       <SectionHead
         title={`${clips.length} ${clips.length === 1 ? 'clip' : 'clips'}`}
         note={scored ? 'Scored out of 100, best first' : undefined}
@@ -58,19 +81,52 @@ export function ClipsSection({ clips, onOpenClips }: { clips: ClipItem[]; onOpen
         {clips.map((clip, i) => (
           <li key={`${i}:${clip.title}`} className="flex flex-col gap-2">
             <div className="relative aspect-[9/16] overflow-hidden rounded-[14px]" style={{ background: 'var(--je-thumb)' }}>
-              {clip.thumb ? (
+              {playable && clip.video ? (
+                <>
+                  <video
+                    ref={(el) => {
+                      videos.current[i] = el;
+                    }}
+                    src={clip.video}
+                    poster={clip.thumb}
+                    preload="none"
+                    playsInline
+                    controls={playing === i}
+                    aria-label={`Clip: ${clip.title}`}
+                    onPlay={() => startPlaying(i)}
+                    onPause={() => setPlaying((cur) => (cur === i ? null : cur))}
+                    onEnded={() => setPlaying((cur) => (cur === i ? null : cur))}
+                    className="block h-full w-full object-cover"
+                  />
+                  {playing !== i && (
+                    <button
+                      type="button"
+                      aria-label={`Play clip: ${clip.title}`}
+                      onClick={() => {
+                        // Not awaited: browsers may reject play() (autoplay policy, network); the clip stays on its poster.
+                        void videos.current[i]?.play()?.catch(() => undefined);
+                      }}
+                      className={`absolute inset-0 flex cursor-pointer items-center justify-center bg-black/10 transition-colors hover:bg-black/25 ${PLAY_FOCUS}`}
+                    >
+                      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[rgba(8,9,13,.78)] text-[#F2F3F7]">
+                        <Play size={22} strokeWidth={0} fill="currentColor" className="ml-[2px]" aria-hidden="true" />
+                      </span>
+                    </button>
+                  )}
+                </>
+              ) : clip.thumb ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={clip.thumb} alt={`Clip: ${clip.title}`} className="block h-full w-full object-cover" />
               ) : clip.video ? (
                 <video src={clip.video} muted playsInline preload="metadata" aria-label={`Clip: ${clip.title}`} className="block h-full w-full object-cover" />
               ) : null}
               {clip.score !== null && (
-                <span className="je-mono absolute left-2 top-2 rounded-[7px] bg-[rgba(8,9,13,.82)] px-[9px] py-1 text-[12px] font-bold text-[#F2F3F7]">
+                <span className="je-mono pointer-events-none absolute left-2 top-2 rounded-[7px] bg-[rgba(8,9,13,.82)] px-[9px] py-1 text-[12px] font-bold text-[#F2F3F7]">
                   {clip.score}
                 </span>
               )}
-              {Number.isFinite(clip.seconds) && (
-                <span className="je-mono absolute bottom-2 right-2 rounded-[6px] bg-[rgba(8,9,13,.8)] px-2 py-[3px] text-[11px] font-bold text-[#F2F3F7]">
+              {Number.isFinite(clip.seconds) && playing !== i && (
+                <span className="je-mono pointer-events-none absolute bottom-2 right-2 rounded-[6px] bg-[rgba(8,9,13,.8)] px-2 py-[3px] text-[11px] font-bold text-[#F2F3F7]">
                   {formatSeconds(clip.seconds)}
                 </span>
               )}
@@ -90,7 +146,7 @@ export function ClipsSection({ clips, onOpenClips }: { clips: ClipItem[]; onOpen
 export function CarouselStrip({ slides }: { slides: string[] }) {
   if (slides.length === 0) return null;
   return (
-    <div className="flex min-w-0 flex-col gap-3">
+    <div data-kit-section="carousel" className="flex min-w-0 flex-col gap-3">
       <SectionHead title={`Carousel, ${slides.length} ${slides.length === 1 ? 'slide' : 'slides'}`} />
       <div className="grid grid-cols-4 gap-2">
         {slides.slice(0, 4).map((src, i) => (
@@ -105,7 +161,7 @@ export function CarouselStrip({ slides }: { slides: string[] }) {
 export function BlogCard({ blog }: { blog: BlogData }) {
   const n = blog.questions.length;
   return (
-    <div className="flex min-w-0 flex-col gap-3">
+    <div data-kit-section="blog" className="flex min-w-0 flex-col gap-3">
       <SectionHead title="Search-ready blog" />
       <div className="flex flex-col gap-[10px] rounded-[14px] bg-je-ink p-[18px] text-je-canvas">
         <span className="text-[17px] font-bold leading-[1.3]">{blog.lead}</span>
@@ -133,7 +189,7 @@ export function PostPreviews({ posts }: { posts: PostsData }) {
   const shown = POST_LABELS.filter(([k]) => !!posts[k]?.trim());
   if (shown.length === 0) return null;
   return (
-    <div className="flex flex-col gap-3">
+    <div data-kit-section="posts" className="flex flex-col gap-3">
       <SectionHead title={`${shown.length} ${shown.length === 1 ? 'post' : 'posts'}`} />
       <div className="grid grid-cols-1 gap-3 @lg:grid-cols-3">
         {shown.map(([key, label]) => (
@@ -202,7 +258,7 @@ export function KitResultView({ title, clips, slides, posts, blog, readOnly, onS
             {onOpenKit && <Button onClick={onOpenKit}>Open full kit</Button>}
           </div>
         </div>
-        <ClipsSection clips={clips} onOpenClips={onOpenClips} />
+        <ClipsSection clips={clips} onOpenClips={onOpenClips} playable={readOnly} />
         {hasSide && (
           <div className="flex flex-wrap gap-[22px]">
             {slides.length > 0 && (

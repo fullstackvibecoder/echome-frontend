@@ -19,6 +19,17 @@ import { PanelHost } from './panel/PanelHost';
 import { formatOpenParam, isUuid, parseOpenParam, samePanel } from './panel/panel-targets';
 import { CommandK } from './search/CommandK';
 
+const SAMPLE_DISMISSED_KEY = 'je-sample-dismissed';
+const SAMPLE_PANEL: PanelTarget = { kind: 'sample' };
+
+function readDismissed(): boolean {
+  try {
+    return window.sessionStorage.getItem(SAMPLE_DISMISSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 const SIDE_SKELETON = ['h-[96px]', 'h-[64px]', 'h-[64px]'];
 
 export function JustEchoApp() {
@@ -38,6 +49,12 @@ export function JustEchoApp() {
   const [listOpen, setListOpen] = useState(false);
   const [homeOpen, setHomeOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  // The sample was closed once; keep it closed for the session. Read after mount so SSR and hydration agree.
+  const [sampleDismissed, setSampleDismissed] = useState(false);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (readDismissed()) setSampleDismissed(true);
+  }, []);
   // Bumped on every tool_done (the event has no kit id), so an open panel refetches.
   const [panelRefresh, setPanelRefresh] = useState(0);
   // Bumped by startNew so the Echo box drops manual chip picks.
@@ -98,20 +115,30 @@ export function JustEchoApp() {
     },
     [setParams],
   );
+  const dismissSample = useCallback(() => {
+    setSampleDismissed(true);
+    try {
+      window.sessionStorage.setItem(SAMPLE_DISMISSED_KEY, '1');
+    } catch {
+      // Private mode: in-memory state still holds for this page.
+    }
+  }, []);
   const closePanel = useCallback(() => {
+    if (panel?.kind === 'sample') dismissSample();
     setPanel(null);
     setHomeOpen(false);
     setParams({ open: null });
-  }, [setParams]);
+  }, [setParams, panel, dismissSample]);
 
   // Sample panel action: close it, then move focus to the Echo box (next to the attach button).
   const makeYourOwn = useCallback(() => {
+    dismissSample();
     closePanel();
     setTimeout(() => {
       const target = document.querySelector<HTMLElement>('[data-echo-drop]') ?? document.querySelector<HTMLElement>('[data-echo-input]');
       target?.focus();
     }, 0);
-  }, [closePanel]);
+  }, [closePanel, dismissSample]);
 
   const conv = useConversation({
     conversationId,
@@ -216,6 +243,14 @@ export function JustEchoApp() {
     return () => window.removeEventListener('keydown', onKey);
   }, [closePanel]);
 
+  // A user with no kits sees the sample on the right instead of an empty "This week".
+  // Decided from the home payload (isNewUser: no kit yet) and never while the payload
+  // is loading, so HomeSide cannot flash first. A running job means a kit is on the way.
+  const readyRunning = home.data?.ready?.items.some((it) => it.kind === 'running') ?? false;
+  const showSampleSide =
+    home.data?.isNewUser === true && !home.loading && !sampleDismissed && !anyJobRunning && !readyRunning && !homeOpen;
+  const sidePanel = panel ?? (showSampleSide ? SAMPLE_PANEL : null);
+  // The implicit sample lives on desktop only; on a phone the side sheet opens for a real panel or "This week".
   const sideSheet = panel !== null || homeOpen;
   const invalidC = cParam !== null && !validC;
 
@@ -279,7 +314,7 @@ export function JustEchoApp() {
           className={cx(
             'min-h-0 overflow-y-auto bg-je-canvas',
             sideSheet ? 'fixed inset-0 z-40 xl:static xl:z-auto' : 'hidden xl:block',
-            panel ? '' : 'p-4',
+            sidePanel ? '' : 'p-4',
           )}
         >
           {homeOpen && !panel && (
@@ -287,8 +322,8 @@ export function JustEchoApp() {
               <IconButton label="Close this week" icon={X} size={30} onClick={() => setHomeOpen(false)} />
             </div>
           )}
-          {panel ? (
-            <PanelHost target={panel} onClose={closePanel} refreshKey={panelRefresh} onMakeYourOwn={makeYourOwn} />
+          {sidePanel ? (
+            <PanelHost target={sidePanel} onClose={panel ? closePanel : dismissSample} refreshKey={panelRefresh} onMakeYourOwn={makeYourOwn} />
           ) : home.loading ? (
             <div className="flex flex-col gap-3" aria-hidden="true">
               {SIDE_SKELETON.map((h, i) => (
