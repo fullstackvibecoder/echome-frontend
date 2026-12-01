@@ -3,8 +3,7 @@
 import { useRef, type MutableRefObject, type ReactNode } from 'react';
 import { Car, Clapperboard, Coffee, Home } from 'lucide-react';
 import { Button } from '@/components/ds/Button';
-import { SAMPLES, sampleSegments } from '@/lib/just-echo/samples';
-import { ClipCaptionLayer } from './thread/ClipCaptionLayer';
+import { BreakdownAnimation } from './BreakdownAnimation';
 import type { PanelTarget, RequestedOutput } from '@/lib/just-echo-client';
 
 const IDEAS = [
@@ -91,37 +90,21 @@ const FOCUS =
 
 function SampleCard({ onOpenPanel }: { onOpenPanel: (t: PanelTarget) => void }) {
   return (
-    <section aria-label="See a real one first" className="flex w-full max-w-[1040px] flex-col gap-4">
+    <section aria-label="See a real one first" className="flex w-full max-w-[640px] flex-col gap-4">
       <div className="flex flex-col items-center gap-2 text-center">
-        <h2 className="text-[22px] font-black md:text-[24px]">Real agents, real days</h2>
-        <p className="max-w-[600px] text-[14px] text-je-muted">
-          Phone video in the car, on a boat, in a selfie. This is what Echo made from each one, captions and all.
+        <h2 className="text-[22px] font-black md:text-[24px]">One video in, a week of posts out</h2>
+        <p className="max-w-[520px] text-[14px] text-je-muted">
+          Echo finds the best moments, cuts them into captioned clips, and writes the rest of the kit.
         </p>
       </div>
-      <ul className="grid grid-cols-3 gap-3 md:gap-6">
-        {SAMPLES.map((s) => (
-          <li key={s.slug} className="mx-auto flex w-full max-w-[220px] flex-col gap-2">
-            <button
-              type="button"
-              aria-label={`Open the sample: ${s.kitTitle}`}
-              onClick={() => onOpenPanel({ kind: 'sample', filter: { kit: s.slug } })}
-              className={`group relative block aspect-[9/16] w-full cursor-pointer overflow-hidden rounded-[14px] border border-je-faint transition-colors hover:border-je-accent ${FOCUS}`}
-              style={{ background: 'var(--je-thumb)' }}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={s.clip.thumb} alt="" className="h-full w-full object-cover" />
-              <ClipCaptionLayer clip={{ captions: sampleSegments(s), captionStyle: 'modern', captionsBurnedIn: false }} currentTime={null} />
-              <span className="je-mono absolute left-2 top-2 z-[3] rounded-[6px] bg-[rgba(8,9,13,.8)] px-2 py-[3px] text-[11px] font-bold text-[#F2F3F7]">
-                {s.sourceMinutes} min
-              </span>
-            </button>
-            <span className="text-[12px] leading-[1.35] text-je-muted md:text-[13px]">{s.kitTitle}</span>
-          </li>
-        ))}
-      </ul>
-      <div className="flex justify-center">
-        <Button onClick={() => onOpenPanel({ kind: 'sample' })}>Open the sample kit</Button>
-      </div>
+      <button
+        type="button"
+        aria-label="Open the sample kit"
+        onClick={() => onOpenPanel({ kind: 'sample' })}
+        className={`block w-full cursor-pointer rounded-[22px] border border-je-hair bg-je-panel p-3 text-left transition-colors hover:border-je-accent ${FOCUS}`}
+      >
+        <BreakdownAnimation compact />
+      </button>
     </section>
   );
 }
