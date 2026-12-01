@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render } from '@testing-library/react';
 import { BreakdownAnimation } from './BreakdownAnimation';
-import { BREAKDOWN, kitChips } from '@/lib/just-echo/breakdown-sample';
+import { BREAKDOWN, kitChips, momentSegments, cleanCue, CAPTION_CHUNK_WORDS } from '@/lib/just-echo/breakdown-sample';
 
 let frames: Array<(ts: number) => void> = [];
 let reducedMotion = false;
@@ -121,5 +121,23 @@ describe('BreakdownAnimation', () => {
     const { container } = render(<BreakdownAnimation />);
     expect(container.textContent).not.toContain('—');
     expect(container.textContent).not.toContain('#');
+  });
+
+  it('a long cue is split into short chunks and renders with no ellipsis', () => {
+    const long = { start: 0, end: 4, score: 70, frame: '/x.webp', title: 't', caption: [{ text: "the things that I would've... Tha...", start: 0, end: 4 }] };
+    const segs = momentSegments(long);
+    expect(segs.length).toBeGreaterThan(1);
+    for (const s of segs) expect(s.text.split(' ').length).toBeLessThanOrEqual(CAPTION_CHUNK_WORDS);
+    expect(segs.map((s) => s.text).join(' ')).toBe("the things that I would've");
+    expect(cleanCue('so far...')).toBe('so far');
+    const data = { ...BREAKDOWN, moments: [long, long, long] };
+    reducedMotion = true;
+    const { container } = render(<BreakdownAnimation data={data} />);
+    expect(container.textContent).not.toMatch(/\.\.\.|\u2026/);
+    container.querySelectorAll('[data-clip-captions]').forEach((c) => expect(c.textContent!.length).toBeGreaterThan(0));
+  });
+
+  it('no real moment caption shows an ellipsis in any chunk', () => {
+    for (const m of BREAKDOWN.moments) for (const s of momentSegments(m)) expect(s.text).not.toMatch(/\.\.\.|\u2026/);
   });
 });
