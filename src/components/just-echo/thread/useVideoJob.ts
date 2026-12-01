@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { api, type VideoClip, type VideoUpload } from '@/lib/api-client';
+import { api, type ClipJob, type VideoClip, type VideoUpload } from '@/lib/api-client';
 import { CLIP_POLL_GIVE_UP_MS, CLIP_POLL_HIDDEN_MS, CLIP_POLL_MS } from '@/components/echo/EchoClipProgress';
 
 /** Consecutive failed status fetches before polling stops and the UI points to the Library. */
@@ -14,9 +14,13 @@ export type VideoJobSnapshot = {
   /** Highest progress seen, so a lagging read never moves the bar back. */
   percent: number;
   stalled: boolean;
+  /** Classic job row (real stage and percent). Null until the backend sends a jobId. */
+  job: Pick<ClipJob, 'status' | 'currentStep' | 'progressPercent'> | null;
+  /** Whether this run writes posts, carousel or blog. Null when the backend does not say. */
+  writesContent: boolean | null;
 };
 
-const EMPTY: VideoJobSnapshot = { upload: null, clips: [], kitId: null, percent: 0, stalled: false };
+const EMPTY: VideoJobSnapshot = { upload: null, clips: [], kitId: null, percent: 0, stalled: false, job: null, writesContent: null };
 
 type Entry = {
   snap: VideoJobSnapshot;
@@ -45,13 +49,33 @@ function startLoop(uploadId: string, entry: Entry) {
       if (cancelled) return;
       failures = 0;
       if (r.success) {
-        const { upload, clips, contentKit } = r.data;
+        const { upload, clips, contentKit, jobId, writesContent } = r.data;
+        // The classic job row gives the real stage and percent. Without a jobId, or if this
+        // read fails, the upload row alone still drives the view.
+        let job = entry.snap.job;
+        if (jobId) {
+          try {
+            const jr = await api.clips.getJob(uploadId, jobId);
+            if (cancelled) return;
+            job = jr?.data?.job ?? job;
+          } catch {
+            // keep the last job state
+          }
+        } else {
+          job = null;
+        }
         publish({
           upload,
           clips: clips ?? [],
           kitId: contentKit?.id ?? null,
-          percent: Math.max(entry.snap.percent, Math.round(upload.progressPercent ?? 0)),
+          percent: Math.max(
+            entry.snap.percent,
+            Math.round(upload.progressPercent ?? 0),
+            Math.round(job?.progressPercent ?? 0),
+          ),
           stalled: false,
+          job,
+          writesContent: writesContent ?? null,
         });
         done = upload.status === 'completed' || upload.status === 'failed';
       }

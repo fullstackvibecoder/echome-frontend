@@ -6,7 +6,7 @@
  */
 import type { VideoClip, VideoUpload } from '@/lib/api-client';
 import type { RequestedOutput } from '@/lib/just-echo-client';
-import { isIndeterminate, mergePercent, type ClipStage } from '@/components/echo/clip-progress';
+import { isIndeterminate, mergePercent, stageFromJob, type ClipStage } from '@/components/echo/clip-progress';
 
 export type StepState = 'done' | 'active' | 'waiting';
 export type JobStep = { label: string; state: StepState; stage: ClipStage };
@@ -46,9 +46,18 @@ export function stepRank(status: string): number {
   }
 }
 
+const STAGE_RANK: Record<ClipStage, number> = { queued: 0, download: 0, transcribe: 1, find: 2, cut: 3, write: 4, done: 5, failed: 0 };
+
+/** The classic stage when the job row is known (it separates download from transcribe); null otherwise. */
+export function jobStage(job: JobRow | null | undefined, uploadStatus?: string | null): ClipStage | null {
+  return job ? stageFromJob(job, uploadStatus) : null;
+}
+
+export type JobRow = { status?: string; currentStep?: string | null; progressPercent?: number | null };
+
 /** Steps for the requested outputs. The first step not yet done is the active one. */
-export function stepsFor(status: string, hasClips: boolean, wantsWritten: boolean, isLink = false): JobStep[] {
-  const rank = stepRank(status);
+export function stepsFor(status: string, hasClips: boolean, wantsWritten: boolean, isLink = false, stage: ClipStage | null = null): JobStep[] {
+  const rank = stage && stage !== 'failed' ? STAGE_RANK[stage] : stepRank(status);
   const kept = defs(isLink)
     .map((s, i) => ({ ...s, i }))
     .filter((s) => s.kind === 'base' || (s.kind === 'clips' ? hasClips : wantsWritten));
@@ -65,10 +74,12 @@ export function stepsFor(status: string, hasClips: boolean, wantsWritten: boolea
 
 const WRITTEN: RequestedOutput[] = ['posts', 'carousel', 'blog'];
 
-export function wantsFor(outputs: RequestedOutput[]): { clips: boolean; written: boolean } {
+export function wantsFor(outputs: RequestedOutput[], writesContent: boolean | null = null): { clips: boolean; written: boolean } {
+  // The backend's answer for this run wins when it sends one.
+  const written = writesContent ?? (outputs.length === 0 || outputs.some((o) => WRITTEN.includes(o)));
   // No chosen outputs means the backend default, which makes everything.
-  if (outputs.length === 0) return { clips: true, written: true };
-  return { clips: outputs.includes('clips'), written: outputs.some((o) => WRITTEN.includes(o)) };
+  if (outputs.length === 0) return { clips: true, written };
+  return { clips: outputs.includes('clips'), written };
 }
 
 export function isLinkSource(upload: Pick<VideoUpload, 'sourceType'> | null | undefined): boolean {
@@ -95,11 +106,16 @@ export function sourceTitle(upload: VideoUpload | null | undefined): string | nu
 }
 
 /** Bar state from the upload row: percent (never behind `floor`) and whether it is a sweep. */
-export function barFor(status: string, uploadPercent: number | null | undefined, floor = 0) {
-  const percent = Math.max(floor, mergePercent(null, uploadPercent));
-  const rank = stepRank(status);
-  const stage: ClipStage = rank === 0 ? 'download' : 'find';
-  return { percent, indeterminate: isIndeterminate(stage, percent) };
+export function barFor(
+  status: string,
+  uploadPercent: number | null | undefined,
+  floor = 0,
+  jobPercent?: number | null,
+  stage: ClipStage | null = null,
+) {
+  const percent = Math.max(floor, mergePercent(jobPercent, uploadPercent));
+  const shown: ClipStage = stage ?? (stepRank(status) === 0 ? 'download' : 'find');
+  return { percent, indeterminate: isIndeterminate(shown, percent) };
 }
 
 export type LeavePhase = 'uploading' | 'accepted' | 'finished';

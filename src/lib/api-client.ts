@@ -2372,6 +2372,10 @@ export const api = {
           upload: VideoUpload;
           clips: VideoClip[];
           contentKit: ContentKit | null;
+          /** Latest processing job for the upload. Absent on a backend without the field. */
+          jobId?: string | null;
+          /** Whether this run writes posts, carousel or blog. Absent or null when unknown. */
+          writesContent?: boolean | null;
         };
       };
     },

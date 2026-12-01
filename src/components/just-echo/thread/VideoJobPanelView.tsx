@@ -10,6 +10,7 @@ import { VideoJobFailure } from './VideoJobFailure';
 import {
   barFor,
   isLinkSource,
+  jobStage,
   sourceTitle,
   stepsFor,
   wantsFor,
@@ -44,10 +45,11 @@ export function VideoJobPanelView({
 
   if (failed) return <VideoJobFailure message={upload?.statusMessage} onRetry={onRetry} onRestarted={onRestarted} />;
 
-  const want = wantsFor(outputs);
-  const steps = stepsFor(status, want.clips, want.written, isLinkSource(upload));
+  const want = wantsFor(outputs, job.writesContent);
+  const stage = jobStage(job.job, upload?.status);
+  const steps = stepsFor(status, want.clips, want.written, isLinkSource(upload), stage);
   const headline = upload?.statusMessage || 'Echo is making your clips.';
-  const bar = barFor(status, upload?.progressPercent, job.percent);
+  const bar = barFor(status, upload?.progressPercent, job.percent, job.job?.progressPercent, stage);
   const title = sourceTitle(upload);
   const cutting = status === 'extracting' || status === 'captioning';
 

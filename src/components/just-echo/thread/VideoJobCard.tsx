@@ -10,7 +10,7 @@ import { ClipThumbs, JobBar, JobMeta, JobSteps, LeaveLine, useElapsedSeconds } f
 import { VideoJobFailure } from './VideoJobFailure';
 import { useState } from 'react';
 import { MAX_POLL_FAILURES, useVideoJob } from './useVideoJob';
-import { barFor, isLinkSource, stepsFor, wantsFor, wordCount } from './video-job-model';
+import { barFor, isLinkSource, jobStage, stepsFor, wantsFor, wordCount } from './video-job-model';
 
 export { MAX_POLL_FAILURES };
 export { stepsFor, wantsFor } from './video-job-model';
@@ -74,10 +74,11 @@ export function VideoJobCard({ uploadId, outputs, createdAt, panelOpen = false, 
     );
   }
 
-  const want = wantsFor(outputs);
-  const steps = stepsFor(status, want.clips, want.written, isLinkSource(upload));
+  const want = wantsFor(outputs, job.writesContent);
+  const stage = jobStage(job.job, upload?.status);
+  const steps = stepsFor(status, want.clips, want.written, isLinkSource(upload), stage);
   const active = steps.find((s) => s.state === 'active');
-  const bar = barFor(status, upload?.progressPercent, job.percent);
+  const bar = barFor(status, upload?.progressPercent, job.percent, job.job?.progressPercent, stage);
   const cutting = status === 'extracting' || status === 'captioning';
   const showClips = want.clips && (clips.length > 0 || cutting);
   // The full view is in the panel on desktop; keep this row to one line there.

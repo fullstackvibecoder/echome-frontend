@@ -3,7 +3,8 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 
 const get = vi.fn();
 const process = vi.fn();
-vi.mock('@/lib/api-client', () => ({ api: { clips: { get: (...a: unknown[]) => get(...a), process: (...a: unknown[]) => process(...a) } } }));
+const getJob = vi.fn();
+vi.mock('@/lib/api-client', () => ({ api: { clips: { get: (...a: unknown[]) => get(...a), process: (...a: unknown[]) => process(...a), getJob: (...a: unknown[]) => getJob(...a) } } }));
 vi.mock('@/components/content-kit/ClipEditorModal', () => ({ default: () => <div data-testid="editor" /> }));
 vi.mock('@/components/ExportProgressModal', () => ({ ExportProgressModal: () => null }));
 
@@ -11,10 +12,11 @@ import { ClipsPanel } from '../../panel/ClipsPanel';
 import { LEAVE_OK_COPY, KEEP_OPEN_COPY, barFor, leavePhase } from '../video-job-model';
 
 // Payload shapes captured from GET /clips/:id (VideoUpload + VideoClip in api-client.ts).
-function reply(upload: Record<string, unknown>, clips: unknown[] = []) {
+function reply(upload: Record<string, unknown>, clips: unknown[] = [], extra: Record<string, unknown> = {}) {
   return {
     success: true,
     data: {
+      ...extra,
       upload: {
         id: 'u1',
         sourceType: 'youtube',
@@ -39,6 +41,7 @@ describe('ClipsPanel progress view', () => {
   beforeEach(() => {
     get.mockReset();
     process.mockReset();
+    getJob.mockReset();
   });
 
   it('stage 1: fetching a link shows Downloading active, an indeterminate bar and the leave line', async () => {
@@ -94,6 +97,55 @@ describe('ClipsPanel progress view', () => {
     expect(screen.queryByTestId('video-job-panel')).toBeNull();
     fireEvent.click(screen.getByText('Clip a'));
     expect(screen.getByTestId('editor')).toBeTruthy();
+  });
+});
+
+describe('ClipsPanel with jobId and writesContent', () => {
+  beforeEach(() => {
+    get.mockReset();
+    getJob.mockReset();
+  });
+
+  it('writesContent false drops the writing step; true keeps it', async () => {
+    get.mockResolvedValue(reply({ status: 'extracting', progressPercent: 60 }, [], { jobId: 'j1', writesContent: false }));
+    getJob.mockResolvedValue({ data: { job: { status: 'extracting', progressPercent: 70, currentStep: 'Extracting video clips...' } } });
+    const { unmount } = render(<ClipsPanel uploadId="u1" refreshKey={0} />);
+    await act(async () => {});
+    expect(screen.queryByText('Writing posts, the carousel and the blog')).toBeNull();
+    expect(screen.getByText('Cutting clips with captions').closest('li')?.getAttribute('data-state')).toBe('active');
+    unmount();
+    get.mockResolvedValue(reply({ status: 'extracting', progressPercent: 60 }, [], { jobId: 'j1', writesContent: true }));
+    render(<ClipsPanel uploadId="u1" refreshKey={0} />);
+    await act(async () => {});
+    expect(screen.getByText('Writing posts, the carousel and the blog')).toBeTruthy();
+  });
+
+  it('uses the job row for the real stage and percent', async () => {
+    // Upload row still pending, job row already past download: classic shows transcribing.
+    get.mockResolvedValue(reply({ status: 'transcribing', progressPercent: 0 }, [], { jobId: 'j1', writesContent: true }));
+    getJob.mockResolvedValue({ data: { job: { status: 'transcribing', progressPercent: 22, currentStep: 'Transcribing audio...' } } });
+    render(<ClipsPanel uploadId="u1" refreshKey={0} />);
+    await act(async () => {});
+    expect(getJob).toHaveBeenCalledWith('u1', 'j1');
+    expect(screen.getByText('Transcribing').closest('li')?.getAttribute('data-state')).toBe('active');
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('22');
+  });
+
+  it('while the job says downloading, the download step stays active', async () => {
+    get.mockResolvedValue(reply({ status: 'pending' }, [], { jobId: 'j1', writesContent: true }));
+    getJob.mockResolvedValue({ data: { job: { status: 'transcribing', progressPercent: 5, currentStep: 'Downloading video...' } } });
+    render(<ClipsPanel uploadId="u1" refreshKey={0} />);
+    await act(async () => {});
+    expect(screen.getByText('Downloading your video').closest('li')?.getAttribute('data-state')).toBe('active');
+  });
+
+  it('falls back to the upload row when jobId is missing or getJob fails', async () => {
+    get.mockResolvedValue(reply({ status: 'analyzing', progressPercent: 40 }));
+    render(<ClipsPanel uploadId="u1" refreshKey={0} />);
+    await act(async () => {});
+    expect(getJob).not.toHaveBeenCalled();
+    expect(screen.getByText('Finding the best moments').closest('li')?.getAttribute('data-state')).toBe('active');
+    expect(screen.getByText('Writing posts, the carousel and the blog')).toBeTruthy();
   });
 });
 
