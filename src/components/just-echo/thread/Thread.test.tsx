@@ -29,6 +29,39 @@ function renderThread(items: ThreadItem[], props: Partial<Parameters<typeof Thre
 
 afterEach(() => vi.useRealTimers());
 
+describe('Thread plan cards', () => {
+  const QUOTA = "You've used your free generations. Upgrade to keep creating.";
+  const LIMIT = "You've reached today's Echo limit. It resets tomorrow.";
+
+  it('out of free uses: plain sentence plus an Upgrade button to the billing page', () => {
+    renderThread([{ kind: 'upgrade', key: 'q', message: 'raw server text', code: 'QUOTA_EXCEEDED' }]);
+    expect(screen.getByText(QUOTA)).toBeTruthy();
+    expect(screen.queryByText('raw server text')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Upgrade' }).getAttribute('href')).toBe('/app/billing');
+    expect(screen.getByTestId('upgrade-card')).toBeTruthy();
+  });
+
+  it('a plan block without the quota code shows the server sentence and Upgrade', () => {
+    renderThread([{ kind: 'upgrade', key: 'p', message: 'Auto-posting needs a paid plan.' }]);
+    expect(screen.getByText('Auto-posting needs a paid plan.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Upgrade' })).toBeTruthy();
+  });
+
+  it('daily cap: says it resets tomorrow and offers no upgrade button', () => {
+    renderThread([{ kind: 'limit', key: 'l' }]);
+    expect(screen.getByText(LIMIT)).toBeTruthy();
+    expect(screen.getByTestId('limit-card')).toBeTruthy();
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('card copy has no em dashes, hashtags or digits', () => {
+    for (const copy of [QUOTA, LIMIT]) {
+      expect(copy).not.toMatch(/[\u2014\u2013#0-9]/);
+    }
+  });
+});
+
 describe('Thread', () => {
   it('renders each item kind with its copy', () => {
     renderThread(all());
@@ -40,7 +73,7 @@ describe('Thread', () => {
     expect(screen.getByRole('button', { name: 'Confirm' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
     expect(screen.getByText('Upgrade to continue')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'See plans' }).getAttribute('href')).toBe('/app/billing');
+    expect(screen.getByRole('link', { name: 'Upgrade' }).getAttribute('href')).toBe('/app/billing');
     expect(screen.getByText('Clips is ready')).toBeTruthy();
     expect(screen.getByText('Carousel did not finish')).toBeTruthy();
     expect(screen.getByText('Something broke')).toBeTruthy();

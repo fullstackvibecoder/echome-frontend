@@ -40,7 +40,7 @@ export interface ConversationRow {
 export type PublicEvent =
   | { type: 'receipt'; verb: string; label: string; link?: string; panel?: PanelTarget }
   | { type: 'confirm'; tool: string; preview: string; expiresAt: number }
-  | { type: 'upgrade'; message: string; status: 402 | 403 }
+  | { type: 'upgrade'; message: string; status: 402 | 403; code?: string }
   | { type: 'video_job'; uploadId: string; outputs: RequestedOutput[]; createdAt: string }
   | {
       type: 'job_done';
@@ -75,6 +75,8 @@ export interface ResolveResult {
   receipt?: PublicEvent;
   panel?: PanelTarget;
   message?: string;
+  /** Set when the plan blocked the action: show the upgrade card, not a plain failure. */
+  upgrade?: { status: 402 | 403; code: string };
 }
 
 // ---- Home ----
@@ -132,17 +134,24 @@ export type EchoTurnEvent =
   | { type: 'conversation'; id: string }
   | { type: 'panel'; toolCallId: string; target: PanelTarget }
   | { type: 'confirm_pending'; messageId: string; tool: string; preview: string; expiresAt: number }
-  | { type: 'upgrade'; message: string; status: 402 | 403 }
+  | { type: 'upgrade'; message: string; status: 402 | 403; code?: string }
   | { type: 'title'; title: string }
   | { type: 'done' }
   | { type: 'error'; code: string; message: string };
 
+/** Error code the backend sends when the daily chat cap is hit (HTTP 429). */
+export const ECHO_DAILY_LIMIT = 'ECHO_DAILY_LIMIT';
+/** Error code the backend sends when free generations are used up (HTTP 403). */
+export const QUOTA_EXCEEDED = 'QUOTA_EXCEEDED';
+
 export class JustEchoHttpError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  code?: string;
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.name = 'JustEchoHttpError';
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -150,11 +159,12 @@ function toHttpError(err: unknown): JustEchoHttpError {
   if (err instanceof JustEchoHttpError) return err;
   const e = err as {
     message?: string;
-    response?: { status?: number; data?: { error?: { message?: string } } };
+    response?: { status?: number; data?: { error?: { message?: string; code?: string } } };
   };
   return new JustEchoHttpError(
     e?.response?.data?.error?.message ?? e?.message ?? 'Request failed',
     e?.response?.status ?? 0,
+    e?.response?.data?.error?.code,
   );
 }
 
@@ -239,7 +249,7 @@ export async function* streamTurn(
   );
 
   if (!response.ok) {
-    let body: { error?: { message?: string } } = {};
+    let body: { error?: { message?: string; code?: string } } = {};
     try {
       body = await response.json();
     } catch {
@@ -248,6 +258,7 @@ export async function* streamTurn(
     throw new JustEchoHttpError(
       body?.error?.message || `Echo error ${response.status}`,
       response.status,
+      body?.error?.code,
     );
   }
 

@@ -309,8 +309,20 @@ describe('useConversation send errors', () => {
     const { result } = await sendWith(new JustEchoHttpError('nope', 402));
     expect(result.current.items.at(-1)).toMatchObject({
       kind: 'upgrade',
-      message: 'Echo is part of the paid plans.',
+      message: 'That needs a paid plan.',
     });
+  });
+
+  it('maps the daily cap (429 ECHO_DAILY_LIMIT) to a limit card, not an error row', async () => {
+    const { result } = await sendWith(new JustEchoHttpError("You've hit today's Echo limit.", 429, 'ECHO_DAILY_LIMIT'));
+    expect(result.current.items.at(-1)).toMatchObject({ kind: 'limit' });
+    expect(result.current.items.some((i) => i.kind === 'error')).toBe(false);
+    expect(result.current.sending).toBe(false);
+  });
+
+  it('maps 403 QUOTA_EXCEEDED to an upgrade item carrying the code', async () => {
+    const { result } = await sendWith(new JustEchoHttpError('Used up', 403, 'QUOTA_EXCEEDED'));
+    expect(result.current.items.at(-1)).toMatchObject({ kind: 'upgrade', code: 'QUOTA_EXCEEDED' });
   });
 
   it('maps a 404 on send to notFound', async () => {
@@ -407,6 +419,26 @@ describe('useConversation confirms', () => {
     expect(result.current.items[1]).toMatchObject({ kind: 'receipt', verb: 'DELETED', label: 'content kit' });
     expect(cb.onPanel).toHaveBeenCalledWith({ kind: 'calendar' });
     expect(result.current.confirmingId).toBeNull();
+  });
+
+  it('a confirm blocked by the plan shows the upgrade card instead of a plain error', async () => {
+    vi.mocked(getConversation).mockResolvedValue(conv([confirmMsg]));
+    vi.mocked(resolveConfirm).mockResolvedValue({
+      state: 'failed',
+      message: 'Auto-posting is available to free users while you have generations remaining.',
+      upgrade: { status: 402, code: 'SUBSCRIPTION_REQUIRED' },
+    });
+    const { result } = setup('c1');
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+    await act(async () => {
+      await result.current.confirm('cf1', true);
+    });
+    expect(result.current.items[0]).toMatchObject({ kind: 'confirm', state: 'failed' });
+    expect(result.current.items[1]).toMatchObject({
+      kind: 'upgrade',
+      message: 'Auto-posting is available to free users while you have generations remaining.',
+    });
+    expect(result.current.items.some((i) => i.kind === 'error')).toBe(false);
   });
 
   it('a confirmed card refreshes the side via onTurnDone', async () => {

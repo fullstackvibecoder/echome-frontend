@@ -138,6 +138,14 @@ apiClient.interceptors.request.use(
   }
 );
 
+/**
+ * Just Echo endpoints (backend src/routes/just-echo.ts). The older Echo pill
+ * (/echo/chat) is not included: it keeps the global toasts.
+ */
+export function isJustEchoUrl(url: string): boolean {
+  return /\/echo\/(conversations|home|access)(\/|\?|$)/.test(url);
+}
+
 // Response interceptor - handle errors
 apiClient.interceptors.response.use(
   (response) => response,
@@ -175,8 +183,12 @@ apiClient.interceptors.response.use(
       }
     }
 
+    // The Just Echo screen shows plan limits (402, 403 quota, 429 daily cap) as
+    // an in-thread card, so these requests must not also raise the global toast.
+    const isJustEchoRequest = isJustEchoUrl(requestUrl);
+
     // Handle 402 Payment Required - subscription needed for this feature
-    if (error.response?.status === 402 && typeof window !== 'undefined') {
+    if (error.response?.status === 402 && !isJustEchoRequest && typeof window !== 'undefined') {
       import('sonner').then(({ toast }) => {
         toast.error('Subscription required', {
           description: 'This feature requires a paid plan.',
@@ -190,7 +202,7 @@ apiClient.interceptors.response.use(
     }
 
     // Handle 403 Forbidden - quota/subscription limit reached
-    if (error.response?.status === 403) {
+    if (error.response?.status === 403 && !isJustEchoRequest) {
       // The backend sends `error` either as a string (e.g. /generate) or as an
       // AppError object { message, code } (e.g. clips/reels/central gate).
       // Read the message from either shape so the quota toast fires for both.

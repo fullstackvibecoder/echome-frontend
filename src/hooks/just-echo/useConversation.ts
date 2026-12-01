@@ -10,7 +10,9 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ECHO_DAILY_LIMIT,
   JustEchoHttpError,
+  QUOTA_EXCEEDED,
   createConversation,
   getConversation,
   resolveConfirm,
@@ -27,7 +29,7 @@ import {
 
 const POLL_MS = 15_000;
 const LOST_CONNECTION = 'Lost connection to Echo. Anything it finished is saved.';
-const UPGRADE_MESSAGE = 'Echo is part of the paid plans.';
+const UPGRADE_MESSAGE = 'That needs a paid plan.';
 const NOT_STARTED = 'Could not start a conversation. Try again.';
 const NOT_DONE = 'That did not go through.';
 
@@ -64,7 +66,7 @@ export function useConversation(opts: Options): {
   /** Show a user row (a video the user attached) in the live thread. */
   appendUser: (text: string) => void;
   /** Show a notice row (upgrade or error) in the live thread. */
-  appendNotice: (kind: 'upgrade' | 'error' | 'info', message: string) => void;
+  appendNotice: (kind: 'upgrade' | 'error' | 'info', message: string, code?: string) => void;
   /** Reload the stored thread; keepUserText stays on the end as a live user row (the server does not store it). */
   refresh: (keepUserText?: string) => Promise<void>;
 } {
@@ -199,8 +201,17 @@ export function useConversation(opts: Options): {
         if (err instanceof JustEchoHttpError && err.status === 404) {
           setNotFound(true);
           setItems([]);
-        } else if (err instanceof JustEchoHttpError && err.status === 402) {
-          setItems((prev) => applyTurnEvent(prev, { type: 'upgrade', message: UPGRADE_MESSAGE, status: 402 }));
+        } else if (err instanceof JustEchoHttpError && err.status === 429 && err.code === ECHO_DAILY_LIMIT) {
+          setItems((prev) => [...prev, { kind: 'limit', key: `limit-${prev.length}` }]);
+        } else if (err instanceof JustEchoHttpError && (err.status === 402 || err.code === QUOTA_EXCEEDED)) {
+          setItems((prev) =>
+            applyTurnEvent(prev, {
+              type: 'upgrade',
+              message: err.status === 402 ? UPGRADE_MESSAGE : err.message,
+              status: err.status === 402 ? 402 : 403,
+              ...(err.code ? { code: err.code } : {}),
+            }),
+          );
         } else if (err instanceof JustEchoHttpError) {
           setItems((prev) => appendError(prev, err.message));
         } else {
@@ -251,7 +262,14 @@ export function useConversation(opts: Options): {
             panel: result.receipt.panel,
           });
         }
-        if (result.state === 'failed') {
+        if (result.state === 'failed' && result.upgrade) {
+          extra.push({
+            kind: 'upgrade',
+            key: `upgrade-${messageId}-${Date.now()}`,
+            message: result.message ?? UPGRADE_MESSAGE,
+            code: result.upgrade.code,
+          });
+        } else if (result.state === 'failed') {
           extra.push({ kind: 'error', key: `error-${messageId}-${Date.now()}`, message: result.message ?? NOT_DONE });
         }
         setCard(result.state, extra);
@@ -284,12 +302,12 @@ export function useConversation(opts: Options): {
     setItems((prev) => [...prev, { kind: 'user', key: `live-user-${prev.length}`, text }]);
   }, []);
 
-  const appendNotice = useCallback((kind: 'upgrade' | 'error' | 'info', message: string) => {
+  const appendNotice = useCallback((kind: 'upgrade' | 'error' | 'info', message: string, code?: string) => {
     setItems((prev) =>
       kind === 'info'
         ? [...prev, { kind: 'echo', key: `info-${prev.length}-${Date.now()}`, text: message }]
         : kind === 'upgrade'
-        ? applyTurnEvent(prev, { type: 'upgrade', message, status: 402 })
+        ? applyTurnEvent(prev, { type: 'upgrade', message, status: code ? 403 : 402, ...(code ? { code } : {}) })
         : appendError(prev, message),
     );
   }, []);

@@ -12,7 +12,8 @@ export type ThreadItem =
   | { kind: 'working'; key: string; label: string }
   | { kind: 'receipt'; key: string; verb: string; label: string; link?: string; panel?: PanelTarget; count?: number }
   | { kind: 'confirm'; key: string; messageId: string; tool: string; preview: string; expiresAt: number; state: ConfirmState }
-  | { kind: 'upgrade'; key: string; message: string }
+  | { kind: 'upgrade'; key: string; message: string; code?: string }
+  | { kind: 'limit'; key: string }
   | { kind: 'video_job'; key: string; uploadId: string; outputs: RequestedOutput[]; createdAt: string }
   | { kind: 'job'; key: string; label: string; state: 'ready' | 'failed'; panel?: PanelTarget }
   | { kind: 'error'; key: string; message: string };
@@ -74,7 +75,7 @@ export function itemsFromMessages(messages: PublicMessage[], nowSec: number): Th
           });
           break;
         case 'upgrade':
-          items.push({ kind: 'upgrade', key: m.id, message: e.message });
+          items.push({ kind: 'upgrade', key: m.id, message: e.message, ...(e.code ? { code: e.code } : {}) });
           break;
         case 'video_job':
           items.push({ kind: 'video_job', key: m.id, uploadId: e.uploadId, outputs: e.outputs, createdAt: e.createdAt });
@@ -139,7 +140,10 @@ export function applyTurnEvent(items: ThreadItem[], event: EchoTurnEvent): Threa
         },
       ];
     case 'upgrade':
-      return [...items, { kind: 'upgrade', key: `live-upgrade-${items.length}`, message: event.message }];
+      return [
+        ...items,
+        { kind: 'upgrade', key: `live-upgrade-${items.length}`, message: event.message, ...(event.code ? { code: event.code } : {}) },
+      ];
     case 'error':
       return [...items, { kind: 'error', key: `live-error-${items.length}`, message: event.message }];
     default:

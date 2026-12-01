@@ -120,13 +120,29 @@ export function ConfirmRow({
   );
 }
 
+export const QUOTA_COPY = "You've used your free generations. Upgrade to keep creating.";
+export const DAILY_LIMIT_COPY = "You've reached today's Echo limit. It resets tomorrow.";
+
+/** Out of free uses, or an action the plan does not include. The page for plans is the app's billing page. */
 export function UpgradeRow({ item }: { item: Of<'upgrade'> }) {
   return (
-    <div className="rounded-[12px] border border-je-hair bg-je-item p-3">
-      <p className="text-[14px] text-je-ink">{item.message}</p>
-      <a href="/app/billing" className="mt-2 inline-block text-[13px] font-bold text-je-accent underline underline-offset-2">
-        See plans
+    <div className="rounded-[12px] border border-je-hair bg-je-item p-3" data-testid="upgrade-card">
+      <p className="text-[14px] text-je-ink">{item.code === 'QUOTA_EXCEEDED' ? QUOTA_COPY : item.message}</p>
+      <a
+        href="/app/billing"
+        className="je-grad mt-3 inline-flex h-8 items-center justify-center rounded-[8px] px-3 text-[12px] font-bold text-je-on-grad focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--je-accent)]"
+      >
+        Upgrade
       </a>
+    </div>
+  );
+}
+
+/** Daily chat cap. No button: the only fix is waiting. */
+export function LimitRow() {
+  return (
+    <div className="rounded-[12px] border border-je-hair bg-je-item p-3" data-testid="limit-card">
+      <p className="text-[14px] text-je-ink">{DAILY_LIMIT_COPY}</p>
     </div>
   );
 }

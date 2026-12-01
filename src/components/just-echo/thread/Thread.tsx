@@ -5,7 +5,7 @@ import type { PanelTarget } from '@/lib/just-echo-client';
 import type { ThreadItem } from './thread-model';
 import { api } from '@/lib/api-client';
 import { VideoJobCard } from './VideoJobCard';
-import { ConfirmRow, EchoRow, ErrorRow, JobRow, ReceiptRow, UpgradeRow, UserRow, WorkingRow } from './rows';
+import { ConfirmRow, EchoRow, ErrorRow, JobRow, LimitRow, ReceiptRow, UpgradeRow, UserRow, WorkingRow } from './rows';
 
 const STICK_PX = 80;
 
@@ -73,6 +73,8 @@ export function Thread({ items, onOpenPanel, onConfirm, confirmingId, setDraft }
             return <ConfirmRow key={item.key} item={item} nowSec={nowSec} confirmingId={confirmingId} onConfirm={onConfirm} />;
           case 'upgrade':
             return <UpgradeRow key={item.key} item={item} />;
+          case 'limit':
+            return <LimitRow key={item.key} />;
           case 'video_job':
             return (
               <VideoJobCard

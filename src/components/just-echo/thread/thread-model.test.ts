@@ -53,6 +53,18 @@ describe('thread-model', () => {
     expect(items[2]).toMatchObject({ verb: 'SAVED', label: 'Kit', link: '/k' });
   });
 
+  it('upgrade events keep their code, live and stored', () => {
+    const live = applyTurnEvent([], { type: 'upgrade', message: 'Used up', status: 403, code: 'QUOTA_EXCEEDED' });
+    expect(live).toEqual([{ kind: 'upgrade', key: 'live-upgrade-0', message: 'Used up', code: 'QUOTA_EXCEEDED' }]);
+    const noCode = applyTurnEvent([], { type: 'upgrade', message: 'Needs a plan', status: 402 });
+    expect(noCode[0]).not.toHaveProperty('code');
+    const stored = itemsFromMessages(
+      [msg({ id: 'u', role: 'event', event: { type: 'upgrade', message: 'Used up', status: 403, code: 'QUOTA_EXCEEDED' } })],
+      50,
+    );
+    expect(stored[0]).toMatchObject({ kind: 'upgrade', code: 'QUOTA_EXCEEDED' });
+  });
+
   it('appends streamed text to the live echo item', () => {
     let items: ThreadItem[] = [];
     items = applyTurnEvent(items, { type: 'text', content: '\n\nHel' });
