@@ -151,7 +151,7 @@ export function JustEchoApp() {
     async (file: File, outputs: RequestedOutput[]) => {
       const result = await upload.start(file, outputs);
       if ('error' in result) {
-        conv.appendNotice(result.error === 'upgrade' ? 'upgrade' : 'error', result.message);
+        conv.appendNotice(result.error === 'upgrade' ? 'upgrade' : 'error', result.message, result.code);
         return;
       }
       await conv.refresh(videoRowRef.current);

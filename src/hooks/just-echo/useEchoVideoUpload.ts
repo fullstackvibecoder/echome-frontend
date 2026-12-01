@@ -19,7 +19,7 @@ export const DURATION_HINT = '5 to 30 minutes works best';
 
 export type VideoUploadResult =
   | { uploadId: string; notice?: string }
-  | { error: 'upgrade' | 'limit' | 'failed'; message: string };
+  | { error: 'upgrade' | 'limit' | 'failed'; message: string; code?: string };
 
 export type EchoVideoUploadOptions = {
   /** Resolves the conversation to attach to, creating one first when the Stage is in new mode. */
@@ -45,9 +45,18 @@ function messageOf(err: unknown, fallback: string): string {
   return e?.response?.data?.error?.message ?? e?.message ?? fallback;
 }
 
+function codeOf(err: unknown): string | undefined {
+  const e = err as { response?: { data?: { error?: { code?: string } } } } | null;
+  return e?.response?.data?.error?.code;
+}
+
 function fail(err: unknown): VideoUploadResult {
   const status = statusOf(err);
-  if (status === 402) return { error: 'upgrade', message: 'Echo is part of the paid plans.' };
+  if (status === 402) return { error: 'upgrade', message: 'That needs a paid plan.' };
+  // Out of free generations: the same upgrade card the thread shows.
+  if (status === 403 && codeOf(err) === 'QUOTA_EXCEEDED') {
+    return { error: 'upgrade', message: messageOf(err, 'You have used your free generations.'), code: 'QUOTA_EXCEEDED' };
+  }
   if (status === 403) return { error: 'limit', message: messageOf(err, 'You have reached your limit.') };
   return { error: 'failed', message: messageOf(err, 'The upload did not go through. Try again.') };
 }

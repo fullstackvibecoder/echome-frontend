@@ -52,6 +52,21 @@ describe('just-echo-client', () => {
     expect((caught as JustEchoHttpError).message).toBe(message);
   });
 
+  it('streamTurn carries the error code from the JSON body (429 ECHO_DAILY_LIMIT)', async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 429,
+      json: () => ({ error: { message: 'Today is used up', code: 'ECHO_DAILY_LIMIT' } }),
+    });
+    let caught: unknown;
+    try {
+      for await (const ev of streamTurn('c1', 'hi', null)) void ev;
+    } catch (err) {
+      caught = err;
+    }
+    expect((caught as JustEchoHttpError).code).toBe('ECHO_DAILY_LIMIT');
+  });
+
   it('streamTurn omits panel when null and sends it when set', async () => {
     fetchMock.mockResolvedValue({ ok: true, status: 200, body: null });
     for await (const ev of streamTurn('c1', 'hi', null)) void ev;
