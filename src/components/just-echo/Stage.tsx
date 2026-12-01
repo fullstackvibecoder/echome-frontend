@@ -4,11 +4,12 @@ import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNod
 import { CalendarPlus, Clapperboard, Video } from 'lucide-react';
 import { Button } from '@/components/ds/Button';
 import { Tile } from '@/components/ds/Tile';
-import type { HomeSuggestion, PanelTarget, RequestedOutput } from '@/lib/just-echo-client';
+import type { HomeSuggestion, PanelTarget, RequestedOutput, WhatsNextCard } from '@/lib/just-echo-client';
 import { EchoBox } from './EchoBox';
 import { FirstVisit } from './FirstVisit';
 import { Thread } from './thread/Thread';
 import { hasFinishedResult, type ThreadItem } from './thread/thread-model';
+import { WhatsNext } from './WhatsNext';
 import { NewVideoSuggestion, isKeptHere, markKeptHere } from './NewVideoSuggestion';
 import { findVideoLink } from '@/lib/just-echo/video-link';
 
@@ -16,6 +17,10 @@ export type StageProps = {
   mode: 'new' | 'thread';
   firstName: string | null;
   suggestions: HomeSuggestion[];
+  /** The "What's next" row. When present it replaces the suggestion tiles. */
+  whatsNext?: WhatsNextCard[];
+  /** Reload the home data (after following a creator from a card). */
+  onHomeChanged?: () => void;
   items: ThreadItem[];
   sending: boolean;
   notFound: boolean;
@@ -102,7 +107,7 @@ function partOfDay(): string {
 }
 
 export function Stage(props: StageProps) {
-  const { mode, firstName, suggestions, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew, chipsResetKey, onVideo, videoProgress, videoHint, isNewUser, homeLoading, samplePanelOpen, openPanel, conversationId, onNewWithText, onNewWithVideo } = props;
+  const { mode, firstName, suggestions, whatsNext, onHomeChanged, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew, chipsResetKey, onVideo, videoProgress, videoHint, isNewUser, homeLoading, samplePanelOpen, openPanel, conversationId, onNewWithText, onNewWithVideo } = props;
   const outputsRef = useRef<RequestedOutput[]>([]);
   const narrow = useNarrow();
   // Finished video jobs in this thread, so the composer and the new-video offer know a kit exists.
@@ -200,6 +205,8 @@ export function Stage(props: StageProps) {
   // Greet only when a first name is already known; otherwise the headline stands alone.
   const greeting = firstName ? `${partOfDay()}, ${firstName}.` : null;
 
+  const videoBusy = (videoProgress ?? null) !== null;
+
   function fillTake(label: string) {
     setDraft(`Write my take on "${label}". My angle: `);
     boxRef.current?.focus();
@@ -207,7 +214,8 @@ export function Stage(props: StageProps) {
 
   return (
     <DropZone onFile={dropped}>
-    <div className="flex h-full flex-col items-center justify-center gap-6 overflow-y-auto p-6">
+    <div className="flex h-full flex-col items-center overflow-y-auto p-6">
+    <div className="m-auto flex w-full flex-col items-center gap-6">
       <h1 className="text-center text-[36px] font-black leading-[1.1] tracking-[-0.04em]">
         {greeting && <span className="block">{greeting}</span>}
         <span className="je-grad-text block">What did you talk about today?</span>
@@ -253,13 +261,22 @@ export function Stage(props: StageProps) {
           />
         </div>
       </div>
-      {tiles.length > 0 && (
+      {whatsNext && whatsNext.length > 0 ? (
+        <WhatsNext
+          cards={whatsNext}
+          onOpenPanel={onOpenPanel}
+          onFillTake={fillTake}
+          onRecord={onVideo && !videoBusy ? () => dropRef.current?.click() : undefined}
+          onChanged={() => onHomeChanged?.()}
+        />
+      ) : tiles.length > 0 && (
         <div data-testid="suggestion-tiles" className="grid w-full max-w-[760px] grid-cols-1 gap-3 sm:grid-cols-3">
           {tiles.map((s, i) => (
             <SuggestionTile key={`${s.kind}:${s.id ?? i}`} s={s} onOpenPanel={onOpenPanel} onFillTake={fillTake} />
           ))}
         </div>
       )}
+    </div>
     </div>
     </DropZone>
   );
