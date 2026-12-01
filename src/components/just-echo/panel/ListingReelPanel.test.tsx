@@ -161,12 +161,32 @@ describe('ListingReelPanel', () => {
     expect(m.updateReelProfile).toHaveBeenCalledWith({ brokerage: 'Harbor Realty' });
   });
 
-  it('refund shows with a blocking frame flag and no re-shoots left, and sends refund', async () => {
+  it('refund shows the line, and refund needs confirmation', async () => {
     await open(reelView({ canApprove: false, reshootsLeft: 0, flags: [{ kind: 'frame', shotIndex: 1, atSec: 4, reason: 'Blurry' }] }));
     expect(screen.getByText("We couldn't make a clean clip from these photos.")).toBeTruthy();
-    m.reviseListingReel.mockResolvedValue(reelView({ stage: 'failed', progressLabel: 'Refunded' }));
-    await user().click(screen.getByRole('button', { name: 'Refund this reel' }));
+    m.reviseListingReel.mockResolvedValue(reelView({ stage: 'failed', progressLabel: 'Your reel credit was returned.' }));
+    const u = user();
+    await u.click(screen.getByRole('button', { name: 'Refund this reel' }));
+    expect(m.reviseListingReel).not.toHaveBeenCalled();
+    expect(screen.getByText('Refund this reel? The video will be deleted.')).toBeTruthy();
+    await u.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(m.reviseListingReel).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Refund this reel' })).toBeTruthy();
+    await u.click(screen.getByRole('button', { name: 'Refund this reel' }));
+    await u.click(screen.getByRole('button', { name: 'Yes, refund' }));
     expect(m.reviseListingReel).toHaveBeenCalledWith('r1', { kind: 'refund' });
+    expect(await screen.findByText('Your reel credit was returned.')).toBeTruthy();
+  });
+
+  it('refund cap 409 shows inline', async () => {
+    await open(reelView({ canApprove: false, reshootsLeft: 0, flags: [{ kind: 'frame', shotIndex: 1, atSec: 4, reason: 'Blurry' }] }));
+    const msg = "You've used your refunds for this month. Email support and we'll sort it out.";
+    m.reviseListingReel.mockRejectedValue(new JustEchoHttpError(msg, 409));
+    const u = user();
+    await u.click(screen.getByRole('button', { name: 'Refund this reel' }));
+    await u.click(screen.getByRole('button', { name: 'Yes, refund' }));
+    expect(await screen.findByText(msg)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Refund this reel' })).toBeTruthy();
   });
 
   it('no refund while re-shoots are left', async () => {

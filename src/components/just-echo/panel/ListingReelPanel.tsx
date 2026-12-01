@@ -116,6 +116,7 @@ export function ListingReelPanel({ reelId, refreshKey = 0 }: { reelId: string; r
   const [busy, setBusy] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [addressDraft, setAddressDraft] = useState<string | null>(null);
+  const [refundConfirm, setRefundConfirm] = useState(false);
   const [changeOpen, setChangeOpen] = useState(false);
   const [changeText, setChangeText] = useState('');
   const [fieldDrafts, setFieldDrafts] = useState<Partial<Record<ReelProfileField, string>>>({});
@@ -171,6 +172,7 @@ export function ListingReelPanel({ reelId, refreshKey = 0 }: { reelId: string; r
       apply(await reviseListingReel(reelId, change));
       after?.();
     } catch (err) {
+      if (change.kind === 'refund') setRefundConfirm(false);
       setError(key, errorLine(err));
     } finally {
       setBusy(null);
@@ -271,12 +273,25 @@ export function ListingReelPanel({ reelId, refreshKey = 0 }: { reelId: string; r
             <Button size="sm" disabled={disabledAll} onClick={() => revise(key, { kind: 'remove_shot', shotIndex })}>
               Remove this shot
             </Button>
-            {noReshoots && (
-              <Button size="sm" disabled={disabledAll} onClick={() => revise(key, { kind: 'refund' })}>
+            {noReshoots && !refundConfirm && (
+              <Button size="sm" disabled={disabledAll} onClick={() => setRefundConfirm(true)}>
                 Refund this reel
               </Button>
             )}
           </div>
+          {noReshoots && refundConfirm && (
+            <div className="flex flex-col gap-2">
+              <p className="text-[13px]">Refund this reel? The video will be deleted.</p>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" disabled={disabledAll} onClick={() => revise(key, { kind: 'refund' }, () => setRefundConfirm(false))}>
+                  Yes, refund
+                </Button>
+                <Button size="sm" disabled={disabledAll} onClick={() => setRefundConfirm(false)}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          )}
         </>
       );
     }
