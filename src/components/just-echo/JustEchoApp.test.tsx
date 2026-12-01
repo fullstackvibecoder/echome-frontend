@@ -62,6 +62,8 @@ vi.mock('@/hooks/just-echo/useHomeData', () => ({
   }),
 }));
 
+vi.mock('./thread/KitResultCard', () => ({ KitResultCard: () => <div data-testid="kit-card" /> }));
+
 import { JustEchoApp } from './JustEchoApp';
 
 const UUID = '22222222-2222-4222-8222-222222222222';
@@ -427,5 +429,54 @@ describe('JustEchoApp', () => {
       await user.click(screen.getByRole('button', { name: 'Open the sample kit' }));
       expect(replace).toHaveBeenLastCalledWith('/app?open=sample', { scroll: false });
     });
+  });
+
+  it('Cmd+Shift+O and Ctrl+Shift+O start a new chat', async () => {
+    const user = userEvent.setup();
+    params = new URLSearchParams(`c=${UUID}`);
+    render(<JustEchoApp />);
+    await user.keyboard('{Meta>}{Shift>}o{/Shift}{/Meta}');
+    expect(replace).toHaveBeenLastCalledWith('/app', { scroll: false });
+    replace.mockClear();
+    await user.keyboard('{Control>}{Shift>}O{/Shift}{/Control}');
+    expect(replace).toHaveBeenLastCalledWith('/app', { scroll: false });
+    replace.mockClear();
+    await user.keyboard('{Meta>}o{/Meta}');
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('the sidebar New chat button clears the conversation', async () => {
+    const user = userEvent.setup();
+    params = new URLSearchParams(`c=${UUID}`);
+    const { container } = render(<JustEchoApp />);
+    await user.click(within(container.querySelector('aside') as HTMLElement).getByRole('button', { name: /New chat/ }));
+    expect(replace).toHaveBeenLastCalledWith('/app', { scroll: false });
+  });
+
+  it('the phone header has a New chat icon button next to the menu and calendar', async () => {
+    const user = userEvent.setup();
+    params = new URLSearchParams(`c=${UUID}`);
+    const { container } = render(<JustEchoApp />);
+    const header = container.querySelector('header') as HTMLElement;
+    const names = within(header).getAllByRole('button').map((b) => b.getAttribute('aria-label'));
+    expect(names).toEqual(['Conversations', 'New chat', 'This week']);
+    await user.click(within(header).getByRole('button', { name: 'New chat' }));
+    expect(replace).toHaveBeenLastCalledWith('/app', { scroll: false });
+  });
+
+  it('New chat on the new-video offer carries the link into a fresh conversation', async () => {
+    const user = userEvent.setup();
+    params = new URLSearchParams(`c=${UUID}`);
+    convState.items = [{ kind: 'job', key: 'j', label: 'Kit', state: 'ready', panel: { kind: 'kit', id: 'k1' } }];
+    const { rerender } = render(<JustEchoApp />);
+    const link = 'https://youtu.be/abc123';
+    await user.type(screen.getByRole('textbox'), link);
+    await user.click(within(screen.getByRole('group', { name: 'New video suggestion' })).getByRole('button', { name: 'New chat' }));
+    expect(replace).toHaveBeenLastCalledWith('/app', { scroll: false });
+    expect(send).not.toHaveBeenCalled();
+    params = new URLSearchParams();
+    convState.items = [];
+    rerender(<JustEchoApp />);
+    expect(send).toHaveBeenCalledWith(link);
   });
 });
