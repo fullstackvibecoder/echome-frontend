@@ -146,13 +146,14 @@ test.describe('Just Echo redesign', () => {
     test.skip(!HAS_FIXTURE, 'Fixture missing. Run e2e/fixtures/make-just-echo-fixture.sh');
     test.setTimeout(DONE_TIMEOUT + 60_000);
 
-    await expect(page.getByText(/^Best one · \d+/)).toBeVisible({ timeout: DONE_TIMEOUT });
+    // Since #326 the score sits on the thumbnail and "Best one" is a pill under the first clip.
+    await expect(page.getByText('Best one', { exact: true }).first()).toBeVisible({ timeout: DONE_TIMEOUT });
     await expect(page.getByText('Scored out of 100, best first')).toBeVisible();
 
-    // Badges are "Best one · 87" then plain numbers. Read them in DOM order.
+    // Score badges are plain numbers (durations like 0:42 share the class). Read them in DOM order.
     const badges = await page.locator('.je-mono').allTextContents();
     const scores = badges
-      .map((t) => /^(?:Best one · )?(\d{1,3})$/.exec(t.trim())?.[1])
+      .map((t) => /^(\d{1,3})$/.exec(t.trim())?.[1])
       .filter((s): s is string => !!s)
       .map(Number);
     expect(scores.length).toBeGreaterThan(0);
