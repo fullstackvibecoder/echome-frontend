@@ -8,10 +8,12 @@ vi.mock('../KitResultCard', () => ({
 }));
 
 import { VideoJobCard, stepsFor, MAX_POLL_FAILURES } from '../VideoJobCard';
+import { LEAVE_OK_COPY } from '../video-job-model';
 import { CLIP_POLL_GIVE_UP_MS } from '@/components/echo/EchoClipProgress';
 
-const L1 = 'Listened to your video';
-const L2 = 'Finding your best moments';
+const L0 = 'Getting your video ready';
+const L1 = 'Transcribing';
+const L2 = 'Finding the best moments';
 const L3 = 'Cutting clips with captions';
 const L4 = 'Writing posts, the carousel and the blog';
 
@@ -20,22 +22,25 @@ function reply(upload: Record<string, unknown>, clips: unknown[] = [], contentKi
 }
 
 describe('stepsFor', () => {
-  it('marks step 1 active while transcribing', () => {
-    const s = stepsFor('transcribing', true, true);
-    expect(s.map((x) => x.label)).toEqual([L1, L2, L3, L4]);
-    expect(s.map((x) => x.state)).toEqual(['active', 'waiting', 'waiting', 'waiting']);
+  it('marks the fetch step active while pending, then transcribing', () => {
+    expect(stepsFor('pending', true, true).map((x) => x.label)).toEqual([L0, L1, L2, L3, L4]);
+    expect(stepsFor('pending', true, true).map((x) => x.state)).toEqual(['active', 'waiting', 'waiting', 'waiting', 'waiting']);
+    expect(stepsFor('transcribing', true, true).map((x) => x.state)).toEqual(['done', 'active', 'waiting', 'waiting', 'waiting']);
   });
-  it('marks 1 and 2 done and 3 active while extracting', () => {
-    expect(stepsFor('extracting', true, true).map((x) => x.state)).toEqual(['done', 'done', 'active', 'waiting']);
+  it('says Downloading for a link source', () => {
+    expect(stepsFor('pending', true, true, true)[0].label).toBe('Downloading your video');
+  });
+  it('marks 1 to 3 done and cutting active while extracting', () => {
+    expect(stepsFor('extracting', true, true).map((x) => x.state)).toEqual(['done', 'done', 'done', 'active', 'waiting']);
   });
   it('drops the writing step for a clips-only job', () => {
     const s = stepsFor('extracting', true, false);
-    expect(s.map((x) => x.label)).toEqual([L1, L2, L3]);
+    expect(s.map((x) => x.label)).toEqual([L0, L1, L2, L3]);
   });
   it('drops the clip step when clips were not requested', () => {
     const s = stepsFor('extracting', false, true);
-    expect(s.map((x) => x.label)).toEqual([L1, L2, L4]);
-    expect(s.map((x) => x.state)).toEqual(['done', 'done', 'active']);
+    expect(s.map((x) => x.label)).toEqual([L0, L1, L2, L4]);
+    expect(s.map((x) => x.state)).toEqual(['done', 'done', 'done', 'active']);
   });
 });
 
@@ -52,6 +57,7 @@ describe('VideoJobCard', () => {
     const onRetry = vi.fn().mockResolvedValue(undefined);
     render(<VideoJobCard {...base} onRetry={onRetry} />);
     expect(await screen.findByText('Audio track missing')).toBeTruthy();
+    expect(screen.getByText('We could not clip this video')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
@@ -76,7 +82,7 @@ describe('VideoJobCard', () => {
     get.mockResolvedValue(reply({ status: 'completed' }, [], { id: 'kit1' }));
     const { container } = render(<VideoJobCard {...base} onRetry={vi.fn()} />);
     await act(async () => {});
-    expect(screen.getByText("You can leave. I'll email you when it's done.")).toBeTruthy();
+    expect(screen.getByTestId('leave-ok').textContent).toBe(LEAVE_OK_COPY);
     expect(screen.getByText(L3)).toBeTruthy();
     expect(container.querySelector('img')?.getAttribute('src')).toBe('http://x/t.jpg');
     await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
