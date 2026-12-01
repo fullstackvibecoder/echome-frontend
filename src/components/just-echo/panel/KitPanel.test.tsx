@@ -47,6 +47,27 @@ function emptyKit(requestedOutputs: string[] | null) {
   };
 }
 
+describe('KitPanel partial kits', () => {
+  it('says which output did not finish instead of a silent gap', async () => {
+    const r = kitResponse(null);
+    r.data.kit.contentBlog = '' as never;
+    (r.data as Record<string, unknown>).failedPlatforms = ['blog'];
+    get.mockResolvedValue(r);
+    render(<KitPanel kitId="k1" refreshKey={0} />);
+    expect(await screen.findByTestId('kit-partial-note')).toHaveTextContent("The blog didn't finish. Ask Echo to try it again.");
+    expect(screen.queryByText('Blog')).toBeNull();
+  });
+
+  it('shows no note for a complete kit', async () => {
+    const r = kitResponse(null);
+    (r.data as Record<string, unknown>).failedPlatforms = [];
+    get.mockResolvedValue(r);
+    render(<KitPanel kitId="k1" refreshKey={0} />);
+    expect(await screen.findByText('Clip one')).toBeInTheDocument();
+    expect(screen.queryByTestId('kit-partial-note')).toBeNull();
+  });
+});
+
 describe('KitPanel', () => {
   it('kit_panel_null_requested_outputs_shows_all', async () => {
     get.mockResolvedValue(kitResponse(null));

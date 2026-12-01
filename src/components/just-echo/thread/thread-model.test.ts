@@ -214,3 +214,22 @@ describe('clip start receipt becomes the live job row', () => {
     expect(items[0]).toMatchObject({ kind: 'video_job', uploadId: 'u9' });
   });
 });
+
+describe('partial kit job_done', () => {
+  const partialEvent = {
+    type: 'job_done' as const, jobType: 'generation' as const, jobId: 'g1', state: 'ready' as const, label: 'Kit',
+    panel: { kind: 'kit' as const, id: 'k1' },
+    partial: { platforms: ['blog'], note: "The blog didn't finish. Ask Echo to try it again." },
+  };
+
+  it('carries the note onto the job item', () => {
+    const items = itemsFromMessages([msg({ id: 'p', role: 'event', event: partialEvent })], 0);
+    expect(items[0]).toMatchObject({ kind: 'job', state: 'ready', note: "The blog didn't finish. Ask Echo to try it again." });
+  });
+
+  it('a complete kit has no note', () => {
+    const whole = { ...partialEvent, partial: undefined };
+    const items = itemsFromMessages([msg({ id: 'p', role: 'event', event: whole })], 0);
+    expect(items[0]).not.toHaveProperty('note');
+  });
+});
