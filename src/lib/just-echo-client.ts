@@ -263,7 +263,8 @@ export async function* streamTurn(
   }
 
   if (!response.body) return;
-  yield* readSSE<EchoTurnEvent>(response.body);
+  // The server emits the conversation title after 'done', so read to the end of the stream.
+  yield* readSSE<EchoTurnEvent>(response.body, { untilClose: true });
 }
 
 /**

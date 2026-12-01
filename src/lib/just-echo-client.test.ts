@@ -52,6 +52,20 @@ describe('just-echo-client', () => {
     expect((caught as JustEchoHttpError).message).toBe(message);
   });
 
+  it('streamTurn yields a title frame that arrives after done', async () => {
+    const enc = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(enc.encode('data: {"type":"done"}\n\ndata: {"type":"title","title":"Rate hike talk"}\n\n'));
+        c.close();
+      },
+    });
+    fetchMock.mockResolvedValue({ ok: true, status: 200, body });
+    const seen: unknown[] = [];
+    for await (const ev of streamTurn('c1', 'hi', null)) seen.push(ev);
+    expect(seen).toEqual([{ type: 'done' }, { type: 'title', title: 'Rate hike talk' }]);
+  });
+
   it('streamTurn carries the error code from the JSON body (429 ECHO_DAILY_LIMIT)', async () => {
     fetchMock.mockResolvedValue({
       ok: false,

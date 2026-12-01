@@ -584,3 +584,31 @@ describe('useConversation onJobDone', () => {
     expect(cb.onJobDone).not.toHaveBeenCalled();
   });
 });
+
+describe('useConversation first turn of a new conversation', () => {
+  it('keeps the turn live through created, panel, done, then a title after done', async () => {
+    vi.mocked(streamTurn).mockReturnValue(
+      events([
+        { type: 'tool_start', toolCallId: 't1', tool: 'get_voice_brief' } as EchoTurnEvent,
+        { type: 'tool_done', toolCallId: 't1', receipt: { verb: 'Read', label: 'voice brief' } } as EchoTurnEvent,
+        { type: 'panel', toolCallId: 't1', target: { kind: 'voice' } },
+        { type: 'text', content: 'Here you go.' },
+        { type: 'done' },
+        { type: 'title', title: 'LinkedIn post on rate hikes' },
+      ]),
+    );
+    const cb = { onCreated: vi.fn(), onPanel: vi.fn(), onTitle: vi.fn(), onTurnDone: vi.fn() };
+    // Like the app: the parent adopts the created id, and the panel event changes the URL.
+    const { result, rerender } = renderHook(
+      (props: { id: string | null }) => useConversation({ conversationId: props.id, panel: null, ...cb }),
+      { initialProps: { id: null as string | null } },
+    );
+    cb.onCreated.mockImplementation((id: string) => rerender({ id }));
+    cb.onPanel.mockImplementation(() => rerender({ id: 'new1' }));
+    await act(async () => {
+      await result.current.send('Write me a LinkedIn post. Make it now.');
+    });
+    expect(cb.onTitle).toHaveBeenCalledWith('new1', 'LinkedIn post on rate hikes');
+    expect(cb.onTurnDone).toHaveBeenCalledTimes(1);
+  });
+});

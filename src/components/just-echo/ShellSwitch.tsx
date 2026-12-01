@@ -8,7 +8,7 @@ import { useJustEchoAccess } from '@/hooks/just-echo/useJustEchoAccess';
 
 const JustEchoApp = dynamic(() => import('./JustEchoApp').then((m) => m.JustEchoApp), {
   ssr: false,
-  loading: () => <div data-je-theme="dark" className="je je-canvas min-h-screen" aria-hidden="true" />,
+  loading: () => <div className="je je-canvas min-h-screen" aria-hidden="true" />,
 });
 
 // The new shell only understands these. Any other key (topic, transfer,
@@ -31,7 +31,7 @@ export function ShellSwitch({ children }: { children: ReactNode }) {
 
   if (shellRoute && access === 'on') return <JustEchoApp />;
   if (shellRoute && access === 'loading') {
-    return <div data-je-theme="dark" className="je je-canvas min-h-screen" aria-hidden="true" />;
+    return <div className="je je-canvas min-h-screen" aria-hidden="true" />;
   }
   return <>{children}</>;
 }
