@@ -15,11 +15,14 @@ export function ClipList({
   uploadId,
   kitId,
   instagramCaption,
+  readOnly,
 }: {
   clips: VideoClip[];
   uploadId?: string;
   kitId?: string;
   instagramCaption?: string;
+  /** Clips that are still being made: cards show, but the editor stays closed. */
+  readOnly?: boolean;
 }) {
   const [active, setActive] = useState<VideoClip | null>(null);
   const [exportingId, setExportingId] = useState<string | null>(null);
@@ -36,7 +39,9 @@ export function ClipList({
             aspectRatio="4/5"
             platform="clip"
             variant="visual"
-            onClick={() => setActive(clip)}
+            onClick={() => {
+              if (!readOnly) setActive(clip);
+            }}
             overlay={
               <ClipCaptionLayer
                 currentTime={null}

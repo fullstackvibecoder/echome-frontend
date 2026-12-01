@@ -1,39 +1,41 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import { api } from '@/lib/api-client';
 import { ClipList } from './ClipList';
 import { PanelNote } from './PanelSection';
-import { usePanelData } from './usePanelData';
-
-type UploadData = Awaited<ReturnType<typeof api.clips.get>>['data'];
+import { useVideoJob } from '../thread/useVideoJob';
+import { VideoJobPanelView } from '../thread/VideoJobPanelView';
 
 /** The panel id for clips is the upload id (from make_clips_from_video). */
 export function ClipsPanel({ uploadId, refreshKey }: { uploadId: string; refreshKey: number }) {
-  const { data, loading, error } = usePanelData<UploadData>(
-    async () => {
-      const r = await api.clips.get(uploadId);
-      if (!r.success) throw new Error('clips');
-      return r.data;
-    },
-    uploadId,
-    refreshKey,
-    (d) => !!d.upload && d.upload.status !== 'completed' && d.upload.status !== 'failed',
-  );
+  const job = useVideoJob(uploadId);
+  const { restart } = job;
 
-  if (loading && !data) return <PanelNote>Loading...</PanelNote>;
-  if (error && !data) return <PanelNote>Could not load these clips.</PanelNote>;
-  if (!data) return null;
+  // Echo finished a tool: look again.
+  const firstKey = useRef(refreshKey);
+  useEffect(() => {
+    if (refreshKey !== firstKey.current) restart();
+  }, [refreshKey, restart]);
 
-  const { upload, clips, contentKit } = data;
-  if (clips.length === 0) {
-    const working = upload && upload.status !== 'completed' && upload.status !== 'failed';
+  const { upload, clips, kitId } = job;
+  if (!upload) {
+    return <PanelNote>{job.stalled ? 'Could not load these clips.' : 'Loading...'}</PanelNote>;
+  }
+
+  if (upload.status !== 'completed') {
+    // Running or failed: the full progress view, with clips as they land.
     return (
-      <PanelNote>
-        {working
-          ? upload.statusMessage || 'Echo is finding your clips. They show up here when they are ready.'
-          : upload?.statusMessage || 'No clips yet.'}
-      </PanelNote>
+      <VideoJobPanelView
+        job={job}
+        onRetry={async () => {
+          await api.clips.process(uploadId, {});
+        }}
+        onRestarted={restart}
+      />
     );
   }
-  return <ClipList clips={clips} uploadId={uploadId} kitId={contentKit?.id} />;
+
+  if (clips.length === 0) return <PanelNote>{upload.statusMessage || 'No clips yet.'}</PanelNote>;
+  return <ClipList clips={clips} uploadId={uploadId} kitId={kitId ?? undefined} />;
 }

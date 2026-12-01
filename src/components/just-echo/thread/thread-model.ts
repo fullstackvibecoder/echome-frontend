@@ -46,12 +46,20 @@ export function collapseReceipts(items: ThreadItem[]): ThreadItem[] {
   return out;
 }
 
+/** The receipt Echo shows for a started clip job: it becomes the live job row. */
+export function isClipStartReceipt(verb: string, panel?: PanelTarget): panel is PanelTarget & { id: string } {
+  return verb.toUpperCase() === 'STARTED' && panel?.kind === 'clips' && !!panel.id;
+}
+
 export function itemsFromMessages(messages: PublicMessage[], nowSec: number): ThreadItem[] {
   void nowSec; // expiry is derived at render time via effectiveConfirmState
   const items: ThreadItem[] = [];
   // The video_job card is the single card for an upload, so its job_done is not shown separately.
   const videoUploads = new Set<string>();
-  for (const m of messages) if (m.event?.type === 'video_job') videoUploads.add(m.event.uploadId);
+  for (const m of messages) {
+    if (m.event?.type === 'video_job') videoUploads.add(m.event.uploadId);
+    if (m.event?.type === 'receipt' && isClipStartReceipt(m.event.verb, m.event.panel)) videoUploads.add(m.event.panel.id);
+  }
   for (const m of messages) {
     if (m.role === 'user') {
       if (m.content) items.push({ kind: 'user', key: m.id, text: m.content });
@@ -61,6 +69,11 @@ export function itemsFromMessages(messages: PublicMessage[], nowSec: number): Th
       const e = m.event;
       switch (e.type) {
         case 'receipt':
+          if (isClipStartReceipt(e.verb, e.panel)) {
+            // A clip job started from a link: the same live row as an uploaded video. Everything is made (outputs []).
+            items.push({ kind: 'video_job', key: m.id, uploadId: e.panel.id, outputs: [], createdAt: m.createdAt });
+            break;
+          }
           items.push({ kind: 'receipt', key: m.id, verb: e.verb, label: e.label, link: e.link, panel: e.panel });
           break;
         case 'confirm':
@@ -120,7 +133,13 @@ export function applyTurnEvent(items: ThreadItem[], event: EchoTurnEvent): Threa
     }
     case 'panel': {
       const key = `live-tool-${event.toolCallId}`;
-      return items.map((i) => (i.kind === 'receipt' && i.key === key ? { ...i, panel: event.target } : i));
+      return items.map((i): ThreadItem => {
+        if (i.kind !== 'receipt' || i.key !== key) return i;
+        if (isClipStartReceipt(i.verb, event.target)) {
+          return { kind: 'video_job', key, uploadId: event.target.id, outputs: [], createdAt: new Date().toISOString() };
+        }
+        return { ...i, panel: event.target };
+      });
     }
     case 'confirm_pending':
       return [

@@ -186,3 +186,31 @@ describe('thread-model video_job', () => {
     expect(items.map((i) => i.kind)).toEqual(['video_job', 'job']);
   });
 });
+
+describe('clip start receipt becomes the live job row', () => {
+  const started = { type: 'receipt' as const, verb: 'STARTED', label: 'clips from video link', panel: { kind: 'clips' as const, id: 'u9' } };
+
+  it('stored: the STARTED receipt is a video_job, and the later job_done for it is folded in', () => {
+    const items = itemsFromMessages(
+      [
+        msg({ id: 'r', role: 'event', event: started }),
+        msg({ id: 'd', role: 'event', event: { type: 'job_done', jobType: 'video', jobId: 'u9', state: 'ready', label: 'Clips' } }),
+      ],
+      0,
+    );
+    expect(items).toEqual([{ kind: 'video_job', key: 'r', uploadId: 'u9', outputs: [], createdAt: '2026-11-27T00:00:00Z' }]);
+  });
+
+  it('a receipt for something else stays a receipt', () => {
+    const items = itemsFromMessages([msg({ id: 'r', role: 'event', event: { ...started, verb: 'FETCHED' } })], 0);
+    expect(items[0].kind).toBe('receipt');
+  });
+
+  it('live: the panel event converts the receipt', () => {
+    let items = applyTurnEvent([], { type: 'tool_start', toolCallId: 't1', summary: 'Starting clips' } as never);
+    items = applyTurnEvent(items, { type: 'tool_done', toolCallId: 't1', receipt: { verb: 'STARTED', label: 'clips from video link' } } as never);
+    expect(items[0].kind).toBe('receipt');
+    items = applyTurnEvent(items, { type: 'panel', toolCallId: 't1', target: { kind: 'clips', id: 'u9' } });
+    expect(items[0]).toMatchObject({ kind: 'video_job', uploadId: 'u9' });
+  });
+});

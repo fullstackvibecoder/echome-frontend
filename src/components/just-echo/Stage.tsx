@@ -36,6 +36,8 @@ export type StageProps = {
   homeLoading?: boolean;
   /** The sample panel is open beside the chat. */
   samplePanelOpen?: boolean;
+  /** The panel open beside the thread, so a job row can stay compact. */
+  openPanel?: PanelTarget | null;
 };
 
 function DropZone({ onFile, children }: { onFile?: (file: File) => void; children: ReactNode }) {
@@ -74,7 +76,7 @@ function partOfDay(): string {
 }
 
 export function Stage(props: StageProps) {
-  const { mode, firstName, suggestions, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew, chipsResetKey, onVideo, videoProgress, videoHint, isNewUser, homeLoading, samplePanelOpen } = props;
+  const { mode, firstName, suggestions, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew, chipsResetKey, onVideo, videoProgress, videoHint, isNewUser, homeLoading, samplePanelOpen, openPanel } = props;
   const outputsRef = useRef<RequestedOutput[]>([]);
   const dropped = onVideo ? (file: File) => onVideo(file, outputsRef.current) : undefined;
   const videoProps = { onAttachVideo: onVideo, videoProgress, videoHint, outputsRef };
@@ -96,7 +98,7 @@ export function Stage(props: StageProps) {
       <DropZone onFile={dropped}>
         <div className="flex h-full min-h-0 flex-col">
           <div className="min-h-0 flex-1">
-            <Thread items={items} onOpenPanel={onOpenPanel} onConfirm={onConfirm} confirmingId={confirmingId} setDraft={setDraft} />
+            <Thread items={items} onOpenPanel={onOpenPanel} onConfirm={onConfirm} confirmingId={confirmingId} setDraft={setDraft} openPanel={openPanel} uploadProgress={videoProgress ?? null} />
           </div>
           <div className="p-4">
             <EchoBox onSend={onSend} disabled={sending} placeholder="Steer it..." autoFocus value={draft} onChange={setDraft} resetKey={chipsResetKey} {...videoProps} />

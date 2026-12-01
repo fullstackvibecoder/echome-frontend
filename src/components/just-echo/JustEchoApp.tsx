@@ -200,11 +200,15 @@ export function JustEchoApp() {
         return;
       }
       await conv.refresh(videoRowRef.current);
+      // On a wide screen the full progress view opens beside the thread. On a phone it would cover the chat.
+      if (typeof window !== 'undefined' && window.matchMedia?.('(min-width: 1280px)').matches) {
+        openPanel({ kind: 'clips', id: result.uploadId });
+      }
       if (result.notice) conv.appendNotice('info', result.notice);
       void list.refresh();
       void home.refresh();
     },
-    [upload, conv, list, home],
+    [upload, conv, list, home, openPanel],
   );
 
   const startNew = useCallback(() => {
@@ -307,6 +311,7 @@ export function JustEchoApp() {
             isNewUser={home.data?.isNewUser === true}
             homeLoading={home.loading && !home.data}
             samplePanelOpen={sidePanel?.kind === 'sample'}
+            openPanel={panel}
           />
         </main>
 
