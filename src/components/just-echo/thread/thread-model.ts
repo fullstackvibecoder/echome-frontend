@@ -15,6 +15,7 @@ export type ThreadItem =
   | { kind: 'upgrade'; key: string; message: string; code?: string }
   | { kind: 'limit'; key: string }
   | { kind: 'video_job'; key: string; uploadId: string; outputs: RequestedOutput[]; createdAt: string }
+  | { kind: 'listing_reel_job'; key: string; reelId: string; createdAt: string }
   | { kind: 'job'; key: string; label: string; state: 'ready' | 'failed'; panel?: PanelTarget; note?: string }
   | { kind: 'error'; key: string; message: string };
 
@@ -92,6 +93,9 @@ export function itemsFromMessages(messages: PublicMessage[], nowSec: number): Th
           break;
         case 'video_job':
           items.push({ kind: 'video_job', key: m.id, uploadId: e.uploadId, outputs: e.outputs, createdAt: e.createdAt });
+          break;
+        case 'listing_reel_job':
+          items.push({ kind: 'listing_reel_job', key: m.id, reelId: e.reelId, createdAt: e.createdAt });
           break;
         case 'job_done':
           if (e.jobType === 'video' && videoUploads.has(e.jobId)) break;

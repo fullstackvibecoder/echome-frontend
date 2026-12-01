@@ -6,6 +6,7 @@ import { endsWithFinishedResult, type ThreadItem } from './thread-model';
 import { AfterResultRow } from './AfterResultRow';
 import { api } from '@/lib/api-client';
 import { VideoJobCard } from './VideoJobCard';
+import { ListingReelJobCard } from './ListingReelJobCard';
 import { JobBar, LeaveLine } from './VideoJobParts';
 import { ConfirmRow, EchoRow, ErrorRow, JobRow, LimitRow, ReceiptRow, UpgradeRow, UserRow, WorkingRow } from './rows';
 
@@ -105,6 +106,8 @@ export function Thread({ items, onOpenPanel, onConfirm, confirmingId, setDraft, 
                 }}
               />
             );
+          case 'listing_reel_job':
+            return <ListingReelJobCard key={item.key} reelId={item.reelId} onOpenPanel={onOpenPanel} />;
           case 'job':
             return <JobRow key={item.key} item={item} onOpenPanel={onOpenPanel} setDraft={setDraft} />;
           case 'error':

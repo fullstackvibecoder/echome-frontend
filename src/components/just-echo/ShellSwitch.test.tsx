@@ -4,9 +4,11 @@ import { render, screen } from '@testing-library/react';
 
 let pathname = '/app';
 let params = new URLSearchParams();
+const replace = vi.fn();
 vi.mock('next/navigation', () => ({
   usePathname: () => pathname,
   useSearchParams: () => params,
+  useRouter: () => ({ replace }),
 }));
 let user: { id: string } | null = { id: 'u1' };
 let authLoading = false;
@@ -38,6 +40,7 @@ describe('ShellSwitch', () => {
     lastAccess = null;
     access = 'on';
     accessSpy.mockClear();
+    replace.mockClear();
   });
 
   it('renders JustEchoApp on /app when on', () => {
@@ -50,6 +53,20 @@ describe('ShellSwitch', () => {
     params = new URLSearchParams('c=abc&open=kit');
     render(<ShellSwitch>{classic}</ShellSwitch>);
     expect(screen.getByTestId('je-app')).toBeInTheDocument();
+  });
+
+  it('treats the purchase link /app?reels=1 as the Echo shell and strips the param', () => {
+    params = new URLSearchParams('reels=1');
+    render(<ShellSwitch>{classic}</ShellSwitch>);
+    expect(screen.getByTestId('je-app')).toBeInTheDocument();
+    expect(screen.queryByTestId('classic')).toBeNull();
+    expect(replace).toHaveBeenCalledWith('/app', { scroll: false });
+  });
+
+  it('keeps other shell params when stripping reels', () => {
+    params = new URLSearchParams('c=abc&reels=1');
+    render(<ShellSwitch>{classic}</ShellSwitch>);
+    expect(replace).toHaveBeenCalledWith('/app?c=abc', { scroll: false });
   });
 
   it('renders the classic children on /app/library even when on', () => {
