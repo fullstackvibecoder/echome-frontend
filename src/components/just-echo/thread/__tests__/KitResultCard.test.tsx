@@ -44,7 +44,8 @@ describe('KitResultCard', () => {
       kitResponse({ clips: [clip('a', 72, { selectionReason: '' }), clip('b', 88, { selectionReason: 'A clear rule with a real example.' }), clip('c', null)] }),
     );
     render(<KitResultCard kitId="k1" onOpenPanel={vi.fn()} />);
-    expect(await screen.findByText('Best one · 88')).toBeTruthy();
+    expect(await screen.findByText('Best one')).toBeTruthy();
+    expect(screen.getByText('88')).toBeTruthy();
     expect(screen.getByText('72')).toBeTruthy();
     expect(screen.getByText('A clear rule with a real example.')).toBeTruthy();
     expect(screen.getByText('3 clips')).toBeTruthy();
@@ -102,6 +103,7 @@ describe('KitResultView read only', () => {
     );
     expect(screen.queryByRole('button', { name: 'Schedule it this week' })).toBeNull();
     expect(screen.queryByText('Try saying')).toBeNull();
-    expect(screen.getByText('Best one · 88')).toBeTruthy();
+    expect(screen.getByText('Best one')).toBeTruthy();
+    expect(screen.getByText('88')).toBeTruthy();
   });
 });

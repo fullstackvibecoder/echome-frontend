@@ -27,6 +27,8 @@ type ConvOpts = {
   panel: unknown;
   onCreated: (id: string) => void;
   onPanel: (t: unknown) => void;
+  onTitle: (id: string, title: string) => void;
+  onJobDone?: () => void;
 };
 let lastOpts: ConvOpts | null = null;
 let convState = { items: [] as unknown[], loading: false, sending: false, notFound: false, confirmingId: null as string | null };
@@ -39,16 +41,20 @@ vi.mock('@/hooks/just-echo/useConversation', () => ({
     return { ...convState, send: (t: string) => { send(t); o.onCreated('11111111-1111-4111-8111-111111111111'); return sendDeferred ?? Promise.resolve(sendResult); }, confirm: vi.fn() };
   },
 }));
+const setTitle = vi.fn();
+const listRefresh = vi.fn();
+let listConversations: Array<{ id: string; title: string | null; updatedAt: string; thumbnailUrl: null; jobRunning: boolean }> = [];
 vi.mock('@/hooks/just-echo/useConversationList', () => ({
-  useConversationList: () => ({ conversations: [], loading: false, error: false, refresh: vi.fn(), setTitle: vi.fn() }),
+  useConversationList: () => ({ conversations: listConversations, loading: false, error: false, refresh: listRefresh, setTitle }),
 }));
+const homeRefresh = vi.fn();
 let isNewUser = false;
 vi.mock('@/hooks/just-echo/useHomeData', () => ({
   useHomeData: () => ({
     data: { isNewUser, justEcho: true, week: null, nextUp: null, ready: { items: [] }, knowledge: null, suggestions: [] },
     loading: false,
     error: false,
-    refresh: vi.fn(),
+    refresh: homeRefresh,
   }),
 }));
 
@@ -64,6 +70,10 @@ beforeEach(() => {
   params = new URLSearchParams();
   lastOpts = null;
   isNewUser = false;
+  setTitle.mockReset();
+  listRefresh.mockReset();
+  homeRefresh.mockReset();
+  listConversations = [];
   convState = { items: [], loading: false, sending: false, notFound: false, confirmingId: null };
 });
 
@@ -252,5 +262,28 @@ describe('JustEchoApp', () => {
     render(<JustEchoApp />);
     await user.click(screen.getByRole('button', { name: 'Make your own' }));
     await vi.waitFor(() => expect(document.activeElement).toBe(document.querySelector('[data-echo-input]')));
+  });
+
+  it('routes the title event to the sidebar list', () => {
+    render(<JustEchoApp />);
+    act(() => lastOpts?.onTitle('c1', 'Rate hike talk'));
+    expect(setTitle).toHaveBeenCalledWith('c1', 'Rate hike talk');
+  });
+
+  it('refreshes the this-week panel and the list when a job in the open thread finishes', () => {
+    render(<JustEchoApp />);
+    act(() => lastOpts?.onJobDone?.());
+    expect(homeRefresh).toHaveBeenCalledTimes(1);
+    expect(listRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes the this-week panel when the list stops showing a running job', () => {
+    const row = (jobRunning: boolean) => [{ id: 'a', title: 'A', updatedAt: '', thumbnailUrl: null, jobRunning }];
+    listConversations = row(true);
+    const { rerender } = render(<JustEchoApp />);
+    expect(homeRefresh).not.toHaveBeenCalled();
+    listConversations = row(false);
+    rerender(<JustEchoApp />);
+    expect(homeRefresh).toHaveBeenCalledTimes(1);
   });
 });

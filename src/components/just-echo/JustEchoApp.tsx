@@ -120,11 +120,29 @@ export function JustEchoApp() {
     onPanel: openPanel,
     onTitle: list.setTitle,
     onToolDone: () => setPanelRefresh((n) => n + 1),
+    onJobDone: () => {
+      setPanelRefresh((n) => n + 1);
+      void list.refresh();
+      void home.refresh();
+    },
     onTurnDone: () => {
       void list.refresh();
       void home.refresh();
     },
   });
+
+  // A job running in any conversation finished (the list polls only while one runs):
+  // refresh the "this week" panel and any open kit panel.
+  const anyJobRunning = list.conversations.some((c) => c.jobRunning);
+  const wasJobRunning = useRef(false);
+  const refreshHome = home.refresh;
+  useEffect(() => {
+    if (wasJobRunning.current && !anyJobRunning) {
+      setPanelRefresh((n) => n + 1);
+      void refreshHome();
+    }
+    wasJobRunning.current = anyJobRunning;
+  }, [anyJobRunning, refreshHome]);
 
   // Clear the box as soon as a message goes out. If it failed before Echo
   // streamed anything, put the text back, but only into a box still left empty.

@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('@/lib/just-echo-client', () => ({ getJustEchoAccess: vi.fn() }));
 
 import { getJustEchoAccess } from '@/lib/just-echo-client';
-import { useJustEchoAccess } from './useJustEchoAccess';
+import { readLastAccess, useJustEchoAccess } from './useJustEchoAccess';
 
 describe('useJustEchoAccess', () => {
   beforeEach(() => {
@@ -76,5 +76,14 @@ describe('useJustEchoAccess', () => {
     rerender({ id: 'u2' });
     expect(result.current).toBe('off');
     await waitFor(() => expect(getJustEchoAccess).toHaveBeenCalledTimes(2));
+  });
+
+  it('remembers the last decision for the loading screen', async () => {
+    vi.mocked(getJustEchoAccess).mockResolvedValue(true);
+    const { result } = renderHook(() => useJustEchoAccess('u1'));
+    await waitFor(() => expect(result.current).toBe('on'));
+    expect(readLastAccess()).toBe('on');
+    localStorage.clear();
+    expect(readLastAccess()).toBeNull();
   });
 });
