@@ -6,6 +6,7 @@ import ClipEditorModal from '@/components/content-kit/ClipEditorModal';
 import { ExportProgressModal } from '@/components/ExportProgressModal';
 import type { VideoClip } from '@/lib/api-client';
 import type { CaptionStylePreset } from '@/lib/caption-parser';
+import { ClipCaptionLayer } from '../thread/ClipCaptionLayer';
 import { DEFAULT_CAPTIONS_ENABLED, downloadClip } from '@/lib/clips/download-clip';
 
 /** The classic clip cards plus the classic clip editor, scoped to one upload. */
@@ -36,6 +37,18 @@ export function ClipList({
             platform="clip"
             variant="visual"
             onClick={() => setActive(clip)}
+            overlay={
+              <ClipCaptionLayer
+                currentTime={null}
+                clip={{
+                  captionUrl: clip.captionUrl,
+                  captionStyle: clip.captionStyle,
+                  captionPosition: clip.captionPosition,
+                  captionsBurnedIn: clip.captionsBurnedIn,
+                  hasCaptions: clip.hasCaptions,
+                }}
+              />
+            }
           />
         ))}
       </div>
