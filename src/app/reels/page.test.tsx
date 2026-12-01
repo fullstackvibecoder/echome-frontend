@@ -51,6 +51,13 @@ async function renderPage() {
 }
 
 describe('/reels buy page', () => {
+  it('says 1 reel, not 1 reels', async () => {
+    getReelPacks.mockResolvedValue([{ id: 'pack_1', reels: 1, available: false }]);
+    render(<ReelsPage />);
+    expect(await screen.findByText('1 reel')).toBeInTheDocument();
+    expect(screen.queryByText('1 reels')).not.toBeInTheDocument();
+  });
+
   it('renders packs from api', async () => {
     await renderPage();
     expect(screen.getByRole('heading', { level: 1, name: 'Listing photos in. A story reel out.' })).toBeInTheDocument();

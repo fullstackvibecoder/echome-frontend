@@ -25,6 +25,8 @@ function errorLine(err: unknown): string {
   return 'Something went wrong. Try again.';
 }
 
+const reelsLabel = (n: number) => `${n} ${n === 1 ? 'reel' : 'reels'}`;
+
 export default function ReelsBuyContent() {
   const searchParams = useSearchParams();
   const wantedPack = searchParams?.get('pack') ?? null;
@@ -171,9 +173,9 @@ export default function ReelsBuyContent() {
                           disabled={!buyable}
                           onChange={() => setPicked(p.id)}
                           className="sr-only"
-                          aria-label={`${p.reels} reels`}
+                          aria-label={reelsLabel(p.reels)}
                         />
-                        <span className="block text-lg font-bold">{p.reels} reels</span>
+                        <span className="block text-lg font-bold">{reelsLabel(p.reels)}</span>
                         {buyable && p.price ? (
                           <>
                             <span className="mt-1 block text-2xl font-extrabold">{money(p.price.amount, p.price.currency)}</span>
@@ -236,7 +238,7 @@ export default function ReelsBuyContent() {
               disabled={busy || !selected || !priced(selected) || authLoading}
               className="mt-6 w-full rounded-full bg-gradient-to-r from-primary to-primary-dark px-6 py-3.5 text-base font-bold text-white shadow-lg shadow-primary/30 transition disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
             >
-              {busy ? 'Opening checkout...' : selected && priced(selected) ? `Buy ${selected.reels} reels` : 'Buy'}
+              {busy ? 'Opening checkout...' : selected && priced(selected) ? `Buy ${reelsLabel(selected.reels)}` : 'Buy'}
             </button>
           </div>
 
