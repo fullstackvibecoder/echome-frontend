@@ -10,7 +10,7 @@ describe('LinkGuidance', () => {
 
   it('shows the source hint when the paste-a-link card was clicked (Zoom hidden by default)', () => {
     render(<LinkGuidance inputText="" hintActive={true} />);
-    expect(screen.getByTestId('link-guidance').textContent).toContain('YouTube, Instagram, Loom, and Vimeo');
+    expect(screen.getByTestId('link-guidance').textContent).toContain('YouTube, Instagram, Loom, Vimeo, and Google Drive');
     expect(screen.getByTestId('link-guidance').textContent).not.toContain('Zoom');
   });
 

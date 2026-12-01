@@ -17,6 +17,7 @@ import { track } from '@/lib/telemetry';
 import { readMode, isModeActive, platformsForMode } from '@/lib/mode';
 import { Upload, Download, Headphones, Brain, Scissors, MessageSquareText, Sparkles, CheckCircle, ShieldCheck, Loader2, ArrowLeft, X, type LucideIcon } from 'lucide-react';
 import { ZoomPasswordModal } from './ZoomPasswordModal';
+import { isDriveFolderUrl, DRIVE_FOLDER_MESSAGE } from '@/lib/url-platform';
 import { isZoomImportEnabled, ZOOM_URL_RE, ZOOM_IMPORT_DISABLED_MESSAGE } from '@/lib/flags';
 import UnifiedCreateInput from './UnifiedCreateInput';
 import { takeEchoHandoff } from '@/components/echo/file-handoff';
@@ -1451,7 +1452,7 @@ export function GenerationForm({
         return;
       }
       if (!url || !isValidUrl(url)) {
-        setUrlError('Please enter a valid video URL (YouTube, Loom, Vimeo, or Instagram)');
+        setUrlError(isDriveFolderUrl(url) ? DRIVE_FOLDER_MESSAGE : 'Please enter a valid video URL (YouTube, Loom, Vimeo, Google Drive, or Instagram)');
         return;
       }
 
@@ -1606,6 +1607,8 @@ export function GenerationForm({
       /^(https?:\/\/)?(www\.)?instagram\.com\/(reel|p)\//, // Instagram
       /^(https?:\/\/)?(www\.)?vimeo\.com\/\d+/, // Vimeo
       /^(https?:\/\/)?(www\.)?loom\.com\/share\//, // Loom
+      /^https?:\/\/drive\.google\.com\/(file\/(u\/\d+\/)?d\/|open\?|uc\?)/, // Google Drive file (Anyone with the link)
+      /^https?:\/\/drive\.usercontent\.google\.com\/download\?/, // Google Drive direct
       // Zoom cloud recordings (incl. regional subdomains, e.g. us06web.zoom.us).
       // Excluded while Zoom import is hidden (see src/lib/flags.ts) so a
       // pasted Zoom link isn't treated as a valid, submittable video URL.
@@ -1913,7 +1916,7 @@ export function GenerationForm({
                           type="url"
                           value={videoUrl}
                           onChange={(e) => { setVideoUrl(e.target.value); setUrlError(null); }}
-                          placeholder={isZoomImportEnabled() ? 'YouTube, Loom, Zoom, Vimeo, TikTok, Riverside...' : 'YouTube, Loom, Vimeo, TikTok, Riverside...'}
+                          placeholder={isZoomImportEnabled() ? 'YouTube, Loom, Zoom, Vimeo, Google Drive, TikTok...' : 'YouTube, Loom, Vimeo, Google Drive, TikTok...'}
                           className="flex-1 px-3 py-2 rounded-lg bg-card border border-border text-white text-sm placeholder:text-gray-500 focus:border-accent focus:outline-none"
                         />
                         <button

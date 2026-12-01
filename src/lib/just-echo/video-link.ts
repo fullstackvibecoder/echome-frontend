@@ -1,6 +1,6 @@
 // Links the media pipeline treats as a video. A plain article or site link is not a new video.
 const VIDEO_LINK =
-  /https?:\/\/(?:[\w-]+\.)*(?:youtube\.com\/(?:watch|shorts|live|embed)|youtu\.be\/|instagram\.com\/(?:reels?|p|tv)\/|tiktok\.com\/|vimeo\.com\/\d|facebook\.com\/(?:watch|reel|[^\s/]+\/videos)|fb\.watch\/|loom\.com\/share\/|x\.com\/[^\s/]+\/status\/|twitter\.com\/[^\s/]+\/status\/)[^\s]*/i;
+  /https?:\/\/(?:[\w-]+\.)*(?:youtube\.com\/(?:watch|shorts|live|embed)|youtu\.be\/|instagram\.com\/(?:reels?|p|tv)\/|tiktok\.com\/|vimeo\.com\/\d|facebook\.com\/(?:watch|reel|[^\s/]+\/videos)|fb\.watch\/|loom\.com\/share\/|drive\.google\.com\/(?:file\/|open\?|uc\?)|drive\.usercontent\.google\.com\/download|x\.com\/[^\s/]+\/status\/|twitter\.com\/[^\s/]+\/status\/)[^\s]*/i;
 
 /** The first video link in the text, or null. */
 export function findVideoLink(text: string): string | null {

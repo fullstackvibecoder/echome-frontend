@@ -235,7 +235,7 @@ export default function UnifiedCreateInput({
 
         {/* Supported sources hint */}
         <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 mt-3">
-          {['YouTube', ...(isZoomImportEnabled() ? ['Zoom'] : []), 'Loom', 'Vimeo', 'Upload'].map((source) => (
+          {['YouTube', ...(isZoomImportEnabled() ? ['Zoom'] : []), 'Loom', 'Vimeo', 'Google Drive', 'Upload'].map((source) => (
             <span key={source} className="text-[11px] text-muted-foreground/50">
               {source}
             </span>
