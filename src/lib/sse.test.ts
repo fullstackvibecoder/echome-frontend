@@ -49,4 +49,14 @@ describe('readSSE', () => {
       { type: 'done' },
     ]);
   });
+
+  it('with untilClose keeps reading frames after done', async () => {
+    const body = streamOf([
+      'data: {"type":"done"}\n\ndata: {"type":"title","title":"Rate hike talk"}\n\n',
+    ]);
+    expect(await collect(readSSE(body, { untilClose: true }))).toEqual([
+      { type: 'done' },
+      { type: 'title', title: 'Rate hike talk' },
+    ]);
+  });
 });
