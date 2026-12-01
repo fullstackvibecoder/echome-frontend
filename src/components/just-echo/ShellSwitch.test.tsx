@@ -1,3 +1,4 @@
+import type React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 
@@ -8,7 +9,13 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => params,
 }));
 let user: { id: string } | null = { id: 'u1' };
-vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user }) }));
+let authLoading = false;
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user, loading: authLoading }) }));
+let lastAccess: 'on' | 'off' | null = null;
+vi.mock('./ShellLoading', () => ({
+  ShellLoading: ({ classic }: { classic: React.ReactNode }) =>
+    lastAccess === 'off' ? <>{classic}</> : <div data-testid="shell-loading" />,
+}));
 let access: 'loading' | 'on' | 'off' = 'on';
 const accessSpy = vi.fn();
 vi.mock('@/hooks/just-echo/useJustEchoAccess', () => ({
@@ -27,6 +34,8 @@ describe('ShellSwitch', () => {
     pathname = '/app';
     params = new URLSearchParams();
     user = { id: 'u1' };
+    authLoading = false;
+    lastAccess = null;
     access = 'on';
     accessSpy.mockClear();
   });
@@ -106,6 +115,30 @@ describe('ShellSwitch', () => {
     user = null;
     render(<ShellSwitch>{classic}</ShellSwitch>);
     expect(accessSpy).toHaveBeenCalledWith(null);
+    expect(screen.getByTestId('classic')).toBeInTheDocument();
+  });
+
+  it('shows the loading screen, not classic, while its own auth check runs on /app', () => {
+    user = null;
+    authLoading = true;
+    render(<ShellSwitch>{classic}</ShellSwitch>);
+    expect(screen.getByTestId('shell-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('classic')).toBeNull();
+  });
+
+  it('a browser last on classic still gets classic while auth loads', () => {
+    user = null;
+    authLoading = true;
+    lastAccess = 'off';
+    render(<ShellSwitch>{classic}</ShellSwitch>);
+    expect(screen.getByTestId('classic')).toBeInTheDocument();
+  });
+
+  it('auth loading does not hold back classic routes', () => {
+    user = null;
+    authLoading = true;
+    pathname = '/app/library';
+    render(<ShellSwitch>{classic}</ShellSwitch>);
     expect(screen.getByTestId('classic')).toBeInTheDocument();
   });
 });
