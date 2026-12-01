@@ -28,6 +28,22 @@ describe('HomeSide', () => {
     expect(screen.queryByText('Next up')).toBeNull();
   });
 
+  it('Knowledge panel shows the count from the server and its breakdown', () => {
+    render(
+      <HomeSide
+        data={{ ...base, knowledge: { count: 9, today: 0, sparkline: null, breakdown: { videos: 5, files: 2, emails: 1, imports: 1 } } }}
+        onOpen={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('9')).toBeInTheDocument();
+    expect(screen.getByTestId('knowledge-breakdown').textContent).toBe('5 videos, 2 files, 1 email export, 1 import');
+  });
+
+  it('Knowledge panel has no breakdown line when the server sends none', () => {
+    render(<HomeSide data={base} onOpen={vi.fn()} />);
+    expect(screen.queryByTestId('knowledge-breakdown')).toBeNull();
+  });
+
   it('HomeSide shows the ready empty copy', () => {
     render(<HomeSide data={base} onOpen={vi.fn()} />);
     expect(screen.getByText('Nothing waiting. Make something and it lands here.')).toBeInTheDocument();

@@ -325,6 +325,8 @@ export function JustEchoApp() {
             mode={cParam !== null || conv.items.length > 0 ? 'thread' : 'new'}
             firstName={firstName}
             suggestions={home.data?.suggestions ?? []}
+            whatsNext={home.data?.whatsNext}
+            onHomeChanged={() => void home.refresh()}
             items={conv.items}
             sending={conv.sending}
             notFound={invalidC || conv.notFound}

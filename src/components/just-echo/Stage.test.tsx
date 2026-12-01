@@ -3,7 +3,9 @@ import { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Stage } from './Stage';
-import type { HomeSuggestion } from '@/lib/just-echo-client';
+import type { HomeSuggestion, WhatsNextCard } from '@/lib/just-echo-client';
+
+vi.mock('@/lib/api-client', () => ({ api: { creators: { follow: vi.fn() }, social: { requestGmailAccess: vi.fn() } } }));
 
 type Props = Parameters<typeof Stage>[0];
 
@@ -117,3 +119,53 @@ describe('Stage', () => {
     }
   });
 });
+
+describe('Stage whats-next row', () => {
+  const cards: WhatsNextCard[] = [
+    { kind: 'post_kit', kitId: 'k1', title: 'Latest kit', readyCount: 1, thumbnailUrl: null },
+    { kind: 'next_video', topic: 'Why buyers ghost', why: null },
+    { kind: 'listing_reels_soon' },
+  ];
+
+  it('replaces the suggestion tiles when the server sends cards', () => {
+    const suggestions: HomeSuggestion[] = [{ kind: 'open_day', label: 'Nothing scheduled today' }];
+    render(<Harness suggestions={suggestions} whatsNext={cards} />);
+    expect(screen.getByTestId('whats-next')).toBeInTheDocument();
+    expect(screen.queryByTestId('suggestion-tiles')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Fill today/ })).toBeNull();
+  });
+
+  it('falls back to the suggestion tiles when there are no cards', () => {
+    const suggestions: HomeSuggestion[] = [{ kind: 'open_day', label: 'Nothing scheduled today' }];
+    render(<Harness suggestions={suggestions} whatsNext={[]} />);
+    expect(screen.queryByTestId('whats-next')).toBeNull();
+    expect(screen.getByTestId('suggestion-tiles')).toBeInTheDocument();
+  });
+
+  it('post it opens the kit panel', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const onOpenPanel = vi.fn();
+    render(<Harness whatsNext={cards} onOpenPanel={onOpenPanel} />);
+    await user.click(screen.getByRole('button', { name: 'Post it' }));
+    expect(onOpenPanel).toHaveBeenCalledWith({ kind: 'kit', id: 'k1' });
+  });
+
+  it('Record it opens the video picker', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<Harness whatsNext={cards} onVideo={vi.fn()} />);
+    const input = screen.getByTestId('home-video-input') as HTMLInputElement;
+    const click = vi.spyOn(input, 'click');
+    await user.click(screen.getByRole('button', { name: 'Record it' }));
+    expect(click).toHaveBeenCalled();
+  });
+
+  it('radar take fills the Echo box like the old tile', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const pick: WhatsNextCard = { kind: 'radar_take', contentId: 'c1', title: 'Rates are falling', thumbnailUrl: null, creatorName: null, creatorId: null, platform: null, url: null };
+    render(<Harness whatsNext={[pick]} />);
+    await user.click(screen.getByRole('button', { name: 'Write my take' }));
+    const box = screen.getByPlaceholderText('Paste a link or tell Echo what to make...') as HTMLTextAreaElement;
+    expect(box.value).toBe('Write my take on "Rates are falling". My angle: ');
+  });
+});
+
