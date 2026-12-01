@@ -32,6 +32,7 @@ import CarouselEditorModal from '@/components/content-kit/CarouselEditorModal';
 import { EmptyStateCards } from '@/components/content-kit/EmptyStateCards';
 import { KitNextStepCard, useKitNextStep } from '@/components/content-kit/KitNextStepCard';
 import { useSubscription } from '@/hooks/useSubscription';
+import { partialKitNote } from '@/lib/just-echo/failed-platforms';
 
 // Progress step component
 function ProgressStep({
@@ -644,6 +645,13 @@ export default function ContentKitDetailContent() {
                 )}
               </div>
             </section>
+          )}
+
+          {/* Partial kit: some platforms did not finish (same words as the Echo panel) */}
+          {!isProcessing && partialKitNote(detail?.failedPlatforms) && (
+            <p data-testid="partial-kit-note" className="mt-8 text-sm text-muted-foreground">
+              {partialKitNote(detail?.failedPlatforms)}
+            </p>
           )}
 
           {/* Written Content */}
