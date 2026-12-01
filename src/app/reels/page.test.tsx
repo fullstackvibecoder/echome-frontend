@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 let params = new URLSearchParams();
@@ -155,5 +155,40 @@ describe('/reels buy page', () => {
     expect(video).toHaveAttribute('src', 'https://cdn.test/demo.mp4');
     expect(video.muted).toBe(true);
     expect(video).toHaveAttribute('loop');
+  });
+
+  it('a backend 400 shows the backend message', async () => {
+    auth = { isAuthenticated: true, loading: false };
+    startReelCheckout.mockRejectedValue(new ReelCheckoutError('Unknown pack', 400));
+    await renderPage();
+    await userEvent.click(screen.getByRole('button', { name: /buy/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unknown pack');
+  });
+
+  it('pageshow persisted resets busy so Back from Stripe is usable', async () => {
+    auth = { isAuthenticated: true, loading: false };
+    startReelCheckout.mockResolvedValue('https://checkout.stripe.com/c/pay/abc');
+    await renderPage();
+    await userEvent.click(screen.getByRole('button', { name: /buy/i }));
+    expect(screen.getByRole('button', { name: /opening/i })).toBeDisabled();
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    });
+    expect(screen.getByRole('button', { name: /buy 3 reels/i })).toBeEnabled();
+  });
+
+  it('stale session: 400 about email reveals the email field and keeps the pack', async () => {
+    auth = { isAuthenticated: true, loading: false };
+    startReelCheckout.mockRejectedValueOnce(new ReelCheckoutError('Validation error: email is required', 400));
+    await renderPage();
+    await userEvent.click(screen.getByLabelText(/10 reels/));
+    await userEvent.click(screen.getByRole('button', { name: /buy/i }));
+    expect(await screen.findByLabelText('Email')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter your email to continue.');
+    expect(screen.getByRole('radio', { name: /10 reels/ })).toBeChecked();
+    startReelCheckout.mockResolvedValueOnce('https://checkout.stripe.com/c/pay/abc');
+    await userEvent.type(screen.getByLabelText('Email'), 'agent@example.com');
+    await userEvent.click(screen.getByRole('button', { name: /buy/i }));
+    expect(startReelCheckout).toHaveBeenLastCalledWith('reels_10', 'agent@example.com');
   });
 });

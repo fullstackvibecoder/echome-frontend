@@ -20,6 +20,7 @@ const priced = (p: ReelPack) => p.available && !!p.price;
 
 function errorLine(err: unknown): string {
   const status = err instanceof ReelCheckoutError ? err.status : 0;
+  if (status === 400 && err instanceof ReelCheckoutError && err.message) return err.message;
   if (status === 503) return "Checkout isn't set up yet.";
   if (status === 429) return 'Too many tries. Wait a minute and try again.';
   return 'Something went wrong. Try again.';
@@ -38,7 +39,20 @@ export default function ReelsBuyContent() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [signInFor, setSignInFor] = useState<{ message: string; packId: string } | null>(null);
+  const [staleSession, setStaleSession] = useState(false);
   const inFlight = useRef(false);
+
+  // Back from Stripe can restore this page from the bfcache with busy still set.
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) {
+        inFlight.current = false;
+        setBusy(false);
+      }
+    };
+    window.addEventListener('pageshow', onShow);
+    return () => window.removeEventListener('pageshow', onShow);
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -55,7 +69,7 @@ export default function ReelsBuyContent() {
     picked ??
     (packs?.find((p) => p.id === wantedPack && priced(p))?.id ?? packs?.find(priced)?.id ?? null);
   const selected = packs?.find((p) => p.id === selectedId) ?? null;
-  const needsEmail = !authLoading && !isAuthenticated;
+  const needsEmail = !authLoading && (!isAuthenticated || staleSession);
 
   async function buy() {
     if (!selected || inFlight.current) return;
@@ -75,7 +89,12 @@ export default function ReelsBuyContent() {
     } catch (err) {
       inFlight.current = false;
       setBusy(false);
-      if (err instanceof ReelCheckoutError && err.status === 409 && err.code === 'SIGN_IN_TO_BUY') {
+      if (!needsEmail && err instanceof ReelCheckoutError && err.status === 400 && /email/i.test(err.message)) {
+        // We thought they were signed in but the backend saw no session.
+        setPicked(selected.id);
+        setStaleSession(true);
+        setError('Enter your email to continue.');
+      } else if (err instanceof ReelCheckoutError && err.status === 409 && err.code === 'SIGN_IN_TO_BUY') {
         setSignInFor({ message: err.message, packId: selected.id });
       } else {
         setError(errorLine(err));

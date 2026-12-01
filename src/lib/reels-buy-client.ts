@@ -32,6 +32,17 @@ function storedToken(): string | null {
   }
 }
 
+/** Only follow https URLs on Stripe's Checkout host. */
+function isStripeCheckoutUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  try {
+    const u = new URL(value);
+    return u.protocol === 'https:' && u.hostname === 'checkout.stripe.com';
+  } catch {
+    return false;
+  }
+}
+
 export async function getReelPacks(): Promise<ReelPack[]> {
   const res = await fetch(`${API_BASE}/listing-reels/packs`);
   if (!res.ok) throw new ReelCheckoutError('Could not load packs', res.status);
@@ -55,6 +66,7 @@ export async function startReelCheckout(packId: string, email?: string): Promise
     body = null;
   }
   const url = body?.data?.url;
+  if (res.ok && !isStripeCheckoutUrl(url)) throw new ReelCheckoutError('Checkout failed', 0);
   if (!res.ok || !url) {
     const err = body?.error;
     const message = typeof err === 'string' ? err : err?.message;
