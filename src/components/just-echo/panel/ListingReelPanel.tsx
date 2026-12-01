@@ -260,15 +260,24 @@ export function ListingReelPanel({ reelId, refreshKey = 0 }: { reelId: string; r
   const flagActions = (f: ReelFlag, key: string): ReactNode => {
     if (f.kind === 'frame' && f.shotIndex !== undefined) {
       const shotIndex = f.shotIndex;
+      const noReshoots = view.reshootsLeft === 0;
       return (
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" disabled={disabledAll || view.reshootsLeft === 0} onClick={() => revise(key, { kind: 'reshoot', shotIndex })}>
-            Re-shoot this shot
-          </Button>
-          <Button size="sm" disabled={disabledAll} onClick={() => revise(key, { kind: 'remove_shot', shotIndex })}>
-            Remove this shot
-          </Button>
-        </div>
+        <>
+          {noReshoots && <p className="text-[12px] text-je-muted">We couldn&apos;t make a clean clip from these photos.</p>}
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={disabledAll || noReshoots} onClick={() => revise(key, { kind: 'reshoot', shotIndex })}>
+              Re-shoot this shot
+            </Button>
+            <Button size="sm" disabled={disabledAll} onClick={() => revise(key, { kind: 'remove_shot', shotIndex })}>
+              Remove this shot
+            </Button>
+            {noReshoots && (
+              <Button size="sm" disabled={disabledAll} onClick={() => revise(key, { kind: 'refund' })}>
+                Refund this reel
+              </Button>
+            )}
+          </div>
+        </>
       );
     }
     if (f.kind === 'staging_unchecked') {

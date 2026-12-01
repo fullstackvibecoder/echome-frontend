@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useAuth } from '@/hooks/useAuth';
 import { ReelCheckoutError, getReelPacks, startReelCheckout, type ReelPack } from '@/lib/reels-buy-client';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -29,7 +28,21 @@ function errorLine(err: unknown): string {
 export default function ReelsBuyContent() {
   const searchParams = useSearchParams();
   const wantedPack = searchParams?.get('pack') ?? null;
-  const { isAuthenticated, loading: authLoading } = useAuth();
+  // Passive session read: only the stored token's presence, never useAuth or apiClient,
+  // whose 401 interceptor would send a stale-token visitor to the login page.
+  const [hasToken, setHasToken] = useState<boolean | null>(null);
+  useEffect(() => {
+    let present = false;
+    try {
+      present = !!localStorage.getItem('authToken');
+    } catch {
+      // Treated as signed out.
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setHasToken(present);
+  }, []);
+  const authLoading = hasToken === null;
+  const isAuthenticated = hasToken === true;
   const demoUrl = process.env.NEXT_PUBLIC_REELS_DEMO_URL;
 
   const [packs, setPacks] = useState<ReelPack[] | null>(null);
@@ -89,7 +102,11 @@ export default function ReelsBuyContent() {
     } catch (err) {
       inFlight.current = false;
       setBusy(false);
-      if (!needsEmail && err instanceof ReelCheckoutError && err.status === 400 && /email/i.test(err.message)) {
+      if (
+        !needsEmail &&
+        err instanceof ReelCheckoutError &&
+        (err.status === 401 || (err.status === 400 && /email/i.test(err.message)))
+      ) {
         // We thought they were signed in but the backend saw no session.
         setPicked(selected.id);
         setStaleSession(true);

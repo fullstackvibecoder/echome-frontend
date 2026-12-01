@@ -423,6 +423,7 @@ export type ListingReelChange =
   | { kind: 'format'; format: ReelFormat }
   | { kind: 'address'; address: string }
   | { kind: 'remove_shot'; shotIndex: number }
+  | { kind: 'refund' }
   | { kind: 'acknowledge'; flagKind: 'staging_unchecked' | 'frame_check_unavailable' };
 
 export interface ListingReelListItem {

@@ -161,6 +161,20 @@ describe('ListingReelPanel', () => {
     expect(m.updateReelProfile).toHaveBeenCalledWith({ brokerage: 'Harbor Realty' });
   });
 
+  it('refund shows with a blocking frame flag and no re-shoots left, and sends refund', async () => {
+    await open(reelView({ canApprove: false, reshootsLeft: 0, flags: [{ kind: 'frame', shotIndex: 1, atSec: 4, reason: 'Blurry' }] }));
+    expect(screen.getByText("We couldn't make a clean clip from these photos.")).toBeTruthy();
+    m.reviseListingReel.mockResolvedValue(reelView({ stage: 'failed', progressLabel: 'Refunded' }));
+    await user().click(screen.getByRole('button', { name: 'Refund this reel' }));
+    expect(m.reviseListingReel).toHaveBeenCalledWith('r1', { kind: 'refund' });
+  });
+
+  it('no refund while re-shoots are left', async () => {
+    await open(reelView({ canApprove: false, reshootsLeft: 1, flags: [{ kind: 'frame', shotIndex: 1, atSec: 4, reason: 'Blurry' }] }));
+    expect(screen.queryByRole('button', { name: 'Refund this reel' })).toBeNull();
+    expect(screen.queryByText("We couldn't make a clean clip from these photos.")).toBeNull();
+  });
+
   it('reshoots used up shows the 409 line', async () => {
     await open(reelView({ format: 'prestige', reshootsLeft: 1, canApprove: false, flags: [{ kind: 'frame', shotIndex: 1, atSec: 4, reason: 'Blurry' }] }));
     m.reviseListingReel.mockRejectedValue(new JustEchoHttpError("This reel's re-shoots are used up.", 409));

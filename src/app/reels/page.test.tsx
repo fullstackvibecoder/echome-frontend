@@ -4,8 +4,12 @@ import userEvent from '@testing-library/user-event';
 
 let params = new URLSearchParams();
 vi.mock('next/navigation', () => ({ useSearchParams: () => params }));
-let auth = { isAuthenticated: false, loading: false };
-vi.mock('@/hooks/useAuth', () => ({ useAuth: () => auth }));
+// The public page must never mount useAuth: its /auth/me call can hit the 401 redirect.
+vi.mock('@/hooks/useAuth', () => ({
+  useAuth: () => {
+    throw new Error('useAuth must not be used on /reels');
+  },
+}));
 
 const getReelPacks = vi.fn();
 const startReelCheckout = vi.fn();
@@ -33,7 +37,7 @@ const PACKS = [
 const assign = vi.fn();
 beforeEach(() => {
   params = new URLSearchParams();
-  auth = { isAuthenticated: false, loading: false };
+  localStorage.clear();
   getReelPacks.mockReset().mockResolvedValue(PACKS);
   startReelCheckout.mockReset();
   assign.mockReset();
@@ -57,7 +61,7 @@ describe('/reels buy page', () => {
   });
 
   it('buy posts checkout and redirects', async () => {
-    auth = { isAuthenticated: true, loading: false };
+    localStorage.setItem('authToken', 'tok');
     startReelCheckout.mockResolvedValue('https://checkout.stripe.com/c/pay/abc');
     await renderPage();
     await userEvent.click(screen.getByRole('button', { name: /buy/i }));
@@ -80,7 +84,7 @@ describe('/reels buy page', () => {
   });
 
   it('signed in sends no email and bearer', async () => {
-    auth = { isAuthenticated: true, loading: false };
+    localStorage.setItem('authToken', 'tok');
     startReelCheckout.mockResolvedValue('https://x.test/pay');
     await renderPage();
     expect(screen.queryByLabelText('Email')).toBeNull();
@@ -109,7 +113,7 @@ describe('/reels buy page', () => {
   });
 
   it('503 shows not set up line', async () => {
-    auth = { isAuthenticated: true, loading: false };
+    localStorage.setItem('authToken', 'tok');
     startReelCheckout.mockRejectedValue(new ReelCheckoutError("Checkout isn't set up yet.", 503));
     await renderPage();
     await userEvent.click(screen.getByRole('button', { name: /buy/i }));
@@ -117,7 +121,7 @@ describe('/reels buy page', () => {
   });
 
   it('429 and unknown errors use plain lines', async () => {
-    auth = { isAuthenticated: true, loading: false };
+    localStorage.setItem('authToken', 'tok');
     startReelCheckout.mockRejectedValueOnce(new ReelCheckoutError('x', 429));
     await renderPage();
     await userEvent.click(screen.getByRole('button', { name: /buy/i }));
@@ -135,7 +139,7 @@ describe('/reels buy page', () => {
   });
 
   it('disables buy while the request is in flight', async () => {
-    auth = { isAuthenticated: true, loading: false };
+    localStorage.setItem('authToken', 'tok');
     startReelCheckout.mockReturnValue(new Promise(() => {}));
     await renderPage();
     await userEvent.click(screen.getByRole('button', { name: /buy/i }));
@@ -158,7 +162,7 @@ describe('/reels buy page', () => {
   });
 
   it('a backend 400 shows the backend message', async () => {
-    auth = { isAuthenticated: true, loading: false };
+    localStorage.setItem('authToken', 'tok');
     startReelCheckout.mockRejectedValue(new ReelCheckoutError('Unknown pack', 400));
     await renderPage();
     await userEvent.click(screen.getByRole('button', { name: /buy/i }));
@@ -166,7 +170,7 @@ describe('/reels buy page', () => {
   });
 
   it('pageshow persisted resets busy so Back from Stripe is usable', async () => {
-    auth = { isAuthenticated: true, loading: false };
+    localStorage.setItem('authToken', 'tok');
     startReelCheckout.mockResolvedValue('https://checkout.stripe.com/c/pay/abc');
     await renderPage();
     await userEvent.click(screen.getByRole('button', { name: /buy/i }));
@@ -178,7 +182,7 @@ describe('/reels buy page', () => {
   });
 
   it('stale session: 400 about email reveals the email field and keeps the pack', async () => {
-    auth = { isAuthenticated: true, loading: false };
+    localStorage.setItem('authToken', 'tok');
     startReelCheckout.mockRejectedValueOnce(new ReelCheckoutError('Validation error: email is required', 400));
     await renderPage();
     await userEvent.click(screen.getByLabelText(/10 reels/));
@@ -190,5 +194,14 @@ describe('/reels buy page', () => {
     await userEvent.type(screen.getByLabelText('Email'), 'agent@example.com');
     await userEvent.click(screen.getByRole('button', { name: /buy/i }));
     expect(startReelCheckout).toHaveBeenLastCalledWith('reels_10', 'agent@example.com');
+  });
+
+  it('stale token: a 401 from checkout reveals the email field and keeps the pack', async () => {
+    localStorage.setItem('authToken', 'stale');
+    startReelCheckout.mockRejectedValueOnce(new ReelCheckoutError('Unauthorized', 401));
+    await renderPage();
+    await userEvent.click(screen.getByRole('button', { name: /buy/i }));
+    expect(await screen.findByLabelText('Email')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter your email to continue.');
   });
 });
