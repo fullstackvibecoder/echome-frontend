@@ -8,6 +8,7 @@ import { InlineWrittenContent } from '@/components/content-kit/InlineWrittenCont
 import SubstackEditorModal from '@/components/content-kit/SubstackEditorModal';
 import Link from 'next/link';
 import type { RequestedOutput } from '@/lib/just-echo-client';
+import { partialKitNote } from '@/lib/just-echo/failed-platforms';
 import { hidesInstagramPost, visibleOutputs } from '@/lib/just-echo/visible-outputs';
 import { CarouselEditorHost } from './CarouselEditorHost';
 import { ClipList } from './ClipList';
@@ -60,6 +61,7 @@ export function KitPanel({ kitId, refreshKey }: { kitId: string; refreshKey: num
   if (!data) return null;
 
   const { kit, clips, carousel } = data;
+  const missingNote = partialKitNote(data.failedPlatforms);
   const requested = kit.requestedOutputs ?? null;
   const show = visibleOutputs(requested);
   const hasCarousel = !!carousel?.slides?.length;
@@ -80,6 +82,11 @@ export function KitPanel({ kitId, refreshKey }: { kitId: string; refreshKey: num
   return (
     <div className="flex flex-col gap-[20px]">
       <p className="text-[14px] font-bold">{kit.title}</p>
+      {missingNote && (
+        <p role="status" data-testid="kit-partial-note" className="rounded-[10px] border border-je-hair bg-je-item p-3 text-[13px] text-je-ink-2">
+          {missingNote}
+        </p>
+      )}
 
       {show.clips && clips.length > 0 && (
         <PanelSection title="Clips">

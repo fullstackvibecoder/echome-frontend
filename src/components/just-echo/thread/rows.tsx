@@ -165,7 +165,16 @@ export function JobRow({
     );
   }
   if (item.panel?.kind === 'kit' && item.panel.id) {
-    return <KitResultCard kitId={item.panel.id} onOpenPanel={onOpenPanel} setDraft={setDraft} />;
+    return (
+      <div className="flex flex-col gap-2">
+        <KitResultCard kitId={item.panel.id} onOpenPanel={onOpenPanel} setDraft={setDraft} />
+        {item.note && (
+          <p role="status" data-testid="partial-note" className="text-[13px] text-je-ink-2">
+            {item.note}
+          </p>
+        )}
+      </div>
+    );
   }
   return (
     <Row

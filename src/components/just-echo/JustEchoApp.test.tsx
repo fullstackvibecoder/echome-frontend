@@ -15,7 +15,9 @@ vi.mock('@/hooks/useAuth', () => ({
 }));
 vi.mock('@/hooks/useThemePref', () => ({ useThemePref: vi.fn(() => ({ pref: 'system', resolved: 'light', setPref: vi.fn() })) }));
 vi.mock('@/components/ds/ThemeSwitch', () => ({ ThemeSwitch: () => <div data-testid="theme" /> }));
+const recordAction = vi.fn();
 vi.mock('@/lib/api-client', () => ({
+  api: { drafts: { recordAction: (...a: unknown[]) => recordAction(...a) } },
   default: {
     contentKits: { list: () => Promise.resolve({ data: { kits: [] } }) },
     clips: { list: () => Promise.resolve({ data: { uploads: [] } }) },
@@ -51,11 +53,12 @@ const homeRefresh = vi.fn();
 let isNewUser = false;
 let homeLoading = false;
 let readyItems: Array<{ kind: string; id: string; title?: string }> = [];
+let whatsNextCards: unknown[] = [];
 vi.mock('@/hooks/just-echo/useHomeData', () => ({
   useHomeData: () => ({
     data: homeLoading
       ? null
-      : { isNewUser, justEcho: true, week: null, nextUp: null, ready: { items: readyItems }, knowledge: { count: 0, today: null, sparkline: null }, suggestions: [] },
+      : { isNewUser, justEcho: true, week: null, nextUp: null, ready: { items: readyItems }, knowledge: { count: 0, today: null, sparkline: null }, suggestions: [], whatsNext: whatsNextCards },
     loading: homeLoading,
     error: false,
     refresh: homeRefresh,
@@ -78,6 +81,9 @@ beforeEach(() => {
   isNewUser = false;
   homeLoading = false;
   readyItems = [];
+  whatsNextCards = [];
+  recordAction.mockReset();
+  recordAction.mockResolvedValue(undefined);
   window.sessionStorage.clear();
   setTitle.mockReset();
   listRefresh.mockReset();
@@ -100,6 +106,27 @@ describe('JustEchoApp', () => {
     expect(lastOpts?.panel).toEqual({ kind: 'kit', id: 'abc' });
     expect(screen.queryByText('What did you talk about today?')).toBeNull();
     expect(screen.getByRole('region', { name: 'Kit' })).toBeInTheDocument();
+  });
+
+  it('opening a draft from an email link records reviewed once and refreshes the card', async () => {
+    whatsNextCards = [{ kind: 'drafts_ready', count: 2, drafts: [{ kitId: 'abc', title: 'D1', createdAt: 'x' }, { kitId: 'def', title: 'D2', createdAt: 'x' }] }];
+    params = new URLSearchParams('open=kit:abc');
+    const { rerender } = render(<JustEchoApp />);
+    await act(async () => {});
+    expect(recordAction).toHaveBeenCalledTimes(1);
+    expect(recordAction).toHaveBeenCalledWith('abc', 'reviewed');
+    expect(homeRefresh).toHaveBeenCalled();
+    rerender(<JustEchoApp />);
+    await act(async () => {});
+    expect(recordAction).toHaveBeenCalledTimes(1);
+  });
+
+  it('opening a kit that is not a listed draft records nothing', async () => {
+    whatsNextCards = [{ kind: 'drafts_ready', count: 1, drafts: [{ kitId: 'def', title: 'D2', createdAt: 'x' }] }];
+    params = new URLSearchParams('open=kit:abc');
+    render(<JustEchoApp />);
+    await act(async () => {});
+    expect(recordAction).not.toHaveBeenCalled();
   });
 
   it('renders the not-available state for ?c= that 404s', () => {

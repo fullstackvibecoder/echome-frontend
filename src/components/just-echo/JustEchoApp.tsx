@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { CalendarDays, Menu, Plus, X } from 'lucide-react';
 import { IconButton } from '@/components/ds/IconButton';
 import { cx } from '@/components/ds/cx';
+import { api } from '@/lib/api-client';
 import { useAuth } from '@/hooks/useAuth';
 import { useThemePref } from '@/hooks/useThemePref';
 import { useConversation } from '@/hooks/just-echo/useConversation';
@@ -62,6 +63,22 @@ export function JustEchoApp() {
 
   const list = useConversationList();
   const home = useHomeData();
+
+  // Opening a daily draft (from the card or an email link) counts as reviewing it,
+  // so it leaves the "drafts ready" card. Once per kit; a failed write retries on the next open.
+  const reviewedDrafts = useRef(new Set<string>());
+  const refreshHomeData = home.refresh;
+  const draftsOnCard = home.data?.whatsNext?.find((c) => c.kind === 'drafts_ready');
+  const panelKitId = panel?.kind === 'kit' ? (panel.id ?? null) : null;
+  useEffect(() => {
+    if (!panelKitId || !draftsOnCard || draftsOnCard.kind !== 'drafts_ready') return;
+    if (reviewedDrafts.current.has(panelKitId) || !draftsOnCard.drafts.some((d) => d.kitId === panelKitId)) return;
+    reviewedDrafts.current.add(panelKitId);
+    api.drafts.recordAction(panelKitId, 'reviewed').then(
+      () => void refreshHomeData(),
+      () => reviewedDrafts.current.delete(panelKitId),
+    );
+  }, [panelKitId, draftsOnCard, refreshHomeData]);
 
   // The query as last written by us. setParams reads and updates it synchronously
   // so back-to-back updates compose instead of each starting from a stale render.
