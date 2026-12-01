@@ -49,10 +49,14 @@ vi.mock('@/hooks/just-echo/useConversationList', () => ({
 }));
 const homeRefresh = vi.fn();
 let isNewUser = false;
+let homeLoading = false;
+let readyItems: Array<{ kind: string; id: string; title?: string }> = [];
 vi.mock('@/hooks/just-echo/useHomeData', () => ({
   useHomeData: () => ({
-    data: { isNewUser, justEcho: true, week: null, nextUp: null, ready: { items: [] }, knowledge: null, suggestions: [] },
-    loading: false,
+    data: homeLoading
+      ? null
+      : { isNewUser, justEcho: true, week: null, nextUp: null, ready: { items: readyItems }, knowledge: { count: 0, today: null, sparkline: null }, suggestions: [] },
+    loading: homeLoading,
     error: false,
     refresh: homeRefresh,
   }),
@@ -70,6 +74,9 @@ beforeEach(() => {
   params = new URLSearchParams();
   lastOpts = null;
   isNewUser = false;
+  homeLoading = false;
+  readyItems = [];
+  window.sessionStorage.clear();
   setTitle.mockReset();
   listRefresh.mockReset();
   homeRefresh.mockReset();
@@ -285,5 +292,86 @@ describe('JustEchoApp', () => {
     listConversations = row(false);
     rerender(<JustEchoApp />);
     expect(homeRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  describe('sample kit on the right for a user with no kits', () => {
+    it('shows the labelled sample by default, not the empty home side', () => {
+      isNewUser = true;
+      render(<JustEchoApp />);
+      const side = document.querySelector('[data-side]') as HTMLElement;
+      expect(within(side).getByText('Sample')).toBeInTheDocument();
+      expect(within(side).getByRole('button', { name: 'Make your own' })).toBeInTheDocument();
+      expect(within(side).queryByText('things Echo knows about you')).toBeNull();
+      expect(replace).not.toHaveBeenCalled();
+    });
+
+    it('shows the normal home side once the user has kits', () => {
+      isNewUser = false;
+      render(<JustEchoApp />);
+      const side = document.querySelector('[data-side]') as HTMLElement;
+      expect(within(side).queryByText('Sample')).toBeNull();
+      expect(within(side).getByText('things Echo knows about you')).toBeInTheDocument();
+    });
+
+    it('shows neither while the home data loads', () => {
+      isNewUser = true;
+      homeLoading = true;
+      render(<JustEchoApp />);
+      const side = document.querySelector('[data-side]') as HTMLElement;
+      expect(within(side).queryByText('Sample')).toBeNull();
+      expect(within(side).queryByText('things Echo knows about you')).toBeNull();
+    });
+
+    it('does not flash the home side before the sample when loading ends', () => {
+      isNewUser = true;
+      homeLoading = true;
+      const { rerender } = render(<JustEchoApp />);
+      homeLoading = false;
+      rerender(<JustEchoApp />);
+      const side = document.querySelector('[data-side]') as HTMLElement;
+      expect(within(side).getByText('Sample')).toBeInTheDocument();
+      expect(within(side).queryByText('things Echo knows about you')).toBeNull();
+    });
+
+    it('shows the home side while a job is processing', () => {
+      isNewUser = true;
+      readyItems = [{ kind: 'running', id: 'j1', title: 'My video' }];
+      render(<JustEchoApp />);
+      const side = document.querySelector('[data-side]') as HTMLElement;
+      expect(within(side).queryByText('Sample')).toBeNull();
+      expect(within(side).getByText('things Echo knows about you')).toBeInTheDocument();
+    });
+
+    it('closing it shows the home side and keeps it closed after a re-render', async () => {
+      isNewUser = true;
+      const { rerender } = render(<JustEchoApp />);
+      const side = document.querySelector('[data-side]') as HTMLElement;
+      await userEvent.setup().click(within(side).getByRole('button', { name: 'Close' }));
+      expect(within(side).queryByText('Sample')).toBeNull();
+      expect(within(side).getByText('things Echo knows about you')).toBeInTheDocument();
+      rerender(<JustEchoApp />);
+      expect(within(side).queryByText('Sample')).toBeNull();
+    });
+
+    it('stays closed for the session after a reload', () => {
+      isNewUser = true;
+      window.sessionStorage.setItem('je-sample-dismissed', '1');
+      render(<JustEchoApp />);
+      const side = document.querySelector('[data-side]') as HTMLElement;
+      expect(within(side).queryByText('Sample')).toBeNull();
+      expect(within(side).getByText('things Echo knows about you')).toBeInTheDocument();
+    });
+
+    it('a first-visit tile opens the sample at that section and closing it dismisses it', async () => {
+      const user = userEvent.setup();
+      isNewUser = true;
+      const scroll = vi.fn();
+      Element.prototype.scrollIntoView = scroll;
+      render(<JustEchoApp />);
+      await user.click(screen.getByRole('button', { name: /^See the \d+ posts in the sample$/ }));
+      expect(replace).toHaveBeenLastCalledWith('/app?open=sample', { scroll: false });
+      expect(scroll).toHaveBeenCalled();
+      expect((scroll.mock.contexts[0] as HTMLElement).getAttribute('data-kit-section')).toBe('posts');
+    });
   });
 });

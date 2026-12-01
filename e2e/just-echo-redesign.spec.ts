@@ -64,20 +64,29 @@ test.describe('Just Echo redesign', () => {
     await expect(page.locator('[data-echo-input]')).toBeVisible();
   });
 
-  test('the sample opens and closes', async () => {
+  test('the sample shows by default, closes, and reopens from the first-visit card', async () => {
     await page.goto('/app');
-    await page.getByRole('button', { name: 'Open the sample kit' }).click();
-    await expect(page.getByText('Sample', { exact: true })).toBeVisible();
     const makeOwn = page.getByRole('button', { name: 'Make your own' });
+    // A user with no kits gets the sample on the right without clicking anything.
+    await expect(page.getByText('Sample', { exact: true })).toBeVisible();
     await expect(makeOwn).toBeVisible();
 
-    await page.getByRole('button', { name: 'Close' }).click();
+    // Closing it stays closed for the session.
+    await page.getByRole('region', { name: 'Sample kit' }).getByRole('button', { name: 'Close' }).click();
+    await expect(makeOwn).toBeHidden();
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Choose a video' })).toBeVisible();
     await expect(makeOwn).toBeHidden();
 
-    // "Make your own" also closes the panel.
+    // The button, the raw video card and the tiles all reopen it.
     await page.getByRole('button', { name: 'Open the sample kit' }).click();
-    await page.getByRole('button', { name: 'Make your own' }).click();
-    await expect(page.getByRole('button', { name: 'Make your own' })).toBeHidden();
+    await expect(makeOwn).toBeVisible();
+    await makeOwn.click();
+    await expect(makeOwn).toBeHidden();
+    await page.getByRole('button', { name: /^See the \d+ posts in the sample$/ }).click();
+    await expect(makeOwn).toBeVisible();
+    await makeOwn.click();
+    await expect(makeOwn).toBeHidden();
   });
 
   test('a short video uploads with the Clips and Posts chips and shows the length hint', async () => {
