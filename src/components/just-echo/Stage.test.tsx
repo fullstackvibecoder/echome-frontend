@@ -118,6 +118,17 @@ describe('Stage', () => {
       unmount();
     }
   });
+
+  it('photos dropped on the stage become thumbnails in the Echo box and never reach onVideo', () => {
+    const onVideo = vi.fn();
+    const onPhotos = vi.fn();
+    const { container } = render(<Harness mode="thread" onVideo={onVideo} onPhotos={onPhotos} />);
+    const files = [1, 2, 3].map((n) => new File(['x'], `p${n}.jpg`, { type: 'image/jpeg' }));
+    fireEvent.drop(container.firstElementChild as Element, { dataTransfer: { types: ['Files'], files } });
+    expect(screen.getAllByRole('button', { name: /^Remove photo/ })).toHaveLength(3);
+    expect(onVideo).not.toHaveBeenCalled();
+    expect(onPhotos).not.toHaveBeenCalled();
+  });
 });
 
 describe('Stage whats-next row', () => {

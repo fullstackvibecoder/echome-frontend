@@ -42,6 +42,7 @@ export type PublicEvent =
   | { type: 'confirm'; tool: string; preview: string; expiresAt: number }
   | { type: 'upgrade'; message: string; status: 402 | 403; code?: string }
   | { type: 'video_job'; uploadId: string; outputs: RequestedOutput[]; createdAt: string }
+  | { type: 'listing_reel_job'; reelId: string; createdAt: string }
   | {
       type: 'job_done';
       jobType: 'generation' | 'video';
@@ -203,11 +204,14 @@ export const QUOTA_EXCEEDED = 'QUOTA_EXCEEDED';
 export class JustEchoHttpError extends Error {
   status: number;
   code?: string;
-  constructor(message: string, status: number, code?: string) {
+  /** The raw response body, for routes that answer with more than a message (a blocked approval lists what to fix). */
+  body?: unknown;
+  constructor(message: string, status: number, code?: string, body?: unknown) {
     super(message);
     this.name = 'JustEchoHttpError';
     this.status = status;
     this.code = code;
+    this.body = body;
   }
 }
 
@@ -215,12 +219,17 @@ function toHttpError(err: unknown): JustEchoHttpError {
   if (err instanceof JustEchoHttpError) return err;
   const e = err as {
     message?: string;
-    response?: { status?: number; data?: { error?: { message?: string; code?: string } } };
+    response?: { status?: number; data?: { error?: string | { message?: string; code?: string } } };
   };
+  // Most routes answer { error: { message, code } }; a few listing reel routes answer { error: 'text', ...fields }.
+  const error = e?.response?.data?.error;
+  const plain = typeof error === 'string' ? error : undefined;
+  const shaped = typeof error === 'object' && error !== null ? error : undefined;
   return new JustEchoHttpError(
-    e?.response?.data?.error?.message ?? e?.message ?? 'Request failed',
+    shaped?.message ?? plain ?? e?.message ?? 'Request failed',
     e?.response?.status ?? 0,
-    e?.response?.data?.error?.code,
+    shaped?.code,
+    e?.response?.data,
   );
 }
 
@@ -339,4 +348,169 @@ export function attachVideoJob(
       ...(outputs && outputs.length > 0 ? { outputs } : {}),
     }),
   );
+}
+
+// ---- Listing reels ----
+
+export type ReelFormat = 'prestige' | 'gameday';
+export type ReelFlagKind = 'frame' | 'staging_unchecked' | 'frame_check_unavailable' | 'profile_missing' | 'profile_unconfirmed';
+
+export interface ReelFlag {
+  kind: ReelFlagKind;
+  shotIndex?: number;
+  atSec?: number;
+  reason: string;
+  fields?: string[];
+}
+
+export interface ListingReelClaim {
+  text: string;
+  origin: 'web' | 'kb' | 'from_you';
+  sourceTitle?: string;
+  sourceUrl?: string;
+}
+
+export interface ListingReelSlot {
+  key: string;
+  text: string;
+  /** Set on the address line only. */
+  kind?: 'address';
+  addressOrigin?: 'text' | 'link' | 'voice' | 'photo' | 'you';
+  claims: ListingReelClaim[];
+}
+
+export type ReelProfileField = 'agentNames' | 'teamName' | 'phone' | 'brokerage' | 'accentHex';
+
+/** Mirrors backend src/services/listing-reels/view.ts (buildView). */
+export interface ListingReelView {
+  id: string;
+  stage: string;
+  format: ReelFormat | null;
+  progressLabel: string;
+  videoUrl?: string;
+  slots: ListingReelSlot[];
+  address?: string;
+  addressOrigin?: 'text' | 'link' | 'voice' | 'photo' | 'you';
+  flags: ReelFlag[];
+  revisionError?: string;
+  reshootsLeft: number;
+  profileMissing: string[];
+  profileUnconfirmed: string[];
+  profileSources: Partial<Record<ReelProfileField, 'settings' | 'kb' | 'web' | 'you'>>;
+  floor: boolean;
+  canApprove: boolean;
+}
+
+/** Mirrors backend ReelProfileView. */
+export interface ReelProfile {
+  agentNames: string;
+  teamName: string;
+  phone?: string;
+  brokerage: string;
+  accentHex: string;
+  missing: string[];
+  sources: Partial<Record<ReelProfileField, 'settings' | 'kb' | 'web' | 'you'>>;
+  unconfirmed: string[];
+}
+
+/** Every field is optional; accentHex is a #RRGGBB string. */
+export type ReelProfilePatch = Partial<Record<ReelProfileField, string>>;
+
+/** Mirrors backend ReelChange (src/services/listing-reels/revise.ts). */
+export type ListingReelChange =
+  | { kind: 'edit_text'; instruction: string }
+  | { kind: 'reshoot'; shotIndex: number }
+  | { kind: 'format'; format: ReelFormat }
+  | { kind: 'address'; address: string }
+  | { kind: 'remove_shot'; shotIndex: number }
+  | { kind: 'acknowledge'; flagKind: 'staging_unchecked' | 'frame_check_unavailable' };
+
+export interface ListingReelListItem {
+  id: string;
+  stage: string;
+  format: ReelFormat | null;
+  progressLabel: string;
+  createdAt: string;
+}
+
+export interface ListingReelApproval {
+  downloadUrl: string;
+  caption: string;
+  claimsSheetUrl: string;
+}
+
+/** Error code the backend sends (HTTP 402) when the reel balance is empty. */
+export const NO_REELS_LEFT = 'NO_REELS_LEFT';
+
+/**
+ * Upload listing photos (or a voice memo) straight to presigned storage URLs.
+ * Returns the storage keys in the order of `files`. Each file is sent with the
+ * content type the backend signed. Throws JustEchoHttpError if any step fails.
+ */
+export async function uploadListingPhotos(files: File[]): Promise<string[]> {
+  if (files.length === 0) return [];
+  const { uploads } = await call<{ uploads: { r2Key: string; url: string }[] }>(() =>
+    apiClient.post('/listing-reels/photo-uploads', {
+      count: files.length,
+      contentTypes: files.map((f) => f.type),
+    }),
+  );
+  if (!Array.isArray(uploads) || uploads.length !== files.length) {
+    throw new JustEchoHttpError('Upload could not start', 0, 'UPLOAD_FAILED');
+  }
+  await Promise.all(
+    files.map(async (file, i) => {
+      let response: Response;
+      try {
+        response = await fetch(uploads[i].url, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file });
+      } catch {
+        throw new JustEchoHttpError('Upload failed', 0, 'UPLOAD_FAILED');
+      }
+      if (!response.ok) throw new JustEchoHttpError('Upload failed', response.status, 'UPLOAD_FAILED');
+    }),
+  );
+  return uploads.map((u) => u.r2Key);
+}
+
+/**
+ * POST /echo/conversations/:id/listing-reels. Starts a reel and adds it to the
+ * thread. 402 NO_REELS_LEFT when the balance is empty, 503 when reels are paused.
+ */
+export function createListingReelJob(
+  conversationId: string,
+  input: { photoKeys: string[]; note?: string; voiceKey?: string },
+): Promise<{ event: Extract<PublicEvent, { type: 'listing_reel_job' }> }> {
+  return call(() =>
+    apiClient.post(`/echo/conversations/${encodeURIComponent(conversationId)}/listing-reels`, {
+      photoKeys: input.photoKeys,
+      ...(input.note ? { note: input.note } : {}),
+      ...(input.voiceKey ? { voiceKey: input.voiceKey } : {}),
+    }),
+  );
+}
+
+export function getListingReel(id: string): Promise<ListingReelView> {
+  return call(() => apiClient.get(`/listing-reels/${encodeURIComponent(id)}`));
+}
+
+/** 409 when the reel is still being made, approved, or out of revisions. */
+export function reviseListingReel(id: string, change: ListingReelChange): Promise<ListingReelView> {
+  return call(() => apiClient.post(`/listing-reels/${encodeURIComponent(id)}/revise`, change));
+}
+
+/** 409 carries `body.profileMissing`, `body.profileUnconfirmed` and `body.flags` when approval is blocked. */
+export function approveListingReel(id: string): Promise<ListingReelApproval> {
+  return call(() => apiClient.post(`/listing-reels/${encodeURIComponent(id)}/approve`));
+}
+
+export function getReelProfile(): Promise<ReelProfile> {
+  return call(() => apiClient.get('/listing-reels/profile'));
+}
+
+export function updateReelProfile(patch: ReelProfilePatch): Promise<ReelProfile> {
+  return call(() => apiClient.patch('/listing-reels/profile', patch));
+}
+
+export function listListingReels(): Promise<{ reels: ListingReelListItem[]; balance: number }> {
+  return call(() => apiClient.get('/listing-reels'));
 }

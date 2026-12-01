@@ -13,6 +13,8 @@ import { useConversationList } from '@/hooks/just-echo/useConversationList';
 import { useHomeData } from '@/hooks/just-echo/useHomeData';
 import { formatDuration, useEchoVideoUpload } from '@/hooks/just-echo/useEchoVideoUpload';
 import type { PanelTarget, RequestedOutput } from '@/lib/just-echo-client';
+import { sendListingReel } from '@/lib/just-echo/listing-reel-send';
+import type { PhotosHandler } from '@/lib/just-echo/reel-files';
 import { ConversationList } from './ConversationList';
 import { Stage } from './Stage';
 import { HomeSide } from './home/HomeSide';
@@ -228,6 +230,20 @@ export function JustEchoApp() {
     [upload, conv, list, home, openPanel],
   );
 
+  // Photos (and a voice memo) for a listing reel. Upload first, then attach the job to the thread.
+  const sendPhotos = useCallback<PhotosHandler>(
+    async (files, text, voice) => {
+      const result = await sendListingReel({ files, text, voice, getConversationId: conv.ensureConversation });
+      if (result.ok) {
+        await conv.refresh(text || `${files.length} photos`);
+        void list.refresh();
+        void home.refresh();
+      }
+      return result;
+    },
+    [conv, list, home],
+  );
+
   const startNew = useCallback(() => {
     setDraft('');
     setNewNonce((n) => n + 1);
@@ -356,6 +372,7 @@ export function JustEchoApp() {
             confirmingId={conv.confirmingId}
             onNew={startNew}
             onVideo={(f, o) => void attachVideo(f, o)}
+            onPhotos={sendPhotos}
             videoProgress={upload.progress}
             videoHint={upload.durationHint}
             isNewUser={home.data?.isNewUser === true}

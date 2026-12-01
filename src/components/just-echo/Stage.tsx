@@ -12,6 +12,7 @@ import { hasFinishedResult, type ThreadItem } from './thread/thread-model';
 import { WhatsNext } from './WhatsNext';
 import { NewVideoSuggestion, isKeptHere, markKeptHere } from './NewVideoSuggestion';
 import { findVideoLink } from '@/lib/just-echo/video-link';
+import type { PhotosHandler } from '@/lib/just-echo/reel-files';
 
 export type StageProps = {
   mode: 'new' | 'thread';
@@ -37,6 +38,8 @@ export type StageProps = {
   onVideo?: (file: File, outputs: RequestedOutput[]) => void;
   videoProgress?: number | null;
   videoHint?: string | null;
+  /** Photos (and an optional voice memo) for a listing reel. Omit to hide photo drops. */
+  onPhotos?: PhotosHandler;
   /** From the home data. True shows the first-visit screen in new mode. */
   isNewUser?: boolean;
   /** True while the home data has never loaded. New mode shows a neutral placeholder until it resolves. */
@@ -71,9 +74,9 @@ function useNarrow(): boolean {
   return narrow;
 }
 
-function DropZone({ onFile, children }: { onFile?: (file: File) => void; children: ReactNode }) {
+function DropZone({ onFiles, children }: { onFiles?: (files: File[]) => void; children: ReactNode }) {
   const [over, setOver] = useState(false);
-  if (!onFile) return <>{children}</>;
+  if (!onFiles) return <>{children}</>;
   const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
   return (
     <div
@@ -90,8 +93,8 @@ function DropZone({ onFile, children }: { onFile?: (file: File) => void; childre
         if (!hasFiles(e)) return;
         e.preventDefault();
         setOver(false);
-        const file = e.dataTransfer.files?.[0];
-        if (file) onFile(file);
+        const files = Array.from(e.dataTransfer.files ?? []);
+        if (files.length > 0) onFiles(files);
       }}
     >
       {children}
@@ -107,7 +110,7 @@ function partOfDay(): string {
 }
 
 export function Stage(props: StageProps) {
-  const { mode, firstName, suggestions, whatsNext, onHomeChanged, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew, chipsResetKey, onVideo, videoProgress, videoHint, isNewUser, homeLoading, samplePanelOpen, openPanel, conversationId, onNewWithText, onNewWithVideo } = props;
+  const { mode, firstName, suggestions, whatsNext, onHomeChanged, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew, chipsResetKey, onVideo, onPhotos, videoProgress, videoHint, isNewUser, homeLoading, samplePanelOpen, openPanel, conversationId, onNewWithText, onNewWithVideo } = props;
   const outputsRef = useRef<RequestedOutput[]>([]);
   const narrow = useNarrow();
   // Finished video jobs in this thread, so the composer and the new-video offer know a kit exists.
@@ -128,8 +131,10 @@ export function Stage(props: StageProps) {
         else onVideo(file, outputs);
       }
     : undefined;
-  const dropped = guardedVideo ? (file: File) => guardedVideo(file, outputsRef.current) : undefined;
-  const videoProps = { onAttachVideo: guardedVideo, videoProgress, videoHint, outputsRef };
+  // Dropped files go to the Echo box, which decides: a video starts clips, photos become thumbnails.
+  const addFilesRef = useRef<((files: File[]) => void) | null>(null);
+  const dropped = guardedVideo || onPhotos ? (files: File[]) => addFilesRef.current?.(files) : undefined;
+  const videoProps = { onAttachVideo: guardedVideo, onPhotos, addFilesRef, videoProgress, videoHint, outputsRef };
   const draftLink = offerNew && onNewWithText ? findVideoLink(draft) : null;
   const showOffer = pendingVideo !== null || draftLink !== null;
   function keepHere() {
@@ -164,7 +169,7 @@ export function Stage(props: StageProps) {
       );
     }
     return (
-      <DropZone onFile={dropped}>
+      <DropZone onFiles={dropped}>
         <div className="flex h-full min-h-0 flex-col">
           <div className="min-h-0 flex-1">
             <Thread items={items} onOpenPanel={onOpenPanel} onConfirm={onConfirm} confirmingId={confirmingId} setDraft={setDraft} openPanel={openPanel} uploadProgress={videoProgress ?? null} doneVideoIds={doneVideoIds} onVideoDone={onVideoDone} afterResult={sending ? null : { onNew, onKeep: focusComposer }} />
@@ -184,7 +189,7 @@ export function Stage(props: StageProps) {
 
   if (isNewUser) {
     return (
-      <DropZone onFile={dropped}>
+      <DropZone onFiles={dropped}>
         <FirstVisit onOpenPanel={onOpenPanel} onVideo={onVideo} outputsRef={outputsRef} samplePanelOpen={samplePanelOpen}>
           <EchoBox
             onSend={onSend}
@@ -213,7 +218,7 @@ export function Stage(props: StageProps) {
   }
 
   return (
-    <DropZone onFile={dropped}>
+    <DropZone onFiles={dropped}>
     <div className="flex h-full flex-col items-center overflow-y-auto p-6">
     <div className="m-auto flex w-full flex-col items-center gap-6">
       <h1 className="text-center text-[36px] font-black leading-[1.1] tracking-[-0.04em]">
