@@ -1,0 +1,83 @@
+{
+  "_note": "stand-in until the founder's instructional video",
+  "source": {
+    "title": "Raw phone video",
+    "minutes": 11,
+    "frames": [
+      "/sample-kit/breakdown/strip-01.webp",
+      "/sample-kit/breakdown/strip-02.webp",
+      "/sample-kit/breakdown/strip-03.webp",
+      "/sample-kit/breakdown/strip-04.webp",
+      "/sample-kit/breakdown/strip-05.webp",
+      "/sample-kit/breakdown/strip-06.webp",
+      "/sample-kit/breakdown/strip-07.webp",
+      "/sample-kit/breakdown/strip-08.webp",
+      "/sample-kit/breakdown/strip-09.webp"
+    ]
+  },
+  "moments": [
+    {
+      "start": 70,
+      "end": 105,
+      "score": 76,
+      "frame": "/sample-kit/breakdown/moment-1.webp",
+      "title": "Why Buying in a Calm Market Beats a Seller Frenzy",
+      "caption": [
+        {
+          "text": "if i'm a buyer or seller today i'm still out there for the",
+          "start": 0.06,
+          "end": 4.22
+        },
+        {
+          "text": "reasons i'm buying or selling if it's not some sort of financial",
+          "start": 4.22,
+          "end": 7.259
+        }
+      ]
+    },
+    {
+      "start": 250,
+      "end": 294,
+      "score": 72,
+      "frame": "/sample-kit/breakdown/moment-2.webp",
+      "title": "Why Rate Cuts Won't Spark Buying",
+      "caption": [
+        {
+          "text": "so that's generally a taste of the market overall like buyers",
+          "start": 0,
+          "end": 3.36
+        },
+        {
+          "text": "aren't feeling too excited about real their rates being lower",
+          "start": 3.36,
+          "end": 6.879
+        }
+      ]
+    },
+    {
+      "start": 480,
+      "end": 525,
+      "score": 72,
+      "frame": "/sample-kit/breakdown/moment-3.webp",
+      "title": "Agent Regrets FOMO Market Advice",
+      "caption": [
+        {
+          "text": "You know, that whole FOMO mentality, which honestly,",
+          "start": 0,
+          "end": 2.5
+        },
+        {
+          "text": "I kind of regret some of the things that I would've... Tha...",
+          "start": 3.039,
+          "end": 6.019
+        }
+      ]
+    }
+  ],
+  "kit": {
+    "clips": 5,
+    "posts": 3,
+    "carousel": true,
+    "blog": true
+  }
+}

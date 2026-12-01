@@ -8,7 +8,7 @@ import { SamplePanel } from './SamplePanel';
 import { fullPageHref, panelTitle } from './panel-targets';
 
 function PanelBody({ target, refreshKey, onMakeYourOwn }: { target: PanelTarget; refreshKey: number; onMakeYourOwn?: () => void }) {
-  if (target.kind === 'sample') return <SamplePanel onMakeYourOwn={onMakeYourOwn ?? (() => {})} kit={target.filter?.kit} scrollKey={target} />;
+  if (target.kind === 'sample') return <SamplePanel onMakeYourOwn={onMakeYourOwn ?? (() => {})} />;
   if (target.id) {
     if (target.kind === 'kit') return <KitPanel key={target.id} kitId={target.id} refreshKey={refreshKey} />;
     if (target.kind === 'carousel') return <CarouselPanel key={target.id} kitId={target.id} refreshKey={refreshKey} />;

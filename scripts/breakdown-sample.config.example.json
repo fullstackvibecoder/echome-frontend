@@ -1,0 +1,10 @@
+{
+  "_note": "stand-in until the founder's instructional video",
+  "source": { "video": "source.mp4", "title": "Raw phone video", "minutes": 11, "frames": 9 },
+  "moments": [
+    { "start": 70, "end": 105, "score": 76, "title": "Why Buying in a Calm Market Beats a Seller Frenzy", "srt": "clips/car.srt", "cues": 2, "frameVideo": "clips/car-web.mp4", "frameAt": 8 },
+    { "start": 250, "end": 294, "score": 72, "title": "Why Rate Cuts Won't Spark Buying", "srt": "clips/boat.srt", "cues": 2, "frameVideo": "clips/boat-web.mp4", "frameAt": 8 },
+    { "start": 480, "end": 525, "score": 72, "title": "Agent Regrets FOMO Market Advice", "srt": "clips/selfie.srt", "cues": 2, "frameVideo": "clips/selfie-web.mp4", "frameAt": 8 }
+  ],
+  "kit": { "clips": 5, "posts": 3, "carousel": true, "blog": true }
+}

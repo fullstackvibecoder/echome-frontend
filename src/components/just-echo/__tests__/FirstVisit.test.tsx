@@ -3,7 +3,6 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { FirstVisit } from '../FirstVisit';
 import { Stage } from '../Stage';
-import { SAMPLES } from '@/lib/just-echo/samples';
 
 function setup(over: Partial<Parameters<typeof FirstVisit>[0]> = {}) {
   const props = {
@@ -43,15 +42,6 @@ describe('FirstVisit', () => {
     expect(props.onOpenPanel).toHaveBeenCalledWith({ kind: 'sample' });
   });
 
-  it('each thumbnail opens the sample at its kit', async () => {
-    const { props } = setup();
-    const user = userEvent.setup();
-    for (const sample of SAMPLES) {
-      await user.click(screen.getByRole('button', { name: `Open the sample: ${sample.kitTitle}` }));
-      expect(props.onOpenPanel).toHaveBeenLastCalledWith({ kind: 'sample', filter: { kit: sample.slug } });
-    }
-  });
-
   it('a chosen file goes to onVideo with the current outputs', () => {
     const { props, container } = setup();
     const file = new File(['x'], 'talk.mp4', { type: 'video/mp4' });
@@ -59,20 +49,14 @@ describe('FirstVisit', () => {
     expect(props.onVideo).toHaveBeenCalledWith(file, ['clips', 'posts']);
   });
 
-  it('the sample card shows three captioned thumbnails', () => {
+  it('the sample card is the breakdown animation, stills only', () => {
     setup();
     const card = screen.getByRole('region', { name: 'See a real one first' });
-    expect(card.textContent).toContain('Real agents, real days');
-    expect(card.querySelectorAll('img')).toHaveLength(3);
-    expect(card.querySelectorAll('video')).toHaveLength(0);
-    for (const s of SAMPLES) {
-      expect(card.textContent).toContain(s.kitTitle);
-      expect(card.querySelector(`img[src="${s.clip.thumb}"]`)).not.toBeNull();
-    }
-    // Each thumbnail carries a still caption (the first segment, lowercase as the founder spoke it).
+    expect(card.textContent).toContain('One video in, a week of posts out');
+    expect(card.querySelectorAll('[data-moment-card]')).toHaveLength(3);
     expect(card.querySelectorAll('[data-clip-captions]')).toHaveLength(3);
-    expect(card.querySelector('[data-clip-captions]')!.textContent).toContain(SAMPLES[0].clip.captions[0].text.split(' ')[0]);
-    expect(screen.queryByRole('button', { name: /in the sample$/ })).toBeNull();
+    expect(card.querySelectorAll('video')).toHaveLength(0);
+    expect(card.textContent).not.toContain('Real agents, real days');
   });
 
   it('has no em dash', () => {

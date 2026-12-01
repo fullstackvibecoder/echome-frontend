@@ -78,13 +78,16 @@ test.describe('Just Echo redesign', () => {
     await expect(page.getByRole('button', { name: 'Choose a video' })).toBeVisible();
     await expect(makeOwn).toBeHidden();
 
-    // The button and the thumbnails both reopen it.
+    // The first-visit card reopens it, and so does the card's Open the sample kit button.
     await page.getByRole('button', { name: 'Open the sample kit' }).click();
     await expect(makeOwn).toBeVisible();
     await makeOwn.click();
     await expect(makeOwn).toBeHidden();
-    await page.getByRole('button', { name: /^Open the sample: / }).first().click();
-    await expect(makeOwn).toBeVisible();
+    // The animation shows stills only, so nothing plays or loads video.
+    await page.getByRole('button', { name: 'Open the sample kit' }).click();
+    await expect(page.getByRole('heading', { name: 'How Echo works' })).toBeVisible();
+    await expect(page.locator('[data-breakdown] [data-moment-card]')).toHaveCount(3);
+    await expect(page.locator('[data-breakdown] video')).toHaveCount(0);
     await makeOwn.click();
     await expect(makeOwn).toBeHidden();
   });
