@@ -16,8 +16,8 @@ import { isZoomImportEnabled } from '@/lib/flags';
 
 function getHintCopy(): string {
   const sources = isZoomImportEnabled()
-    ? 'YouTube, Instagram, Zoom, Loom, and Vimeo'
-    : 'YouTube, Instagram, Loom, and Vimeo';
+    ? 'YouTube, Instagram, Zoom, Loom, Vimeo, and Google Drive'
+    : 'YouTube, Instagram, Loom, Vimeo, and Google Drive (shared as Anyone with the link)';
   return `Works with ${sources} links, plus blogs and articles. A video needs you talking in it, at least 10 seconds; Echo cuts clips from it and writes the posts. Articles fill your knowledge base, for Echo to learn from and create with.`;
 }
 
