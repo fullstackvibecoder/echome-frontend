@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { FirstVisit } from '../FirstVisit';
@@ -57,6 +57,45 @@ describe('FirstVisit', () => {
     expect(card.querySelectorAll('[data-clip-captions]')).toHaveLength(3);
     expect(card.querySelectorAll('video')).toHaveLength(0);
     expect(card.textContent).not.toContain('Real agents, real days');
+  });
+
+  describe('while the sample panel is open', () => {
+    const original = window.matchMedia;
+    const wide = (matches: boolean) => {
+      window.matchMedia = ((q: string) => ({
+        matches: matches && q.includes('min-width: 1280px'),
+        media: q,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+        onchange: null,
+        dispatchEvent: () => false,
+      })) as unknown as typeof window.matchMedia;
+    };
+    afterEach(() => {
+      window.matchMedia = original;
+    });
+
+    it('wide: no animation, a slim link instead', () => {
+      wide(true);
+      setup({ samplePanelOpen: true });
+      expect(document.querySelectorAll('[data-breakdown]')).toHaveLength(0);
+      expect(screen.getByRole('button', { name: /See how Echo works/ })).toBeInTheDocument();
+    });
+
+    it('narrow: the animation stays inline', () => {
+      wide(false);
+      setup({ samplePanelOpen: true });
+      expect(document.querySelectorAll('[data-breakdown]')).toHaveLength(1);
+      expect(screen.queryByRole('button', { name: /See how Echo works/ })).toBeNull();
+    });
+
+    it('panel not open: the animation shows even on a wide screen', () => {
+      wide(true);
+      setup({ samplePanelOpen: false });
+      expect(document.querySelectorAll('[data-breakdown]')).toHaveLength(1);
+    });
   });
 
   it('has no em dash', () => {

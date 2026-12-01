@@ -4,7 +4,7 @@ import { BreakdownAnimation } from '../BreakdownAnimation';
 /** One video breaking down into captioned clips and a kit, so new users see what Echo does before uploading. */
 export function SamplePanel({ onMakeYourOwn }: { onMakeYourOwn: () => void }) {
   return (
-    <div className="@container flex flex-col gap-4">
+    <div data-sample-panel tabIndex={-1} className="@container flex flex-col gap-4 rounded-[16px] outline-none">
       <span className="flex items-center gap-2">
         <h2 className="text-[18px] font-black">How Echo works</h2>
         <span className="rounded-full border border-je-faint px-[10px] py-1 text-[12px] font-bold text-je-muted">Sample</span>
