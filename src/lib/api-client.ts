@@ -41,6 +41,7 @@ import type {
 import type { AdvisorResponse } from '@/types/advisor';
 import type { Scorecard } from '@/types/insights';
 import { markBusy } from './deploy-version';
+import { prepareVideoForUpload, cleanupPreparedVideo } from './video-compress';
 
 // Re-export reel types for convenience
 export type { ReelTemplate, MusicTrackSummary, MusicTrack, TemplateSegment };
@@ -1898,7 +1899,8 @@ export const api = {
         title?: string;
         ownership?: 'self' | 'third_party';
       },
-      onProgress?: (progress: number) => void
+      onProgress?: (progress: number) => void,
+      onStage?: (stage: 'compressing' | 'uploading') => void
     ) => {
       // For URL imports or no file, use regular endpoint
       if (!data.file || data.sourceType !== 'upload') {
@@ -1938,6 +1940,7 @@ export const api = {
         return await api.clips.uploadViaR2(data.file, {
           knowledgeBaseId: data.knowledgeBaseId,
           title: data.title,
+          onStage,
         }, onProgress);
       } catch (r2Err: any) {
         // 503 = R2 not configured, fall through to legacy upload
@@ -2106,7 +2109,7 @@ export const api = {
      * Processing starts immediately on completion — no transcoding wait.
      */
     uploadViaR2: async (
-      file: File,
+      originalFile: File,
       options?: {
         knowledgeBaseId?: string;
         title?: string;
@@ -2123,46 +2126,22 @@ export const api = {
         saveForLater?: boolean;
         /** Who owns this content. Defaults to 'self'. */
         ownership?: 'self' | 'third_party';
+        /** Called when the work moves between shrinking the file in the browser
+         *  and sending it. onProgress runs 0..100 for each stage in turn. */
+        onStage?: (stage: 'compressing' | 'uploading') => void;
       },
       onProgress?: (progress: number) => void
     ) => {
       const MAX_FILE_SIZE = 5 * 1024 * 1024 * 1024; // 5GB
-      if (file.size > MAX_FILE_SIZE) {
-        const sizeMB = Math.round(file.size / (1024 * 1024));
-        throw new Error(
-          `File is too large (${sizeMB}MB). Maximum upload size is 5GB. ` +
-          `Try compressing the video or trimming it to a shorter length before uploading.`
-        );
-      }
-
-      console.log('[api-client] Initializing R2 upload:', { filename: file.name, size: file.size });
-
-      const initResponse = await apiClient.post('/clips/upload/r2-init', {
-        filename: file.name,
-        contentType: file.type || 'video/mp4',
-        fileSize: file.size,
-        knowledgeBaseId: options?.knowledgeBaseId,
-        title: options?.title,
-        parentContentKitId: options?.parentContentKitId,
-        recordingDurationSeconds: options?.recordingDurationSeconds,
-        ownership: options?.ownership,
-        ...(options?.saveForLater ? { saveForLater: true } : {}),
-      });
-
-      if (!initResponse.data.success || !initResponse.data.data) {
-        throw new Error('Failed to initialize upload');
-      }
-
-      const { uploadId, multipart, presignedUrl, parts, partSize } = initResponse.data.data;
-      console.log('[api-client] R2 upload initialized:', { uploadId, multipart });
-      if (onProgress) onProgress(5);
+      let file = originalFile;
+      let uploadId = '';
 
       // Aborted only when the user actually leaves the page (pagehide). The
-      // multipart helper and the single-PUT XHR both listen to it.
+      // multipart helper, the single-PUT XHR and the compressor all listen to it.
       const abortController = new AbortController();
       let abortNotified = false;
       const notifyAbort = () => {
-        if (abortNotified) return;
+        if (abortNotified || !uploadId) return;
         abortNotified = true;
         apiClient.post(`/clips/upload/${uploadId}/r2-abort`).catch(() => {});
       };
@@ -2180,6 +2159,7 @@ export const api = {
       const pageHideHandler = () => {
         abortNotified = true;
         abortController.abort();
+        if (!uploadId) return;
         try {
           const token = localStorage.getItem('authToken') || '';
           fetch(`${API_BASE_URL}/clips/upload/${uploadId}/r2-abort`, {
@@ -2191,11 +2171,62 @@ export const api = {
           // Leaving the page. Nothing else to do.
         }
       };
+      // Registered before compression: shrinking is local work that dies with the tab.
       window.addEventListener('beforeunload', beforeUnloadHandler);
       window.addEventListener('pagehide', pageHideHandler);
       const releaseBusy = markBusy();
 
       try {
+        // Shrink big phone videos in the browser first. Never throws; falls back to the original.
+        const prepared = await prepareVideoForUpload(originalFile, {
+          onStart: () => options?.onStage?.('compressing'),
+          onProgress,
+          signal: abortController.signal,
+        });
+        file = prepared.file;
+        options?.onStage?.('uploading');
+        if (onProgress) onProgress(0);
+
+        if (file.size > MAX_FILE_SIZE) {
+          const sizeGB = (file.size / (1024 * 1024 * 1024)).toFixed(1);
+          throw new Error(prepared.compressed
+            ? `This video is still ${sizeGB} GB after shrinking it to 1080p, over the 5 GB upload limit. ` +
+              `Trim it into shorter parts, or paste a YouTube link instead.`
+            : `This video is ${sizeGB} GB, over the 5 GB upload limit, and this browser couldn't shrink it first. ` +
+              `Try again in Chrome or Edge on a computer, or export it at 1080p and upload that.`);
+        }
+
+        console.log('[api-client] Initializing R2 upload:', { filename: file.name, size: file.size });
+
+        const initResponse = await apiClient.post('/clips/upload/r2-init', {
+          filename: file.name,
+          contentType: file.type || 'video/mp4',
+          fileSize: file.size,
+          knowledgeBaseId: options?.knowledgeBaseId,
+          title: options?.title,
+          parentContentKitId: options?.parentContentKitId,
+          recordingDurationSeconds: options?.recordingDurationSeconds,
+          ownership: options?.ownership,
+          ...(options?.saveForLater ? { saveForLater: true } : {}),
+          clientCompression: {
+            compressed: prepared.compressed,
+            reason: prepared.reason,
+            originalBytes: prepared.originalBytes,
+            ms: prepared.ms,
+            originalWidth: prepared.original?.width ?? null,
+            originalHeight: prepared.original?.height ?? null,
+          },
+        });
+
+        if (!initResponse.data.success || !initResponse.data.data) {
+          throw new Error('Failed to initialize upload');
+        }
+
+        const { multipart, presignedUrl, parts, partSize } = initResponse.data.data;
+        uploadId = initResponse.data.data.uploadId;
+        console.log('[api-client] R2 upload initialized:', { uploadId, multipart });
+        if (onProgress) onProgress(5);
+
         if (multipart && parts) {
           // The helper computes slice offsets from array index, so the parts
           // must be in partNumber order.
@@ -2310,6 +2341,7 @@ export const api = {
         window.removeEventListener('beforeunload', beforeUnloadHandler);
         window.removeEventListener('pagehide', pageHideHandler);
         releaseBusy();
+        void cleanupPreparedVideo();
       }
     },
 

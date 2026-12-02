@@ -28,6 +28,7 @@ export type ThreadProps = {
   openPanel?: PanelTarget | null;
   /** Percent of a video file being uploaded to storage, or null. Not safe to leave until it ends. */
   uploadProgress?: number | null;
+  uploadStage?: 'compressing' | 'uploading';
   /** Video jobs that finished, so the thread knows a result is done. Owned by the parent. */
   doneVideoIds?: ReadonlySet<string>;
   onVideoDone?: (uploadId: string) => void;
@@ -37,7 +38,7 @@ export type ThreadProps = {
 
 const NO_IDS: ReadonlySet<string> = new Set();
 
-export function Thread({ items, onOpenPanel, onConfirm, confirmingId, setDraft, openPanel, uploadProgress = null, doneVideoIds = NO_IDS, onVideoDone, afterResult = null }: ThreadProps) {
+export function Thread({ items, onOpenPanel, onConfirm, confirmingId, setDraft, openPanel, uploadProgress = null, uploadStage = 'uploading', doneVideoIds = NO_IDS, onVideoDone, afterResult = null }: ThreadProps) {
   const ref = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
   const prevLen = useRef(0);
@@ -120,11 +121,15 @@ export function Thread({ items, onOpenPanel, onConfirm, confirmingId, setDraft, 
       {uploadProgress !== null && (
         <div className="flex flex-col gap-2 rounded-[14px] border border-je-hair bg-je-item p-3" data-testid="upload-row">
           <div className="flex items-baseline justify-between text-[13px] font-bold">
-            <span>Uploading your video</span>
+            <span>{uploadStage === 'compressing' ? 'Shrinking your video for a faster upload' : 'Uploading your video'}</span>
             <span className="je-mono text-[11px] font-normal text-je-muted">{Math.round(uploadProgress)}%</span>
           </div>
-          <JobBar percent={Math.round(uploadProgress)} indeterminate={false} label="Upload progress" thin />
-          <LeaveLine phase="uploading" />
+          <JobBar percent={Math.round(uploadProgress)} indeterminate={false} label={uploadStage === 'compressing' ? 'Shrinking progress' : 'Upload progress'} thin />
+          {uploadStage === 'compressing' ? (
+            <p data-testid="keep-open" className="text-[12px] font-bold text-je-ink">Keeps full 1080p quality. Keep this tab open.</p>
+          ) : (
+            <LeaveLine phase="uploading" />
+          )}
         </div>
       )}
     </div>
