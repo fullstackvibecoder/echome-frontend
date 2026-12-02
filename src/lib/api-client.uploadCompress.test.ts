@@ -37,7 +37,8 @@ describe('uploadViaR2 with client compression', () => {
   it('runs compressing then uploading, and sends the prepared size to r2-init', async () => {
     const original = fakeFile(1500 * MB);
     const prepared = fakeFile(400 * MB, 'a.mp4');
-    prepare.mockImplementation(async (_f: File, o: { onProgress?: (n: number) => void }) => {
+    prepare.mockImplementation(async (_f: File, o: { onStart?: () => void; onProgress?: (n: number) => void }) => {
+      o.onStart?.();
       o.onProgress?.(50);
       return { file: prepared, compressed: true, reason: 'compressed', originalBytes: original.size, ms: 1000, original: { width: 2160, height: 3840, durationSec: 60 } };
     });
@@ -57,5 +58,20 @@ describe('uploadViaR2 with client compression', () => {
     await expect(api.clips.uploadViaR2(original)).rejects.toThrow(/over the 5 GB upload limit, and this browser couldn't shrink it first/);
     expect(post.mock.calls.find((c) => c[0] === '/clips/upload/r2-init')).toBeUndefined();
     expect(cleanup).toHaveBeenCalled();
+  });
+
+  it('never shows the shrinking stage for a file that is not compressed', async () => {
+    const small = fakeFile(50 * MB);
+    prepare.mockResolvedValue({ file: small, compressed: false, reason: 'small_file', originalBytes: small.size, ms: 1 });
+    const stages: string[] = [];
+    await api.clips.uploadViaR2(small, { onStage: (s) => stages.push(s) }, () => {});
+    expect(stages).toEqual(['uploading']);
+  });
+
+  it('says so when the file is still over 5 GB after shrinking', async () => {
+    const original = fakeFile(12 * 1024 * MB);
+    const shrunk = fakeFile(6 * 1024 * MB, 'a.mp4');
+    prepare.mockResolvedValue({ file: shrunk, compressed: true, reason: 'compressed', originalBytes: original.size, ms: 1 });
+    await expect(api.clips.uploadViaR2(original)).rejects.toThrow(/still 6\.0 GB after shrinking it to 1080p/);
   });
 });
