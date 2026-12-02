@@ -2178,9 +2178,8 @@ export const api = {
 
       try {
         // Shrink big phone videos in the browser first. Never throws; falls back to the original.
-        options?.onStage?.('compressing');
-        if (onProgress) onProgress(0);
         const prepared = await prepareVideoForUpload(originalFile, {
+          onStart: () => options?.onStage?.('compressing'),
           onProgress,
           signal: abortController.signal,
         });
@@ -2190,10 +2189,11 @@ export const api = {
 
         if (file.size > MAX_FILE_SIZE) {
           const sizeGB = (file.size / (1024 * 1024 * 1024)).toFixed(1);
-          throw new Error(
-            `This video is ${sizeGB} GB, over the 5 GB upload limit, and this browser couldn't shrink it first. ` +
-            `Try again in Chrome or Edge on a computer, or export it at 1080p and upload that.`
-          );
+          throw new Error(prepared.compressed
+            ? `This video is still ${sizeGB} GB after shrinking it to 1080p, over the 5 GB upload limit. ` +
+              `Trim it into shorter parts, or paste a YouTube link instead.`
+            : `This video is ${sizeGB} GB, over the 5 GB upload limit, and this browser couldn't shrink it first. ` +
+              `Try again in Chrome or Edge on a computer, or export it at 1080p and upload that.`);
         }
 
         console.log('[api-client] Initializing R2 upload:', { filename: file.name, size: file.size });

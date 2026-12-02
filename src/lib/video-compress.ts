@@ -48,7 +48,9 @@ export type PreparedVideo = {
   original?: { width: number; height: number; durationSec: number };
 };
 
-type Opts = { onProgress?: (pct: number) => void; signal?: AbortSignal };
+type Opts = {
+  /** Called once, right before encoding starts (not for files that are skipped). */
+  onStart?: () => void; onProgress?: (pct: number) => void; signal?: AbortSignal };
 
 export async function cleanupPreparedVideo(): Promise<void> {
   try {
@@ -129,6 +131,8 @@ export async function prepareVideoForUpload(file: File, opts: Opts = {}): Promis
       conv.onProgress = (p: number) => opts.onProgress?.(Math.min(100, Math.round(p * 100)));
       onAbort = () => { void conv.cancel(); };
       opts.signal?.addEventListener('abort', onAbort, { once: true });
+      // Only now is it certain the file will be shrunk: callers switch their label here.
+      opts.onStart?.();
       opts.onProgress?.(0);
       await conv.execute();
       if (opts.signal?.aborted) return base('aborted', original);
