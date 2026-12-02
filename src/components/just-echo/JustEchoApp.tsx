@@ -384,6 +384,7 @@ export function JustEchoApp() {
             onVideo={(f, o) => void attachVideo(f, o)}
             onPhotos={sendPhotos}
             videoProgress={upload.progress}
+            videoStage={upload.stage}
             videoHint={upload.durationHint}
             isNewUser={home.data?.isNewUser === true}
             homeLoading={home.loading && !home.data}

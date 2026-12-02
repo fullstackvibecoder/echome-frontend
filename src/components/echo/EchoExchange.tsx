@@ -277,12 +277,17 @@ export function EchoExchange({ state, handlers, onTextareaMount, placeholder }: 
         <div className="flex flex-col gap-1.5" aria-live="polite">
           <div className="flex items-center justify-between">
             <span className="text-machine" style={{ color: 'var(--muted-foreground)' }}>
-              SAVING TO YOUR LIBRARY
+              {state.fileUploadStage === 'compressing' ? 'SHRINKING YOUR VIDEO FOR A FASTER UPLOAD' : 'SAVING TO YOUR LIBRARY'}
             </span>
             <span className="text-machine" style={{ color: 'rgba(0,212,255,0.9)' }}>
               {state.fileUploadProgress}%
             </span>
           </div>
+          {state.fileUploadStage === 'compressing' && (
+            <span className="text-machine" style={{ color: 'var(--muted-foreground)' }}>
+              Keeps full 1080p quality. Keep this tab open.
+            </span>
+          )}
           <div className="h-1.5 w-full rounded-full bg-[var(--surface-container)] overflow-hidden">
             <div
               className="h-full rounded-full transition-[width] duration-300"

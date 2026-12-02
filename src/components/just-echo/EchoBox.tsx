@@ -35,6 +35,7 @@ export type EchoBoxProps = {
   onAttachVideo?: (file: File, outputs: RequestedOutput[]) => void;
   /** 0 to 100 while a video uploads, null otherwise. */
   videoProgress?: number | null;
+  videoStage?: 'compressing' | 'uploading';
   videoHint?: string | null;
   /** Mirrors the chips currently selected, so a parent can read them (for example on a file drop). */
   outputsRef?: MutableRefObject<RequestedOutput[]>;
@@ -84,7 +85,7 @@ function Thumb({ file, onRemove }: { file: File; onRemove: () => void }) {
   );
 }
 
-export function EchoBox({ onSend, disabled, placeholder, autoFocus, value, onChange, inputRef, resetKey, onAttachVideo, videoProgress, videoHint, outputsRef, onPhotos, addFilesRef }: EchoBoxProps) {
+export function EchoBox({ onSend, disabled, placeholder, autoFocus, value, onChange, inputRef, resetKey, onAttachVideo, videoProgress, videoStage, videoHint, outputsRef, onPhotos, addFilesRef }: EchoBoxProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
   // null = the user has not tapped a chip, so the selection follows the typed text.
@@ -282,7 +283,7 @@ export function EchoBox({ onSend, disabled, placeholder, autoFocus, value, onCha
       <OutputChips selected={selected} onToggle={toggle} />
       {(videoProgress ?? null) !== null && (
         <p role="status" className="px-1 text-[12px] text-je-muted">
-          Uploading video <span className="je-mono">{Math.round(videoProgress as number)}%</span>. Keep this tab open until the upload finishes.
+          {videoStage === 'compressing' ? 'Shrinking your video for a faster upload' : 'Uploading video'} <span className="je-mono">{Math.round(videoProgress as number)}%</span>. Keep this tab open{videoStage === 'compressing' ? '.' : ' until the upload finishes.'}
         </p>
       )}
       {videoHint && <p className="px-1 text-[12px] text-je-muted">{videoHint}</p>}
