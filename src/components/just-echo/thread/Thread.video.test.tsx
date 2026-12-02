@@ -36,6 +36,13 @@ describe('Thread video job rows', () => {
     expect(screen.getByRole('progressbar', { name: 'Upload progress' }).getAttribute('aria-valuenow')).toBe('42');
   });
 
+  it('while shrinking: shows the shrink label and keep-open line, not the upload copy', () => {
+    renderThread([], { uploadProgress: 30, uploadStage: 'compressing' });
+    expect(screen.getByText('Shrinking your video for a faster upload')).toBeTruthy();
+    expect(screen.getByTestId('keep-open').textContent).toBe('Keeps full 1080p quality. Keep this tab open.');
+    expect(screen.queryByText('Uploading your video')).toBeNull();
+  });
+
   it('once the job is accepted: says it is safe to leave', async () => {
     get.mockResolvedValue(status);
     renderThread([job], { uploadProgress: null });

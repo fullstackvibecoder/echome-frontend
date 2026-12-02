@@ -624,6 +624,7 @@ export function GenerationForm({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadWarning, setUploadWarning] = useState<{ sizeMB: number; estMinutes: number } | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadStage, setUploadStage] = useState<'compressing' | 'uploading'>('uploading');
   const videoInputRef = useRef<HTMLInputElement>(null);
   const [videoDragActive, setVideoDragActive] = useState(false);
   const formCardRef = useRef<HTMLDivElement>(null);
@@ -1104,7 +1105,8 @@ export function GenerationForm({
         (progress) => {
           setUploadProgress(progress);
           setVideoProcessingProgress(Math.min(progress * 0.3, 30)); // Upload is 30% of progress
-        }
+        },
+        setUploadStage
       );
 
       if (!uploadResponse.success || !uploadResponse.data?.upload) {
@@ -2356,7 +2358,9 @@ export function GenerationForm({
               {uploading ? (
                 <span className="flex items-center justify-center gap-2">
                   <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  Uploading...
+                  {uploadStage === 'compressing'
+                    ? `Shrinking your video for a faster upload ${Math.round(uploadProgress)}%`
+                    : 'Uploading...'}
                 </span>
               ) : videoProcessing ? (
                 <span className="flex items-center justify-center gap-2">

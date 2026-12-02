@@ -17,6 +17,8 @@ const BEST_MAX_SECONDS = 30 * 60;
 export const STARTED_NOTICE = 'It started. We will email you when it is ready, and you can find it in your Library.';
 export const DURATION_HINT = '5 to 30 minutes works best';
 
+export type UploadStage = 'compressing' | 'uploading';
+
 export type VideoUploadResult =
   | { uploadId: string; notice?: string }
   | { error: 'upgrade' | 'limit' | 'failed'; message: string; code?: string };
@@ -64,9 +66,11 @@ function fail(err: unknown): VideoUploadResult {
 export function useEchoVideoUpload(options: EchoVideoUploadOptions): {
   start: (file: File, outputs: RequestedOutput[]) => Promise<VideoUploadResult>;
   progress: number | null;
+  stage: UploadStage;
   durationHint: string | null;
 } {
   const [progress, setProgress] = useState<number | null>(null);
+  const [stage, setStage] = useState<UploadStage>('uploading');
   const [durationHint, setDurationHint] = useState<string | null>(null);
   const optsRef = useRef(options);
   useEffect(() => {
@@ -90,9 +94,10 @@ export function useEchoVideoUpload(options: EchoVideoUploadOptions): {
       }
       optsRef.current.onAccepted?.(file, seconds);
 
+      setStage('uploading');
       setProgress(0);
       const conversationId = await optsRef.current.getConversationId();
-      const uploaded = await api.clips.upload({ file, sourceType: 'upload' }, (p: number) => setProgress(p));
+      const uploaded = await api.clips.upload({ file, sourceType: 'upload' }, (p: number) => setProgress(p), setStage);
       const uploadId = uploaded.success ? uploaded.data?.upload?.id : undefined;
       if (!uploadId) throw new Error('Failed to upload video');
 
@@ -119,5 +124,5 @@ export function useEchoVideoUpload(options: EchoVideoUploadOptions): {
     }
   }, []);
 
-  return { start, progress, durationHint };
+  return { start, progress, stage, durationHint };
 }

@@ -67,6 +67,7 @@ export interface EchoState {
   videoFileTarget: { file: File } | null;
   /** 0-100 while a "Save to clip later" upload is in flight; null otherwise. Drives the Store progress bar. */
   fileUploadProgress: number | null;
+  fileUploadStage?: 'compressing' | 'uploading';
   /** Videos saved by the stockpile choice (Task 7 reads this). null until a stockpile completes. */
   savedVideos: Array<{ uploadId: string; sourceUrl: string; title: string }> | null;
   /** Count of videos saved by the most recent stockpile. null until a stockpile completes. */
@@ -167,6 +168,7 @@ const INITIAL_STATE: EchoState = {
   videoUrlTarget: null,
   videoFileTarget: null,
   fileUploadProgress: null,
+  fileUploadStage: 'uploading',
   savedVideos: null,
   savedCount: null,
   videoOwnership: null,
@@ -1065,8 +1067,12 @@ export function useEcho(
 
         // Upload the file to R2 and mark it for later clipping. Surface upload
         // progress so the user sees movement instead of a frozen greyed button.
-        setState((prev) => ({ ...prev, fileUploadProgress: 0, ingestPhase: null }));
-        const result = await api.clips.uploadViaR2(file, { saveForLater: true, ownership: 'self' }, (p) => {
+        setState((prev) => ({ ...prev, fileUploadProgress: 0, fileUploadStage: 'uploading', ingestPhase: null }));
+        const result = await api.clips.uploadViaR2(file, {
+          saveForLater: true,
+          ownership: 'self',
+          onStage: (stage) => setState((prev) => ({ ...prev, fileUploadStage: stage })),
+        }, (p) => {
           setState((prev) => ({ ...prev, fileUploadProgress: p }));
         });
         const uploadId = result.data?.upload?.id;

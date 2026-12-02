@@ -167,6 +167,7 @@ export function TeleprompterModal({
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
   const [recordedMimeType, setRecordedMimeType] = useState<string>('');
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadStage, setUploadStage] = useState<'compressing' | 'uploading'>('uploading');
 
   // Settings (persisted within the modal session, reset on close)
   const [wpm, setWpm] = useState(140);
@@ -683,6 +684,7 @@ export function TeleprompterModal({
           title: contentKitTitle ? `Teleprompter: ${contentKitTitle}` : undefined,
           parentContentKitId: contentKitId,
           recordingDurationSeconds: Math.round(recordedSeconds),
+          onStage: setUploadStage,
         },
         (pct) => setUploadProgress(pct),
       );
@@ -1163,7 +1165,7 @@ export function TeleprompterModal({
                   style={{ width: `${uploadProgress}%` }}
                 />
               </div>
-              <p className="text-white/70 text-xs mt-1 text-center">Uploading… {uploadProgress}%</p>
+              <p className="text-white/70 text-xs mt-1 text-center">{uploadStage === 'compressing' ? 'Shrinking your video for a faster upload…' : 'Uploading…'} {uploadProgress}%</p>
             </div>
           )}
           <div className="flex flex-wrap items-center justify-center gap-2 mt-6">
