@@ -36,6 +36,7 @@
     "jszip": "^3.10.1",
     "lucide-react": "^0.562.0",
     "marked": "^18.0.2",
+    "mediabunny": "^1.66.5",
     "next": "^16.4.6",
     "react": "19.2.3",
     "react-dom": "19.2.3",

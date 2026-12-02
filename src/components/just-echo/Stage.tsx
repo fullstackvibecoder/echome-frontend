@@ -36,6 +36,7 @@ export type StageProps = {
   /** Video upload from the Echo box or a file dropped on the Stage. Omit to hide both. */
   onVideo?: (file: File, outputs: RequestedOutput[]) => void;
   videoProgress?: number | null;
+  videoStage?: 'compressing' | 'uploading';
   videoHint?: string | null;
   /** From the home data. True shows the first-visit screen in new mode. */
   isNewUser?: boolean;
@@ -107,7 +108,7 @@ function partOfDay(): string {
 }
 
 export function Stage(props: StageProps) {
-  const { mode, firstName, suggestions, whatsNext, onHomeChanged, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew, chipsResetKey, onVideo, videoProgress, videoHint, isNewUser, homeLoading, samplePanelOpen, openPanel, conversationId, onNewWithText, onNewWithVideo } = props;
+  const { mode, firstName, suggestions, whatsNext, onHomeChanged, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew, chipsResetKey, onVideo, videoProgress, videoStage, videoHint, isNewUser, homeLoading, samplePanelOpen, openPanel, conversationId, onNewWithText, onNewWithVideo } = props;
   const outputsRef = useRef<RequestedOutput[]>([]);
   const narrow = useNarrow();
   // Finished video jobs in this thread, so the composer and the new-video offer know a kit exists.
@@ -129,7 +130,7 @@ export function Stage(props: StageProps) {
       }
     : undefined;
   const dropped = guardedVideo ? (file: File) => guardedVideo(file, outputsRef.current) : undefined;
-  const videoProps = { onAttachVideo: guardedVideo, videoProgress, videoHint, outputsRef };
+  const videoProps = { onAttachVideo: guardedVideo, videoProgress, videoStage, videoHint, outputsRef };
   const draftLink = offerNew && onNewWithText ? findVideoLink(draft) : null;
   const showOffer = pendingVideo !== null || draftLink !== null;
   function keepHere() {
@@ -167,7 +168,7 @@ export function Stage(props: StageProps) {
       <DropZone onFile={dropped}>
         <div className="flex h-full min-h-0 flex-col">
           <div className="min-h-0 flex-1">
-            <Thread items={items} onOpenPanel={onOpenPanel} onConfirm={onConfirm} confirmingId={confirmingId} setDraft={setDraft} openPanel={openPanel} uploadProgress={videoProgress ?? null} doneVideoIds={doneVideoIds} onVideoDone={onVideoDone} afterResult={sending ? null : { onNew, onKeep: focusComposer }} />
+            <Thread items={items} onOpenPanel={onOpenPanel} onConfirm={onConfirm} confirmingId={confirmingId} setDraft={setDraft} openPanel={openPanel} uploadProgress={videoProgress ?? null} uploadStage={videoStage} doneVideoIds={doneVideoIds} onVideoDone={onVideoDone} afterResult={sending ? null : { onNew, onKeep: focusComposer }} />
           </div>
           <div className="p-4">
             {showOffer && <NewVideoSuggestion onNewChat={newChat} onKeepHere={keepHere} />}
