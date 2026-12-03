@@ -71,7 +71,7 @@ export function Thread({ items, onOpenPanel, onConfirm, confirmingId, setDraft, 
       aria-live="polite"
       aria-label="Conversation with Echo"
       onScroll={onScroll}
-      className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-4"
+      className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto px-[max(1rem,calc((100%-760px)/2))] py-4"
     >
       {items.map((item) => {
         switch (item.kind) {
@@ -117,13 +117,13 @@ export function Thread({ items, onOpenPanel, onConfirm, confirmingId, setDraft, 
       )}
       {uploadProgress !== null && (
         <div className="flex flex-col gap-2 rounded-[14px] border border-je-hair bg-je-item p-3" data-testid="upload-row">
-          <div className="flex items-baseline justify-between text-[13px] font-bold">
+          <div className="flex items-baseline justify-between text-[14px] font-bold">
             <span>{uploadStage === 'compressing' ? 'Shrinking your video for a faster upload' : 'Uploading your video'}</span>
-            <span className="je-mono text-[11px] font-normal text-je-muted">{Math.round(uploadProgress)}%</span>
+            <span className="je-mono text-[12px] font-normal text-je-muted">{Math.round(uploadProgress)}%</span>
           </div>
           <JobBar percent={Math.round(uploadProgress)} indeterminate={false} label={uploadStage === 'compressing' ? 'Shrinking progress' : 'Upload progress'} thin />
           {uploadStage === 'compressing' ? (
-            <p data-testid="keep-open" className="text-[12px] font-bold text-je-ink">Keeps full 1080p quality. Keep this tab open.</p>
+            <p data-testid="keep-open" className="text-[13px] font-bold text-je-ink">Keeps full 1080p quality. Keep this tab open.</p>
           ) : (
             <LeaveLine phase="uploading" />
           )}

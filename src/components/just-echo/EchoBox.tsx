@@ -7,7 +7,7 @@ import type { RequestedOutput } from '@/lib/just-echo-client';
 import { inferOutputs, OUTPUT_ORDER } from '@/lib/just-echo/infer-outputs';
 import { OutputChips } from './OutputChips';
 
-const LINE_PX = 22;
+const LINE_PX = 26;
 const MAX_LINES = 6;
 
 export type EchoBoxProps = {
@@ -121,18 +121,18 @@ export function EchoBox({ onSend, disabled, placeholder, autoFocus, value, onCha
           aria-label={placeholder}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={onKeyDown}
-          className="block min-w-0 flex-1 resize-none overflow-y-auto bg-transparent px-2 py-1 text-[14px] font-medium leading-[22px] text-je-ink placeholder:text-je-muted focus:outline-none"
+          className="block min-w-0 flex-1 resize-none overflow-y-auto bg-transparent px-2 py-1 text-[16px] font-medium leading-[26px] text-je-ink placeholder:text-je-muted focus:outline-none"
           style={{ maxHeight: LINE_PX * MAX_LINES }}
         />
         <IconButton variant="grad" size={38} label="Send" icon={ArrowUp} disabled={disabled} onClick={send} />
       </div>
       <OutputChips selected={selected} onToggle={toggle} />
       {(videoProgress ?? null) !== null && (
-        <p role="status" className="px-1 text-[12px] text-je-muted">
+        <p role="status" className="px-1 text-[13px] text-je-muted">
           {videoStage === 'compressing' ? 'Shrinking your video for a faster upload' : 'Uploading video'} <span className="je-mono">{Math.round(videoProgress as number)}%</span>. Keep this tab open{videoStage === 'compressing' ? '.' : ' until the upload finishes.'}
         </p>
       )}
-      {videoHint && <p className="px-1 text-[12px] text-je-muted">{videoHint}</p>}
+      {videoHint && <p className="px-1 text-[13px] text-je-muted">{videoHint}</p>}
     </div>
   );
 }

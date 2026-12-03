@@ -15,6 +15,9 @@ import { ClipList } from './ClipList';
 import { PanelNote, PanelSection } from './PanelSection';
 import { usePanelData } from './usePanelData';
 
+/** Output cards fill the panel width as more columns, not one stretched card. */
+const CARD_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3';
+
 export type KitData = Awaited<ReturnType<typeof api.contentKits.get>>['data'];
 
 const POST_FIELDS = ['contentLinkedin', 'contentTwitter', 'contentTiktok', 'contentYoutube', 'contentEmail', 'contentVideoScript'] as const;
@@ -81,9 +84,9 @@ export function KitPanel({ kitId, refreshKey }: { kitId: string; refreshKey: num
 
   return (
     <div className="flex flex-col gap-[20px]">
-      <p className="text-[14px] font-bold">{kit.title}</p>
+      <p className="text-[15px] font-bold">{kit.title}</p>
       {missingNote && (
-        <p role="status" data-testid="kit-partial-note" className="rounded-[10px] border border-je-hair bg-je-item p-3 text-[13px] text-je-ink-2">
+        <p role="status" data-testid="kit-partial-note" className="rounded-[10px] border border-je-hair bg-je-item p-3 text-[14px] text-je-ink-2">
           {missingNote}
         </p>
       )}
@@ -97,6 +100,7 @@ export function KitPanel({ kitId, refreshKey }: { kitId: string; refreshKey: num
       {show.carousel && (hasCarousel || carouselPending || carouselFailed) && (
         <PanelSection title="Carousel">
           {hasCarousel && (
+            <div className={CARD_GRID}>
             <OutputCard
               title="Instagram Carousel"
               subtitle={`${carousel.slides.length} slides`}
@@ -107,6 +111,7 @@ export function KitPanel({ kitId, refreshKey }: { kitId: string; refreshKey: num
               badge={`${carousel.slides.length} slides`}
               onClick={() => setCarouselOpen(true)}
             />
+            </div>
           )}
           {carouselPending && <PanelNote>Rendering slides...</PanelNote>}
           {carouselFailed && <PanelNote>The carousel did not finish. Ask Echo to try again.</PanelNote>}
@@ -115,6 +120,7 @@ export function KitPanel({ kitId, refreshKey }: { kitId: string; refreshKey: num
 
       {show.blog && !!kit.contentBlog && (
         <PanelSection title="Search-ready blog">
+          <div className={CARD_GRID}>
           <OutputCard
             title="Blog"
             platform="substack"
@@ -122,12 +128,14 @@ export function KitPanel({ kitId, refreshKey }: { kitId: string; refreshKey: num
             thumbnailFallback={kit.contentBlog.slice(0, 150)}
             onClick={() => setBlogOpen(true)}
           />
+          </div>
         </PanelSection>
       )}
 
       {show.posts && (hasPosts || showInstagram) && (
         <PanelSection title="Posts">
           {showInstagram && (
+            <div className={CARD_GRID}>
             <OutputCard
               title="Instagram"
               platform="instagram"
@@ -135,6 +143,7 @@ export function KitPanel({ kitId, refreshKey }: { kitId: string; refreshKey: num
               thumbnailFallback={kit.contentInstagram}
               onClick={() => (hasCarousel ? setCarouselOpen(true) : router.push(`/app/library/${encodeURIComponent(kit.id)}`))}
             />
+            </div>
           )}
           {hasPosts && (
             <InlineWrittenContent

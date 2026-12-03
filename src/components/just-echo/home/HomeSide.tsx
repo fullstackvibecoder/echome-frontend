@@ -9,7 +9,7 @@ import { cx } from '@/components/ds/cx';
 import type { HomeData, PanelTarget } from '@/lib/just-echo-client';
 import { coveredDays, weekDays } from './week';
 
-const LABEL = 'text-[12px] font-bold text-je-muted';
+const LABEL = 'text-[13px] font-bold text-je-muted';
 const FOCUS =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--je-accent)]';
 
@@ -74,7 +74,7 @@ export function HomeSide({
                       d.isToday && 'bg-je-tint',
                     )}
                   >
-                    <span className="je-mono text-[10px] text-je-muted">{d.letter}</span>
+                    <span className="je-mono text-[12px] text-je-muted">{d.letter}</span>
                     {d.post ? (
                       <span className="block w-full">
                         <Thumb
@@ -89,7 +89,7 @@ export function HomeSide({
                     ) : (
                       <span
                         aria-hidden="true"
-                        className="flex aspect-square w-full items-center justify-center rounded-[12px] border border-dashed border-je-faint text-[13px] text-je-muted"
+                        className="flex aspect-square w-full items-center justify-center rounded-[12px] border border-dashed border-je-faint text-[14px] text-je-muted"
                       >
                         +
                       </span>
@@ -124,7 +124,7 @@ export function HomeSide({
         <section aria-label="Ready to post" className="flex flex-col gap-2">
           <span className={LABEL}>Ready to post</span>
           {ready.items.length === 0 ? (
-            <p className="text-[13px] text-je-muted">Nothing waiting. Make something and it lands here.</p>
+            <p className="text-[14px] text-je-muted">Nothing waiting. Make something and it lands here.</p>
           ) : (
             <ul className="flex gap-2 overflow-x-auto pb-1">
               {ready.items.map((it) => (
@@ -159,8 +159,8 @@ export function HomeSide({
                           className="flex w-full flex-col justify-between gap-2 rounded-[12px] border border-je-hair bg-je-item p-2 text-left"
                           style={{ aspectRatio: '9 / 14' }}
                         >
-                          <span className="je-mono text-[10px] uppercase text-je-muted">{it.kind === 'clip' ? 'Clip' : 'Kit'}</span>
-                          <span className="line-clamp-4 text-[12px] font-bold leading-[1.3]">
+                          <span className="je-mono text-[12px] uppercase text-je-muted">{it.kind === 'clip' ? 'Clip' : 'Kit'}</span>
+                          <span className="line-clamp-4 text-[13px] font-bold leading-[1.3]">
                             {it.title || (it.kind === 'clip' ? 'Clip' : 'Kit')}
                           </span>
                         </span>
@@ -184,16 +184,16 @@ export function HomeSide({
             <span className={LABEL}>Knowledge</span>
             <span className="flex items-baseline gap-2">
               <span className="je-grad-text text-[28px] font-black leading-none">{knowledge.count}</span>
-              <span className="text-[13px] text-je-muted">things Echo knows about you</span>
+              <span className="text-[14px] text-je-muted">things Echo knows about you</span>
             </span>
             {knowledgeBreakdown(knowledge.breakdown) && (
-              <span data-testid="knowledge-breakdown" className="text-[12px] text-je-muted">
+              <span data-testid="knowledge-breakdown" className="text-[13px] text-je-muted">
                 {knowledgeBreakdown(knowledge.breakdown)}
               </span>
             )}
             {knowledge.sparkline && knowledge.sparkline.length > 0 && <Sparkline values={knowledge.sparkline} />}
             {knowledge.today != null && knowledge.today > 0 && (
-              <span className="je-mono text-[11px] text-je-muted">{`+${knowledge.today} today`}</span>
+              <span className="je-mono text-[12px] text-je-muted">{`+${knowledge.today} today`}</span>
             )}
           </button>
         </section>
