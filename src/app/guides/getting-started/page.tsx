@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import { JsonLd } from '@/components/json-ld';
-import { isZoomImportEnabled } from '@/lib/flags';
 
 export const metadata: Metadata = {
   title: 'Getting Started: Your First Content Kit | EchoMe Guide',
@@ -10,7 +9,6 @@ export const metadata: Metadata = {
 };
 
 export default function GettingStartedGuidePage() {
-  const zoomEnabled = isZoomImportEnabled();
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Article',
@@ -18,7 +16,7 @@ export default function GettingStartedGuidePage() {
     description: 'Sign up for free, paste a link or drop a video, and get your first Content Kit in minutes. Clips, captions, posts, blog drafts, and more, all in your voice.',
     url: 'https://tryechome.com/guides/getting-started',
     datePublished: '2026-04-15',
-    dateModified: '2026-07-03',
+    dateModified: '2026-12-03',
     author: { '@type': 'Organization', name: 'EchoMe', url: 'https://tryechome.com' },
     publisher: { '@type': 'Organization', name: 'EchoMe', url: 'https://tryechome.com' },
     breadcrumb: {
@@ -44,7 +42,7 @@ export default function GettingStartedGuidePage() {
           Getting Started: Your First Content Kit
         </h1>
         <p className="text-lg text-text-secondary mb-2">
-          EchoMe turns one piece of content into a full kit: clips with captions, LinkedIn posts, Instagram captions, blog drafts, emails, and carousels. Here&apos;s how to create your first one.
+          EchoMe turns one thing you say, paste, or record into a full kit: clips with captions, LinkedIn posts, Instagram captions, a blog draft, an email, and a carousel. Here&apos;s how to make your first one. It all happens in one chat with Echo.
         </p>
         <p className="text-sm text-text-secondary/70 mb-8">
           3 min read
@@ -53,9 +51,12 @@ export default function GettingStartedGuidePage() {
         {/* Hero image */}
         <img
           src="/guide-screenshots/create-page.png"
-          alt="EchoMe Create Page"
-          className="w-full rounded-xl border border-border mb-8"
+          alt="The older EchoMe Create page, now found in Classic view. The app today opens on Echo, a single chat with one box at the bottom."
+          className="w-full rounded-xl border border-border mb-2"
         />
+        <p className="text-xs text-text-secondary/70 mb-8">
+          This screenshot shows the older Create page (Classic view). The app now opens on Echo, one chat with a single box. The steps below describe the current app.
+        </p>
 
         {/* Steps */}
         <section className="space-y-8 mb-10">
@@ -63,44 +64,44 @@ export default function GettingStartedGuidePage() {
             <p>Create your EchoMe account. It&apos;s free, no credit card required. You get 5 full content generations to try everything out before deciding on a plan. At signup, EchoMe automatically builds your starting knowledge base so your first kit reflects your context right away.</p>
           </Step>
 
-          <Step number={2} title="Go to the Create page">
-            <p>From the sidebar, click Create. You&apos;ll land on one composer: type a topic, paste a link, drop a file with the paperclip icon (or drag it anywhere on the page), or tap the mic and talk. Paste a YouTube or Instagram link and Echo first asks whether the video is yours (&ldquo;This is me&rdquo; or &ldquo;Not me - write my take&rdquo;), then lets you choose &ldquo;Make content now&rdquo; or &ldquo;Save videos to clip later&rdquo;. Paste a {zoomEnabled ? 'Zoom, Loom, or Vimeo' : 'Loom or Vimeo'} recording link and Echo cuts clips and writes content right away.</p>
-            {zoomEnabled && <Tip>If a Zoom recording needs a passcode, Echo asks for it during processing, not when you paste the link.</Tip>}
+          <Step number={2} title="Tell Echo what you have">
+            <p>After you sign in, the app opens on Echo. The whole app is one conversation: you type or paste anything into the box at the bottom, Echo does the work, and your results open in a panel beside the chat. There is no Create page to find.</p>
+            <p className="mt-2">In the box you can:</p>
+            <ul className="list-disc list-inside mt-1 space-y-1">
+              <li>Drop a video of you talking. On your first visit, click <strong className="text-text-primary">Choose a video</strong>. Later, click <strong className="text-text-primary">Drop a video</strong> on the home screen, use the paperclip (<strong className="text-text-primary">Attach a video</strong>), or drag the file anywhere onto the page. 5 to 30 minutes works best, and phone video is fine.</li>
+              <li>Paste a link: YouTube, Instagram, Loom, Vimeo, or a Google Drive file shared as Anyone with the link.</li>
+              <li>Type or paste an idea, a note, or text you already wrote.</li>
+            </ul>
+            <p className="mt-2">If the video is yours, Echo makes clips first and then asks if you also want posts, a carousel, or a blog. If it is someone else&apos;s YouTube or Instagram video, Echo asks for your angle and writes your take as posts. Echo asks if it is not sure whose video it is. A Loom or Drive link is treated as your own recording. An idea or pasted text becomes a full kit.</p>
+            <p className="mt-2">Want something specific? Under the box, tap <strong className="text-text-primary">Clips</strong>, <strong className="text-text-primary">Posts</strong>, <strong className="text-text-primary">Carousel</strong>, <strong className="text-text-primary">Blog</strong>, or <strong className="text-text-primary">Reel</strong> to pick what to make. Typing words like &ldquo;clips&rdquo; or &ldquo;carousel&rdquo; picks them for you.</p>
+            <Tip>Not sure what to record? Prop your phone on the dash between showings and talk for 10 minutes about the house you just saw, or answer the question a client asked you yesterday.</Tip>
+            <Tip>Zoom recordings are not read from a link yet. Download the recording from Zoom and attach the file.</Tip>
           </Step>
 
-          <Step number={3} title="Wait 2-5 minutes for processing">
-            <p>Once you submit, EchoMe gets to work. Here&apos;s what happens behind the scenes:</p>
+          <Step number={3} title="Wait a few minutes while Echo works">
+            <p>A live card in the chat shows progress. Here&apos;s what happens behind the scenes:</p>
             <ul className="list-disc list-inside mt-2 space-y-1">
-              <li>Audio is transcribed with speaker detection</li>
-              <li>The best clips are extracted and scored by strength</li>
-              <li>Written content is generated across 8 formats: LinkedIn, Instagram, X, TikTok, email, YouTube description, blog, and video script</li>
+              <li>Audio is transcribed</li>
+              <li>The best clips are found and scored out of 100</li>
+              <li>Written content is generated across 8 formats: LinkedIn, Instagram, X, TikTok, email, YouTube description, blog, and video script (the ones you asked for)</li>
             </ul>
-            <p className="mt-2">You&apos;ll get a notification when your Content Kit is ready.</p>
+            <p className="mt-2">You can leave the page. EchoMe emails you when your kit is ready, and it is saved in your Library.</p>
           </Step>
 
           <Step number={4} title="Review your Content Kit">
-            <p>Open your kit to see everything EchoMe created from a single input. Content is organized into two sections:</p>
-            <p className="mt-2"><strong className="text-text-primary">Visual Content:</strong></p>
-            <ul className="list-disc list-inside mt-1 space-y-1">
-              <li>Short-form clips with captions</li>
-              <li>Instagram carousel, with its post caption</li>
+            <p>When it is ready, Echo shows a result card in the chat and the kit opens in the panel on the right. It is organized into sections:</p>
+            <ul className="list-disc list-inside mt-2 space-y-1">
+              <li><strong className="text-text-primary">Clips:</strong> short-form clips with captions, best one first</li>
+              <li><strong className="text-text-primary">Carousel:</strong> an Instagram carousel, with its post caption</li>
+              <li><strong className="text-text-primary">Search-ready blog:</strong> opens in the blog editor</li>
+              <li><strong className="text-text-primary">Posts:</strong> LinkedIn, X, TikTok, email newsletter, YouTube description, and video script, plus the Instagram caption</li>
             </ul>
-            <p className="mt-2"><strong className="text-text-primary">Written Content:</strong></p>
-            <ul className="list-disc list-inside mt-1 space-y-1">
-              <li>Search-ready blog (opens in the blog editor)</li>
-              <li>LinkedIn post</li>
-              <li>X post</li>
-              <li>TikTok caption</li>
-              <li>Email newsletter</li>
-              <li>YouTube description</li>
-              <li>Video script</li>
-            </ul>
-            <p className="mt-2">Each piece is written in your voice, grounded in your context. The Instagram caption sits next to the carousel and clips as their post caption.</p>
-            <p className="mt-2">On a paid plan, a card at the top of the kit tells you your next step: <strong className="text-text-primary">Connect an account</strong> if nothing is connected yet, or <strong className="text-text-primary">Schedule with Echo</strong> if you have not scheduled a post.</p>
+            <p className="mt-2">Each piece is written in your voice, grounded in your context. Click <strong className="text-text-primary">Open full page</strong> at the top of the panel (or <strong className="text-text-primary">Open full kit</strong> on the result card) to see the whole kit on its own page, where it is split into Visual Content and Written Content.</p>
+            <p className="mt-2">Not quite right? Just tell Echo in the box: &ldquo;Make the first clip shorter&rdquo;, &ldquo;Swap the photo on slide 1&rdquo;, or &ldquo;Rewrite the blog for move-up buyers.&rdquo;</p>
           </Step>
 
           <Step number={5} title="Edit, export, and publish">
-            <p>Click any piece of content to edit it directly. Download clips in 1080p with your chosen caption style, or choose Download without captions. Copy text to clipboard. Everything is saved in <strong>Your Library</strong> for later. It works in your phone&apos;s browser too.</p>
+            <p>Click any clip, the carousel, or a post in the panel to edit it. Download clips in 1080p with your chosen caption style, or choose Download without captions. Copy text to clipboard. To publish, ask Echo (&ldquo;schedule the LinkedIn post for Thursday at 9&rdquo;) or click <strong className="text-text-primary">Schedule it this week</strong> on the result card to open your calendar. Everything is saved in your Library, and it works in your phone&apos;s browser too.</p>
             <img
               src="/guide-screenshots/clip-editor-mobile.png"
               alt="Clip editor on a phone, with captions on and Download 1080p or Download without captions"

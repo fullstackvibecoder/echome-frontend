@@ -57,7 +57,7 @@ export default function UseEchoMeInClaudeGuidePage() {
         <h2 className="text-xl font-semibold text-text-primary mb-4">Claude.ai, Claude Desktop and the Claude app</h2>
         <section className="space-y-8 mb-10">
           <Step number={1} title="Copy your EchoMe URL">
-            <p>In EchoMe, open <strong>Settings</strong>, then <strong>Connections</strong>. Under <strong>EchoMe in Claude</strong>, copy the EchoMe URL.</p>
+            <p>In EchoMe, open the account menu (your avatar at the bottom of the conversation list), choose <strong>Settings</strong>, then the <strong>Connections</strong> tab. Under <strong>EchoMe in Claude</strong>, copy the EchoMe URL.</p>
           </Step>
           <Step number={2} title="Add EchoMe as a connector in Claude">
             <p>In Claude, open <strong>Settings</strong>, then <strong>Connectors</strong>. Choose <strong>Add custom connector</strong>, name it EchoMe, and paste the URL.</p>

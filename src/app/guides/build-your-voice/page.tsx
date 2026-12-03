@@ -16,7 +16,7 @@ export default function BuildYourVoiceGuidePage() {
     description: 'Train EchoMe to write in your voice. Upload videos, import social media, add emails and blog posts to your Knowledge Base. The more you add, the more it sounds like you.',
     url: 'https://tryechome.com/guides/build-your-voice',
     datePublished: '2026-04-01',
-    dateModified: '2026-10-31',
+    dateModified: '2026-12-03',
     author: { '@type': 'Organization', name: 'EchoMe', url: 'https://tryechome.com' },
     publisher: { '@type': 'Organization', name: 'EchoMe', url: 'https://tryechome.com' },
     breadcrumb: {
@@ -64,22 +64,23 @@ export default function BuildYourVoiceGuidePage() {
         <section className="space-y-8 mb-10">
           <Step number={1} title="What is Your Voice?">
             <p>Your Voice is where EchoMe stores and analyzes your content. It maps your unique voice across five dimensions: signature phrases, avoid phrases, writing style, AI-phrase cleanliness, and semantic similarity to your past content. Think of it as teaching an AI how you think and communicate.</p>
-            <p className="mt-2">To open it, use the voice profile strip on the Create page, or go straight to <strong>/app/voice</strong>. There is no sidebar link for it.</p>
-            <Tip>When you sign up, EchoMe runs a &quot;Work Before The Work&quot; pass that automatically builds your starting voice profile and knowledge base from your existing content. Paid users get this refreshed every Monday to keep both current. You can keep adding sources below at any time.</Tip>
+            <p className="mt-2">To open it, go to <strong>/app/voice</strong>, or click <strong>Add sources</strong> on the <strong>Bank your content</strong> card on the Echo home screen. You can also ask Echo about your voice from the box. There is no link for it in the account menu.</p>
+            <Tip>When you sign up, EchoMe runs a &quot;Work Before The Work&quot; pass that automatically builds your starting voice profile and knowledge base from your existing content. On the Your Voice page, <strong>Refresh my profile</strong> re-reads your public sources when you want a fresh pass. You can keep adding sources at any time.</Tip>
           </Step>
 
-          <Step number={2} title="Use the Echo bar to add content">
-            <p>You add content through the Echo bar on the Create page. It says <em>&quot;Talk, type, or drop a file.&quot;</em> Paste a YouTube channel URL, Instagram profile link, or blog URL, type or paste text, or attach a file with the <strong>paperclip</strong>. Echo shows what it plans to do. Check that it says <strong>Adding to your Voice</strong>, then click <strong>Add to Voice</strong>.</p>
+          <Step number={2} title="Use the Echo box to add content">
+            <p>You feed your voice from the Echo box, the same box you use for everything else. The Your Voice page shows a <em>&quot;Feed your voice&quot;</em> note with an <strong>Open Echo</strong> link, because the box is where adding happens. Paste text you wrote (a post, an email, notes) and tell Echo to add it to your voice, or paste links: an article or blog post, or a video from YouTube, Instagram, Loom, Vimeo, or Google Drive. Echo reads links in the background, up to 10 at a time. Pasted text must be at least 20 characters.</p>
+            <Tip>Without an instruction, Echo turns pasted text into a kit. Say &ldquo;add this to my voice&rdquo; so it goes to your knowledge base instead.</Tip>
             <Tip>Uploading or linking any of your own videos trains both your voice profile and your knowledge base at the same time. You get stronger voice matching and better content recall from a single ingest.</Tip>
           </Step>
 
-          <Step number={3} title="Import your writing">
-            <p>Attach PDFs, Word docs, or text files with the paperclip. PDFs and Word docs can be up to 500MB, and .txt or .md files up to 1MB. Import blog posts by pasting your blog URL. EchoMe auto-discovers RSS feeds, with a sitemap fallback for static blogs (Hugo, Astro) that don&apos;t expose an RSS feed. Import sent emails via <a href="/guides/email-upload" className="text-accent hover:underline">Google Takeout</a>. Or paste any text directly.</p>
+          <Step number={3} title="Import files and your writing">
+            <p>The Echo box takes video files only. PDFs, Word docs, text files, audio, and email exports (.mbox) go in through Classic view: open the account menu (your avatar at the bottom of the conversation list) and choose <strong>Classic view</strong>. The Echo bar there has a paperclip. PDFs and Word docs can be up to 500MB, and .txt or .md files up to 1MB. Import blog posts by pasting your blog URL. EchoMe auto-discovers RSS feeds, with a sitemap fallback for static blogs (Hugo, Astro) that don&apos;t expose an RSS feed. Import sent emails via <a href="/guides/email-upload" className="text-accent hover:underline">Google Takeout</a>.</p>
             <Tip>Email import is included on every plan. Echo keeps up to 100 emails from each upload.</Tip>
           </Step>
 
           <Step number={4} title="Add your spoken voice">
-            <p>Two ways. Click the <strong>mic button</strong> in the Echo bar (&quot;Record your voice&quot;) and speak for up to 2 minutes. EchoMe turns it into text in the bar so you can add it. Or attach an audio file (mp3, m4a, wav, ogg, or flac, up to 250MB). EchoMe transcribes it and learns from how you speak. This captures cadence, rhythm, and word choice that written content sometimes misses.</p>
+            <p>In Classic view, click the <strong>mic button</strong> in the Echo bar (&quot;Record your voice&quot;) and speak for up to 2 minutes. EchoMe turns it into text in the bar so you can add it. Or attach an audio file (mp3, m4a, wav, ogg, or flac, up to 250MB). EchoMe transcribes it and learns from how you speak. This captures cadence, rhythm, and word choice that written content sometimes misses. Talking videos you drop into the Echo box work too.</p>
           </Step>
 
           <Step number={5} title="How voice matching works">
@@ -95,7 +96,7 @@ export default function BuildYourVoiceGuidePage() {
           </Step>
 
           <Step number={6} title="Train it as you use it (thumbs up/down)">
-            <p>Every generated piece (LinkedIn post, blog draft, carousel slide) has a thumbs widget. Thumbs up the outputs that sound like you, thumbs down the ones that don&rsquo;t. The system trains on both: for 30 days, the patterns you flagged as off get excluded from future generations. The voice gets closer to yours every week you use it.</p>
+            <p>Every written post in a kit (LinkedIn, X, email, and so on) has a thumbs widget. Thumbs up the outputs that sound like you, thumbs down the ones that don&rsquo;t. The system trains on both: for 30 days, the patterns you flagged as off get excluded from future generations. The voice gets closer to yours every week you use it.</p>
           </Step>
 
           <Step number={7} title="Tips for best results">
@@ -109,7 +110,7 @@ export default function BuildYourVoiceGuidePage() {
           </Step>
 
           <Step number={8} title="Checking your voice strength">
-            <p>Open <strong>Your Voice</strong>. The header shows your voice strength as a tier (Seed, Growing, Strong, or Signature), a 0&ndash;100 score, and a small waveform. Click <strong>Sources</strong> at the bottom of the page to see what Echo has read and where you&apos;re thin. To ask Echo about your voice, use the Echo bar. Questions like &quot;how close is the match?&quot;, &quot;describe my style&quot;, or &quot;what am I missing?&quot; work well to identify gaps in your training data.</p>
+            <p>Open <strong>Your Voice</strong> (/app/voice). The header shows your voice strength as a tier (Seed, Growing, Strong, or Signature), a 0&ndash;100 score, and a small waveform. Click <strong>Sources</strong> at the bottom of the page to see what Echo has read, and delete anything that doesn&apos;t sound like you. To ask Echo about your voice, use the Echo box. Questions like &quot;how close is the match?&quot;, &quot;describe my style&quot;, or &quot;what am I missing?&quot; work well to identify gaps in your training data.</p>
           </Step>
         </section>
 

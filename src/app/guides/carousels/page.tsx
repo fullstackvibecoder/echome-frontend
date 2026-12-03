@@ -28,7 +28,7 @@ export default function CarouselsGuidePage() {
       'Edit carousel slides in EchoMe: change text, put a photo on any slide, restyle with five design presets, and download single slides or a full zip.',
     url: 'https://tryechome.com/guides/carousels',
     datePublished: '2026-04-23',
-    dateModified: '2026-10-21',
+    dateModified: '2026-12-03',
     author: { '@type': 'Organization', name: 'EchoMe', url: 'https://tryechome.com' },
     publisher: { '@type': 'Organization', name: 'EchoMe', url: 'https://tryechome.com' },
     video: {
@@ -63,7 +63,7 @@ export default function CarouselsGuidePage() {
           Editing Carousels: Text, Photos, Style, Download
         </h1>
         <p className="text-lg text-text-secondary mb-2">
-          Every Content Kit generates a set of carousel slides ready for Instagram and LinkedIn. You can edit the text on each slide, put your own photo on any slide, restyle the whole set with one click, and download single slides or the full set as a zip.
+          Every Content Kit can include a set of carousel slides ready for Instagram and LinkedIn. Ask Echo for a carousel, or tap the Carousel chip under the Echo box. You can edit the text on each slide, put your own photo on any slide, restyle the whole set with one click, and download single slides or the full set as a zip.
         </p>
         <p className="text-sm text-text-secondary/70 mb-8">
           4 min read &middot; Video walkthrough included
@@ -86,16 +86,20 @@ export default function CarouselsGuidePage() {
         <img
           src="/guide-screenshots/carousel-editor.png"
           alt="EchoMe Carousel Editor on slide 2, showing the Headline and Body fields and a background photo picked for that slide"
-          className="w-full rounded-xl border border-border mb-8"
+          className="w-full rounded-xl border border-border mb-2"
         />
+        <p className="text-xs text-text-secondary/70 mb-8">
+          The carousel editor itself is unchanged. The video above shows the older kit page, where you click the Carousel tile. In the Echo chat, you open the same editor from the kit panel.
+        </p>
 
         {/* Steps */}
         <section className="space-y-8 mb-10">
           <Step number={1} title="Open the carousel editor">
             <p>
-              From your Content Kit detail page, find the <strong className="text-text-primary">Carousel</strong> tile in the Visual Content section (it shows a stack-of-slides preview with a slide count). Click it to open the Carousel Editor.
+              In the Echo chat, open your kit in the side panel and find the <strong className="text-text-primary">Carousel</strong> section. The <strong className="text-text-primary">Instagram Carousel</strong> card shows the first slide and the slide count. Click it to open the Carousel Editor. On the full kit page (Open full page), the same card is in the Visual Content section.
             </p>
-            <Tip>If you don&apos;t see a carousel tile, the kit is still generating. Carousels are produced in the background and appear as soon as they&apos;re ready, no refresh needed.</Tip>
+            <Tip>If you see &ldquo;Rendering slides...&rdquo; instead of a card, the carousel is still being made. It appears as soon as it&apos;s ready, no refresh needed.</Tip>
+            <Tip>You can also just tell Echo what to change: &ldquo;Change slide 3 to say...&rdquo;, &ldquo;Make slide 3 punchier&rdquo;, &ldquo;Add a slide about closing costs after slide 4&rdquo;, &ldquo;Drop slide 5&rdquo;, &ldquo;Swap the photo on slide 1&rdquo;, or &ldquo;Undo that&rdquo;. Resizing text is only in the editor.</Tip>
           </Step>
 
           <Step number={2} title="Navigate between slides">
@@ -125,7 +129,7 @@ export default function CarouselsGuidePage() {
               <li><strong className="text-text-primary">Quote Card</strong>: clean serif text on cream. Best for thought-leadership quotes.</li>
               <li><strong className="text-text-primary">Tweet Card</strong>: Twitter-style dark card. Best for hot takes and short hooks.</li>
               <li><strong className="text-text-primary">Stats Card</strong>: big stat on warm white. Best for data-led carousels.</li>
-              <li><strong className="text-text-primary">My Image</strong>: pick any image for the cover and last slides — upload your own, reuse a saved photo, grab a still frame from your original video, or use your profile photo. Body slides keep the template look.</li>
+              <li><strong className="text-text-primary">My Image</strong>: pick any image for the cover and last slides: upload your own, reuse a saved photo, grab a still frame from your original video, or use your profile photo. Body slides keep the template look.</li>
             </ul>
             <p className="mt-3">The <strong className="text-text-primary">Current Style</strong> button below the presets indicates which one is active. Click any other preset to restyle.</p>
             <Tip>Restyling replaces the backgrounds on all slides at once. Text edits you&apos;ve made are preserved, only the design changes.</Tip>
