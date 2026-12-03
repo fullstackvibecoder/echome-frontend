@@ -6,3 +6,8 @@ const VIDEO_LINK =
 export function findVideoLink(text: string): string | null {
   return VIDEO_LINK.exec(text)?.[0] ?? null;
 }
+
+/** Loom and Drive links are the user's own recordings, so no "whose video" question is asked. */
+export function isOwnByDefaultLink(url: string): boolean {
+  return /loom\.com\/share\/|drive\.google\.com\/|drive\.usercontent\.google\.com\//i.test(url);
+}

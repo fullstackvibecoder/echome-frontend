@@ -12,8 +12,10 @@ import { useConversation } from '@/hooks/just-echo/useConversation';
 import { useConversationList } from '@/hooks/just-echo/useConversationList';
 import { useHomeData } from '@/hooks/just-echo/useHomeData';
 import { formatDuration, useEchoVideoUpload } from '@/hooks/just-echo/useEchoVideoUpload';
-import type { PanelTarget, RequestedOutput } from '@/lib/just-echo-client';
+import type { PanelTarget, RequestedOutput, SendExtras } from '@/lib/just-echo-client';
 import { useChatWidth } from '@/hooks/just-echo/useChatWidth';
+import { useActiveVoiceId } from '@/contexts/voice-context';
+import { addFileToVoice, fileToContentText, INGEST_FAILED_LINE, type EchoFileKind, type FileChoice } from '@/lib/just-echo/echo-files';
 import { ConversationList } from './ConversationList';
 import { ConversationRail } from './ConversationRail';
 import { ResizeHandle } from './ResizeHandle';
@@ -41,6 +43,8 @@ export function JustEchoApp() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user } = useAuth();
+  // Teams: Echo writes as the voice picked in the header.
+  const activeVoiceId = useActiveVoiceId();
   const firstName = user?.name?.trim().split(/\s+/)[0] || null;
 
   const cParam = searchParams?.get('c') ?? null;
@@ -198,15 +202,46 @@ export function JustEchoApp() {
   // Clear the box as soon as a message goes out. If it failed before Echo
   // streamed anything, put the text back, but only into a box still left empty.
   const sendDraft = useCallback(
-    (text: string, outputs?: RequestedOutput[]) => {
+    (text: string, outputs?: RequestedOutput[], extras?: SendExtras) => {
       setDraft('');
-      return conv.send(text, outputs).then((ok) => {
+      const all = activeVoiceId ? { ...extras, voiceId: activeVoiceId } : extras;
+      return (all ? conv.send(text, outputs, all) : conv.send(text, outputs)).then((ok) => {
         if (ok === false) setDraft((cur) => (cur === '' ? text : cur));
         return ok;
       });
     },
-    [conv],
+    [conv, activeVoiceId],
   );
+
+  // Audio, documents, text and email archives from the Echo box. Resolves an error line, or nothing.
+  const handleFile = useCallback(
+    async (file: File, kind: EchoFileKind, choice: FileChoice, outputs: RequestedOutput[]): Promise<string | void> => {
+      if (choice === 'voice') {
+        const done = await addFileToVoice(file, kind);
+        if (!done.ok) return done.message;
+        conv.appendUser(file.name);
+        conv.appendNotice('info', `Added ${done.receipt}.`);
+        void home.refresh();
+        return;
+      }
+      const made = await fileToContentText(file, kind);
+      if (!made.ok) return made.message;
+      const extras = activeVoiceId ? { voiceId: activeVoiceId } : undefined;
+      const ok = await (extras ? conv.send(made.text ?? '', outputs.length > 0 ? outputs : undefined, extras) : conv.send(made.text ?? '', outputs.length > 0 ? outputs : undefined));
+      if (ok === false) return INGEST_FAILED_LINE;
+    },
+    [conv, home, activeVoiceId],
+  );
+
+  // ?echoAsk= (a prefill link) lands in the box for the user to read and send. Never auto-sent.
+  const askParam = searchParams?.get('echoAsk') ?? null;
+  useEffect(() => {
+    if (!askParam) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDraft((cur) => (cur.trim() ? cur : askParam.slice(0, 15000)));
+    setParams({ echoAsk: null });
+    setTimeout(() => document.querySelector<HTMLElement>('[data-echo-input]')?.focus(), 60);
+  }, [askParam, setParams]);
 
   const videoRowRef = useRef('');
   const upload = useEchoVideoUpload({
@@ -399,6 +434,7 @@ export function JustEchoApp() {
             confirmingId={conv.confirmingId}
             onNew={startNew}
             onVideo={(f, o) => void attachVideo(f, o)}
+            onFile={handleFile}
             videoProgress={upload.progress}
             videoStage={upload.stage}
             videoHint={upload.durationHint}

@@ -78,17 +78,17 @@ describe('WhatsNext cards', () => {
     expect(h.onFillTake).toHaveBeenCalledWith('Rates are falling');
   });
 
-  it('next_video: Record it opens the video drop', async () => {
+  it('next_video: Upload the video opens the video drop', async () => {
     const h = handlers();
     render(<WhatsNext cards={[nextVideo]} {...h} />);
     expect(screen.getByText('What first time buyers get wrong')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Record it' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Upload the video' }));
     expect(h.onRecord).toHaveBeenCalled();
   });
 
-  it('next_video hides Record it when video upload is off', () => {
+  it('next_video hides Upload the video when video upload is off', () => {
     render(<WhatsNext cards={[nextVideo]} {...handlers()} onRecord={undefined} />);
-    expect(screen.queryByRole('button', { name: 'Record it' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Upload the video' })).toBeNull();
   });
 
   it('upgrade shows the real points, the quota and the billing link', () => {

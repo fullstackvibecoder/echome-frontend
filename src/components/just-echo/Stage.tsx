@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNod
 import { CalendarPlus, Clapperboard, Video } from 'lucide-react';
 import { Button } from '@/components/ds/Button';
 import { Tile } from '@/components/ds/Tile';
-import type { HomeSuggestion, PanelTarget, RequestedOutput, WhatsNextCard } from '@/lib/just-echo-client';
+import type { HomeSuggestion, PanelTarget, RequestedOutput, SendExtras, WhatsNextCard } from '@/lib/just-echo-client';
+import type { EchoFileKind, FileChoice } from '@/lib/just-echo/echo-files';
 import { EchoBox } from './EchoBox';
 import { FirstVisit } from './FirstVisit';
 import { Thread } from './thread/Thread';
@@ -26,7 +27,7 @@ export type StageProps = {
   notFound: boolean;
   draft: string;
   setDraft: (v: string) => void;
-  onSend: (t: string, outputs?: RequestedOutput[]) => void | Promise<boolean | void>;
+  onSend: (t: string, outputs?: RequestedOutput[], extras?: SendExtras) => void | Promise<boolean | void>;
   /** Changes when the conversation changes, so manual chip picks reset. */
   chipsResetKey?: string;
   onOpenPanel: (t: PanelTarget) => void;
@@ -38,6 +39,8 @@ export type StageProps = {
   videoProgress?: number | null;
   videoStage?: 'compressing' | 'uploading';
   videoHint?: string | null;
+  /** Audio, documents, text and email archives from the Echo box. Resolves an error line, or nothing. */
+  onFile?: (file: File, kind: EchoFileKind, choice: FileChoice, outputs: RequestedOutput[]) => Promise<string | void>;
   /** From the home data. True shows the first-visit screen in new mode. */
   isNewUser?: boolean;
   /** True while the home data has never loaded. New mode shows a neutral placeholder until it resolves. */
@@ -72,7 +75,7 @@ function useNarrow(): boolean {
   return narrow;
 }
 
-function DropZone({ onFile, children }: { onFile?: (file: File) => void; children: ReactNode }) {
+function DropZone({ onFile, children }: { onFile?: (files: File[]) => void; children: ReactNode }) {
   const [over, setOver] = useState(false);
   if (!onFile) return <>{children}</>;
   const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
@@ -91,8 +94,8 @@ function DropZone({ onFile, children }: { onFile?: (file: File) => void; childre
         if (!hasFiles(e)) return;
         e.preventDefault();
         setOver(false);
-        const file = e.dataTransfer.files?.[0];
-        if (file) onFile(file);
+        const files = Array.from(e.dataTransfer.files ?? []);
+        if (files.length > 0) onFile(files);
       }}
     >
       {children}
@@ -108,7 +111,7 @@ function partOfDay(): string {
 }
 
 export function Stage(props: StageProps) {
-  const { mode, firstName, suggestions, whatsNext, onHomeChanged, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew, chipsResetKey, onVideo, videoProgress, videoStage, videoHint, isNewUser, homeLoading, samplePanelOpen, openPanel, conversationId, onNewWithText, onNewWithVideo } = props;
+  const { mode, firstName, suggestions, whatsNext, onHomeChanged, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew, chipsResetKey, onVideo, onFile, videoProgress, videoStage, videoHint, isNewUser, homeLoading, samplePanelOpen, openPanel, conversationId, onNewWithText, onNewWithVideo } = props;
   const outputsRef = useRef<RequestedOutput[]>([]);
   const narrow = useNarrow();
   // Finished video jobs in this thread, so the composer and the new-video offer know a kit exists.
@@ -129,8 +132,10 @@ export function Stage(props: StageProps) {
         else onVideo(file, outputs);
       }
     : undefined;
-  const dropped = guardedVideo ? (file: File) => guardedVideo(file, outputsRef.current) : undefined;
-  const videoProps = { onAttachVideo: guardedVideo, videoProgress, videoStage, videoHint, outputsRef };
+  // Dropped files go to the Echo box, which decides: a video starts clips, other files ask Voice or content.
+  const addFilesRef = useRef<((files: File[]) => void) | null>(null);
+  const dropped = guardedVideo || onFile ? (files: File[]) => addFilesRef.current?.(files) : undefined;
+  const videoProps = { onAttachVideo: guardedVideo, onFile, addFilesRef, videoProgress, videoStage, videoHint, outputsRef };
   const draftLink = offerNew && onNewWithText ? findVideoLink(draft) : null;
   const showOffer = pendingVideo !== null || draftLink !== null;
   function keepHere() {

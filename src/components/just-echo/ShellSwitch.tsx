@@ -13,8 +13,9 @@ const JustEchoApp = dynamic(() => import('./JustEchoApp').then((m) => m.JustEcho
 });
 
 // The new shell only understands these. Any other key (topic, transfer,
-// echoFile, echoPrompt, echoAsk, classic, ...) is a classic deep link.
-const SHELL_PARAMS = new Set(['c', 'open']);
+// echoFile, echoPrompt, classic, ...) is a classic deep link.
+// `echoAsk` prefills the Echo box (read once, then stripped by the shell).
+const SHELL_PARAMS = new Set(['c', 'open', 'echoAsk']);
 
 // Marketing tracking keys that ride along on email links; they never mean classic.
 function isTracking(key: string): boolean {
