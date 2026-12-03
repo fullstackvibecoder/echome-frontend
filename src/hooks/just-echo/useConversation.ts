@@ -19,6 +19,7 @@ import {
   streamTurn,
   type RequestedOutput,
   type PanelTarget,
+  type SendExtras,
 } from '@/lib/just-echo-client';
 import {
   applyTurnEvent,
@@ -61,7 +62,7 @@ export function useConversation(opts: Options): {
   notFound: boolean;
   confirmingId: string | null;
   /** Resolves false when the turn failed before Echo streamed anything. */
-  send: (text: string, outputs?: RequestedOutput[]) => Promise<boolean>;
+  send: (text: string, outputs?: RequestedOutput[], extras?: SendExtras) => Promise<boolean>;
   confirm: (messageId: string, approved: boolean) => Promise<void>;
   /** The current conversation id, creating a conversation first when there is none. */
   ensureConversation: () => Promise<string>;
@@ -162,7 +163,7 @@ export function useConversation(opts: Options): {
   }, [jobRunning, conversationId, reload]);
 
   const send = useCallback(
-    async (text: string, outputs?: RequestedOutput[]): Promise<boolean> => {
+    async (text: string, outputs?: RequestedOutput[], extras?: SendExtras): Promise<boolean> => {
       const message = text.trim();
       if (!message || sendingRef.current) return true;
       sendingRef.current = true;
@@ -184,7 +185,10 @@ export function useConversation(opts: Options): {
           optsRef.current.onCreated(id);
         }
         let done = false;
-        for await (const event of streamTurn(id, message, optsRef.current.panel, controller.signal, outputs)) {
+        const stream = extras
+          ? streamTurn(id, message, optsRef.current.panel, controller.signal, outputs, extras)
+          : streamTurn(id, message, optsRef.current.panel, controller.signal, outputs);
+        for await (const event of stream) {
           if (!live()) return true;
           streamed = true;
           if (event.type === 'done') {

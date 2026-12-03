@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNod
 import { CalendarPlus, Clapperboard, Video } from 'lucide-react';
 import { Button } from '@/components/ds/Button';
 import { Tile } from '@/components/ds/Tile';
-import type { HomeSuggestion, PanelTarget, RequestedOutput, WhatsNextCard } from '@/lib/just-echo-client';
+import type { HomeSuggestion, PanelTarget, RequestedOutput, SendExtras, WhatsNextCard } from '@/lib/just-echo-client';
+import type { EchoFileKind, FileChoice } from '@/lib/just-echo/echo-files';
 import { EchoBox } from './EchoBox';
 import { FirstVisit } from './FirstVisit';
 import { Thread } from './thread/Thread';
@@ -27,7 +28,7 @@ export type StageProps = {
   notFound: boolean;
   draft: string;
   setDraft: (v: string) => void;
-  onSend: (t: string, outputs?: RequestedOutput[]) => void | Promise<boolean | void>;
+  onSend: (t: string, outputs?: RequestedOutput[], extras?: SendExtras) => void | Promise<boolean | void>;
   /** Changes when the conversation changes, so manual chip picks reset. */
   chipsResetKey?: string;
   onOpenPanel: (t: PanelTarget) => void;
@@ -41,6 +42,8 @@ export type StageProps = {
   videoHint?: string | null;
   /** Photos (and an optional voice memo) for a listing reel. Omit to hide photo drops. */
   onPhotos?: PhotosHandler;
+  /** Audio, documents, text and email archives from the Echo box. Resolves an error line, or nothing. */
+  onFile?: (file: File, kind: EchoFileKind, choice: FileChoice, outputs: RequestedOutput[]) => Promise<string | void>;
   /** From the home data. True shows the first-visit screen in new mode. */
   isNewUser?: boolean;
   /** True while the home data has never loaded. New mode shows a neutral placeholder until it resolves. */
@@ -111,7 +114,7 @@ function partOfDay(): string {
 }
 
 export function Stage(props: StageProps) {
-  const { mode, firstName, suggestions, whatsNext, onHomeChanged, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew, chipsResetKey, onVideo, onPhotos, videoProgress, videoStage, videoHint, isNewUser, homeLoading, samplePanelOpen, openPanel, conversationId, onNewWithText, onNewWithVideo } = props;
+  const { mode, firstName, suggestions, whatsNext, onHomeChanged, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew, chipsResetKey, onVideo, onPhotos, onFile, videoProgress, videoStage, videoHint, isNewUser, homeLoading, samplePanelOpen, openPanel, conversationId, onNewWithText, onNewWithVideo } = props;
   const outputsRef = useRef<RequestedOutput[]>([]);
   const narrow = useNarrow();
   // Finished video jobs in this thread, so the composer and the new-video offer know a kit exists.
@@ -134,8 +137,8 @@ export function Stage(props: StageProps) {
     : undefined;
   // Dropped files go to the Echo box, which decides: a video starts clips, photos become thumbnails.
   const addFilesRef = useRef<((files: File[]) => void) | null>(null);
-  const dropped = guardedVideo || onPhotos ? (files: File[]) => addFilesRef.current?.(files) : undefined;
-  const videoProps = { onAttachVideo: guardedVideo, onPhotos, addFilesRef, videoProgress, videoStage, videoHint, outputsRef };
+  const dropped = guardedVideo || onPhotos || onFile ? (files: File[]) => addFilesRef.current?.(files) : undefined;
+  const videoProps = { onAttachVideo: guardedVideo, onPhotos, onFile, addFilesRef, videoProgress, videoStage, videoHint, outputsRef };
   const draftLink = offerNew && onNewWithText ? findVideoLink(draft) : null;
   const showOffer = pendingVideo !== null || draftLink !== null;
   function keepHere() {

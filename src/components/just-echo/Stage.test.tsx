@@ -161,12 +161,12 @@ describe('Stage whats-next row', () => {
     expect(onOpenPanel).toHaveBeenCalledWith({ kind: 'kit', id: 'k1' });
   });
 
-  it('Record it opens the video picker', async () => {
+  it('Upload the video opens the video picker', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(<Harness whatsNext={cards} onVideo={vi.fn()} />);
     const input = screen.getByTestId('home-video-input') as HTMLInputElement;
     const click = vi.spyOn(input, 'click');
-    await user.click(screen.getByRole('button', { name: 'Record it' }));
+    await user.click(screen.getByRole('button', { name: 'Upload the video' }));
     expect(click).toHaveBeenCalled();
   });
 
