@@ -1,7 +1,8 @@
+import { useEffect, useState } from 'react';
 import { Check, CircleAlert } from 'lucide-react';
 import { Row } from '@/components/ds/Row';
 import { Button } from '@/components/ds/Button';
-import type { PanelTarget } from '@/lib/just-echo-client';
+import { getListingReelPhotos, type PanelTarget } from '@/lib/just-echo-client';
 import { panelTitle } from '../panel/panel-targets';
 import { effectiveConfirmState, type ConfirmState, type ThreadItem } from './thread-model';
 import { linkify } from './linkify';
@@ -9,12 +10,48 @@ import { KitResultCard } from './KitResultCard';
 
 type Of<K extends ThreadItem['kind']> = Extract<ThreadItem, { kind: K }>;
 
+/** The photos a user sent to start a reel, as small thumbnails. A photo that cannot load is left out. */
+function ReelPhotoThumbs({ reelId, count }: { reelId: string; count: number }) {
+  const [urls, setUrls] = useState<string[] | null>(null);
+  const [broken, setBroken] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    let alive = true;
+    getListingReelPhotos(reelId)
+      .then((r) => { if (alive) setUrls(r.photos.map((p) => p.url)); })
+      .catch(() => { if (alive) setUrls([]); });
+    return () => { alive = false; };
+  }, [reelId]);
+  const shown = (urls ?? []).filter((u) => !broken.has(u));
+  if (urls && shown.length === 0) return null;
+  return (
+    <div className="flex flex-wrap justify-end gap-1" data-testid="reel-photo-thumbs">
+      {urls === null
+        ? Array.from({ length: Math.min(count, 12) }, (_, i) => (
+            <div key={i} className="h-14 w-14 rounded-[8px] bg-je-item" aria-hidden />
+          ))
+        : shown.map((u, i) => (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              key={u}
+              src={u}
+              alt={`Photo ${i + 1} you sent`}
+              className="h-14 w-14 rounded-[8px] object-cover"
+              onError={() => setBroken((b) => new Set(b).add(u))}
+            />
+          ))}
+    </div>
+  );
+}
+
 export function UserRow({ item }: { item: Of<'user'> }) {
   return (
-    <div className="flex justify-end">
-      <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-[12px] bg-je-item px-3 py-2 text-[16px] font-medium text-je-ink">
-        {item.text}
-      </div>
+    <div className="flex flex-col items-end gap-1">
+      {item.reel && item.reel.photoCount > 0 && <ReelPhotoThumbs reelId={item.reel.reelId} count={item.reel.photoCount} />}
+      {item.text && (
+        <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-[12px] bg-je-item px-3 py-2 text-[16px] font-medium text-je-ink">
+          {item.text}
+        </div>
+      )}
     </div>
   );
 }

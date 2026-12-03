@@ -7,7 +7,7 @@ import type { EchoTurnEvent, PanelTarget, PublicMessage, RequestedOutput } from 
 export type ConfirmState = 'pending' | 'running' | 'confirmed' | 'cancelled' | 'expired' | 'failed';
 
 export type ThreadItem =
-  | { kind: 'user'; key: string; text: string }
+  | { kind: 'user'; key: string; text: string; reel?: { reelId: string; photoCount: number; hasVoice: boolean } }
   | { kind: 'echo'; key: string; text: string }
   | { kind: 'working'; key: string; label: string }
   | { kind: 'receipt'; key: string; verb: string; label: string; link?: string; panel?: PanelTarget; count?: number }
@@ -63,7 +63,9 @@ export function itemsFromMessages(messages: PublicMessage[], nowSec: number): Th
   }
   for (const m of messages) {
     if (m.role === 'user') {
-      if (m.content) items.push({ kind: 'user', key: m.id, text: m.content });
+      const inputs = m.event?.type === 'reel_inputs' ? m.event : null;
+      const reel = inputs ? { reelId: inputs.reelId, photoCount: inputs.photoCount, hasVoice: inputs.hasVoice } : undefined;
+      if (m.content || reel) items.push({ kind: 'user', key: m.id, text: m.content, ...(reel ? { reel } : {}) });
     } else if (m.role === 'assistant') {
       if (m.content) items.push({ kind: 'echo', key: m.id, text: m.content });
     } else if (m.event) {
