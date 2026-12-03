@@ -17,11 +17,11 @@ export const WHATS_NEXT_MAX = 4;
 const FOCUS =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--je-accent)]';
 const LINK_BTN = cx(
-  'inline-flex h-8 items-center justify-center rounded-[8px] border border-je-hair bg-je-item px-3 text-[12px] font-bold text-je-ink',
+  'inline-flex h-8 items-center justify-center rounded-[8px] border border-je-hair bg-je-item px-3 text-[13px] font-bold text-je-ink',
   FOCUS,
 );
 const GRAD_BTN = cx(
-  'je-grad inline-flex h-8 items-center justify-center rounded-[8px] px-3 text-[12px] font-bold text-je-on-grad',
+  'je-grad inline-flex h-8 items-center justify-center rounded-[8px] px-3 text-[13px] font-bold text-je-on-grad',
   FOCUS,
 );
 
@@ -43,7 +43,7 @@ function Card({ label, icon, testId, children }: { label: string; icon: ReactNod
       aria-label={label}
       className="flex min-w-0 flex-col gap-3 rounded-[16px] border border-je-hair bg-je-item p-3 text-left"
     >
-      <span className="flex items-center gap-2 text-[12px] font-bold text-je-muted">
+      <span className="flex items-center gap-2 text-[13px] font-bold text-je-muted">
         <span className="text-je-accent" aria-hidden="true">
           {icon}
         </span>
@@ -55,10 +55,10 @@ function Card({ label, icon, testId, children }: { label: string; icon: ReactNod
 }
 
 function Title({ children }: { children: ReactNode }) {
-  return <p className="line-clamp-3 text-[14px] font-bold leading-[1.3] text-je-ink">{children}</p>;
+  return <p className="line-clamp-3 text-[15px] font-bold leading-[1.3] text-je-ink">{children}</p>;
 }
 function Body({ children }: { children: ReactNode }) {
-  return <p className="text-[13px] leading-[1.4] text-je-muted">{children}</p>;
+  return <p className="text-[14px] leading-[1.4] text-je-muted">{children}</p>;
 }
 
 /**
@@ -110,7 +110,7 @@ function DraftsReady({
       <ul className="flex flex-col gap-3" aria-label="Drafts">
         {card.drafts.map((d) => (
           <li key={d.kitId} className="flex flex-col gap-2">
-            <span className="line-clamp-2 text-[13px] font-bold text-je-ink">{d.title?.trim() || 'Untitled draft'}</span>
+            <span className="line-clamp-2 text-[14px] font-bold text-je-ink">{d.title?.trim() || 'Untitled draft'}</span>
             <div className="flex flex-wrap gap-2">
               {confirming === d.kitId ? (
                 <>
@@ -151,7 +151,7 @@ function DraftsReady({
         ))}
       </ul>
       {more > 0 && (
-        <Link href="/app/library" className="text-[12px] font-bold text-je-muted underline">
+        <Link href="/app/library" className="text-[13px] font-bold text-je-muted underline">
           {more === 1 ? '1 more in your library' : `${more} more in your library`}
         </Link>
       )}
@@ -206,8 +206,8 @@ function RadarStart({ card, onChanged }: { card: Extract<WhatsNextCard, { kind: 
           {card.creators.map((c: SuggestedCreator) => (
             <li key={c.url} className="flex items-center gap-2">
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px] font-bold text-je-ink">{c.name}</span>
-                <span className="block truncate text-[12px] text-je-muted">{c.role}</span>
+                <span className="block truncate text-[14px] font-bold text-je-ink">{c.name}</span>
+                <span className="block truncate text-[13px] text-je-muted">{c.role}</span>
               </span>
               <Button size="sm" loading={busy === c.url} disabled={busy !== null} onClick={() => void follow(c.url, c.platform, c.url, c.name)} aria-label={`Follow ${c.name}`}>
                 Follow
@@ -223,7 +223,7 @@ function RadarStart({ card, onChanged }: { card: Extract<WhatsNextCard, { kind: 
           followPasted();
         }}
       >
-        <label htmlFor="wn-paste" className="text-[12px] font-bold text-je-muted">
+        <label htmlFor="wn-paste" className="text-[13px] font-bold text-je-muted">
           Or paste any channel or profile
         </label>
         <div className="flex gap-2">
@@ -235,14 +235,14 @@ function RadarStart({ card, onChanged }: { card: Extract<WhatsNextCard, { kind: 
               setHint(null);
             }}
             placeholder="youtube.com/@name or instagram.com/name"
-            className={cx('h-8 min-w-0 flex-1 rounded-[8px] border border-je-hair bg-je-field px-2 text-[12px] text-je-ink placeholder:text-je-muted', FOCUS)}
+            className={cx('h-8 min-w-0 flex-1 rounded-[8px] border border-je-hair bg-je-field px-2 text-[13px] text-je-ink placeholder:text-je-muted', FOCUS)}
           />
           <Button size="sm" type="submit" loading={busy === 'paste'} disabled={busy !== null || !url.trim()}>
             Follow
           </Button>
         </div>
         {hint && (
-          <p role="status" className="text-[12px] text-je-muted">
+          <p role="status" className="text-[13px] text-je-muted">
             {hint}
           </p>
         )}
@@ -297,7 +297,7 @@ function BankContent({ card, onRecord }: { card: Extract<WhatsNextCard, { kind: 
         <a href="/guides/email-upload" target="_blank" rel="noreferrer" className={LINK_BTN}>
           How to export email (.mbox)
         </a>
-        {gmail === 'connected' && <span className="inline-flex h-8 items-center text-[12px] font-bold text-je-ok">Gmail connected</span>}
+        {gmail === 'connected' && <span className="inline-flex h-8 items-center text-[13px] font-bold text-je-ok">Gmail connected</span>}
         {gmail === 'available' && (
           <Link href="/app/settings" className={LINK_BTN}>
             Connect Gmail (beta)
@@ -305,7 +305,7 @@ function BankContent({ card, onRecord }: { card: Extract<WhatsNextCard, { kind: 
         )}
         {gmail === 'request' &&
           (asked ? (
-            <span role="status" className="inline-flex h-8 items-center text-[12px] font-bold text-je-muted">
+            <span role="status" className="inline-flex h-8 items-center text-[13px] font-bold text-je-muted">
               Gmail access requested
             </span>
           ) : (
@@ -376,7 +376,7 @@ function WhatsNextCardView({ card, ...p }: { card: WhatsNextCard } & Omit<WhatsN
           {p.onRecord && (
             <div>
               <Button size="sm" variant="primary" onClick={p.onRecord}>
-                Record it
+                Upload the video
               </Button>
             </div>
           )}
@@ -388,7 +388,7 @@ function WhatsNextCardView({ card, ...p }: { card: WhatsNextCard } & Omit<WhatsN
       return (
         <Card label="Go further" icon={<Sparkles size={14} strokeWidth={1.7} />} testId="wn-upgrade">
           {card.quota && <Title>{`${card.quota.used} of ${card.quota.limit} free kits used`}</Title>}
-          <ul className="flex list-disc flex-col gap-1 pl-4 text-[13px] leading-[1.4] text-je-muted">
+          <ul className="flex list-disc flex-col gap-1 pl-4 text-[14px] leading-[1.4] text-je-muted">
             {card.points.map((pt) => (
               <li key={pt}>{pt}</li>
             ))}
@@ -415,7 +415,7 @@ export function WhatsNext({ cards, ...rest }: WhatsNextProps) {
   if (shown.length === 0) return null;
   return (
     <div className="@container w-full max-w-[980px]" data-testid="whats-next">
-      <h2 className="mb-2 flex items-center gap-2 text-[12px] font-bold text-je-muted">
+      <h2 className="mb-2 flex items-center gap-2 text-[13px] font-bold text-je-muted">
         <Clapperboard size={14} strokeWidth={1.7} aria-hidden="true" />
         What&apos;s next
       </h2>

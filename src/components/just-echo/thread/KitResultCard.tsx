@@ -87,8 +87,8 @@ export function KitResultCard({
     0,
     kitPending,
   );
-  if (loading && !data) return <p className="text-[13px] text-je-muted">Loading your kit...</p>;
-  if (!data) return error ? <p className="text-[13px] text-je-muted">Could not load this kit.</p> : null;
+  if (loading && !data) return <p className="text-[14px] text-je-muted">Loading your kit...</p>;
+  if (!data) return error ? <p className="text-[14px] text-je-muted">Could not load this kit.</p> : null;
 
   const v = adaptKit(data);
   return (

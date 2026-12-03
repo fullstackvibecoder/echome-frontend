@@ -34,7 +34,7 @@ export function VideoJobFailure({
 
   return (
     <div className="flex flex-col gap-3 rounded-[14px] border border-je-hair bg-je-item p-3" data-testid="video-job-failed">
-      <div className="flex items-start gap-2 text-[13px] text-je-ink-2">
+      <div className="flex items-start gap-2 text-[14px] text-je-ink-2">
         <CircleAlert size={16} strokeWidth={1.7} aria-hidden="true" className="mt-[2px] shrink-0" />
         <div className="flex flex-col gap-1">
           <span className="font-bold text-je-ink">We could not clip this video</span>

@@ -1,0 +1,97 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+const replace = vi.fn();
+let params = new URLSearchParams();
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ replace }),
+  useSearchParams: () => params,
+  usePathname: () => '/app',
+}));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { name: 'Ana Lee', email: 'ana@x.com' }, logout: vi.fn() }) }));
+vi.mock('@/hooks/useThemePref', () => ({ useThemePref: vi.fn() }));
+vi.mock('@/components/ds/ThemeSwitch', () => ({ ThemeSwitch: () => <div /> }));
+vi.mock('@/lib/api-client', () => ({ api: { drafts: { recordAction: vi.fn() } }, default: {} }));
+vi.mock('@/hooks/just-echo/useConversation', () => ({
+  useConversation: () => ({ items: [], loading: false, sending: false, notFound: false, confirmingId: null, send: vi.fn(), confirm: vi.fn() }),
+}));
+vi.mock('@/hooks/just-echo/useConversationList', () => ({
+  useConversationList: () => ({ conversations: [], loading: false, error: false, refresh: vi.fn(), setTitle: vi.fn() }),
+}));
+vi.mock('@/hooks/just-echo/useHomeData', () => ({
+  useHomeData: () => ({
+    data: { isNewUser: false, justEcho: true, week: null, nextUp: null, ready: { items: [] }, knowledge: { count: 0, today: null, sparkline: null }, suggestions: [], whatsNext: [] },
+    loading: false,
+    error: false,
+    refresh: vi.fn(),
+  }),
+}));
+vi.mock('./panel/PanelHost', () => ({
+  PanelHost: (p: { onToggleChat?: () => void; chatCollapsed?: boolean }) => (
+    <section aria-label="Kit">
+      {p.onToggleChat && <button onClick={p.onToggleChat}>{p.chatCollapsed ? 'Show chat' : 'Expand panel'}</button>}
+    </section>
+  ),
+}));
+
+import { JustEchoApp } from './JustEchoApp';
+
+beforeEach(() => {
+  params = new URLSearchParams();
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+});
+
+describe('JustEchoApp output-first layout', () => {
+  it('keeps the three-zone layout and no rail with no panel open', () => {
+    const { container } = render(<JustEchoApp />);
+    expect(screen.queryByTestId('conversation-rail')).toBeNull();
+    expect(screen.queryByRole('separator')).toBeNull();
+    expect(container.querySelector('[class*="xl:grid-cols-[208px_1fr_392px]"]')).not.toBeNull();
+  });
+
+  it('with a panel open: rail, chat column width variable and a resize handle', () => {
+    window.localStorage.setItem('je-chat-width', '520');
+    params = new URLSearchParams('open=kit:abc');
+    const { container } = render(<JustEchoApp />);
+    expect(screen.getByTestId('conversation-rail')).toBeInTheDocument();
+    expect(screen.getByRole('separator', { name: 'Resize chat' })).toHaveAttribute('aria-valuenow', '520');
+    const grid = container.querySelector('[style*="--je-chat-w"]') as HTMLElement;
+    expect(grid.style.getPropertyValue('--je-chat-w')).toBe('520px');
+  });
+
+  it('keyboard on the handle resizes and persists', async () => {
+    params = new URLSearchParams('open=kit:abc');
+    const user = userEvent.setup();
+    render(<JustEchoApp />);
+    const handle = screen.getByRole('separator', { name: 'Resize chat' });
+    handle.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(handle).toHaveAttribute('aria-valuenow', '464');
+    expect(window.localStorage.getItem('je-chat-width')).toBe('464');
+  });
+
+  it('Expand folds the chat to a strip and Show chat restores it', async () => {
+    params = new URLSearchParams('open=kit:abc');
+    const user = userEvent.setup();
+    const { container } = render(<JustEchoApp />);
+    await user.click(screen.getByRole('button', { name: 'Expand panel' }));
+    const grid = container.querySelector('[style*="--je-chat-w"]') as HTMLElement;
+    expect(grid.style.getPropertyValue('--je-chat-w')).toBe('48px');
+    expect(screen.queryByRole('separator')).toBeNull();
+    // Both the panel control and the strip button offer the way back.
+    await user.click(screen.getAllByRole('button', { name: 'Show chat' })[0]);
+    expect(grid.style.getPropertyValue('--je-chat-w')).toBe('440px');
+    expect(screen.getByRole('separator')).toBeInTheDocument();
+  });
+
+  it('the rail opens the full list as an overlay', async () => {
+    params = new URLSearchParams('open=kit:abc');
+    const user = userEvent.setup();
+    render(<JustEchoApp />);
+    await user.click(screen.getByRole('button', { name: 'Show conversations' }));
+    expect(screen.getAllByRole('button', { name: 'New chat', hidden: true }).length).toBeGreaterThan(1);
+    expect(screen.getAllByRole('button', { name: 'Close conversations', hidden: true }).length).toBeGreaterThan(0);
+  });
+});

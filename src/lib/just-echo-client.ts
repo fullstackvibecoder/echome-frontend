@@ -278,12 +278,28 @@ export type RequestedOutput = 'clips' | 'posts' | 'carousel' | 'blog' | 'reel';
  * POST /echo/conversations/:id/messages, an SSE stream. Throws
  * JustEchoHttpError (402/403/429/404...) before yielding anything.
  */
+/** Per-message choices the box sends along with the text. The backend turns them into hints for Echo. */
+export interface SendExtras {
+  /** The voice active in the header (Teams). */
+  voiceId?: string;
+  /** For a pasted video link: whose it is. */
+  videoOwner?: 'own' | 'other';
+  /** One line, the user's own angle on someone else's video. */
+  take?: string;
+  /** Save the paste to the user's Voice instead of making content. */
+  addToVoice?: boolean;
+}
+
+/** Longest message the backend takes (it matches the kit-from-text limit). */
+export const MAX_MESSAGE_CHARS = 15000;
+
 export async function* streamTurn(
   conversationId: string,
   message: string,
   panel: PanelTarget | null,
   signal?: AbortSignal,
   outputs?: RequestedOutput[],
+  extras?: SendExtras,
 ): AsyncGenerator<EchoTurnEvent, void, unknown> {
   const auth = await echoAuthHeader();
   const response = await fetch(
@@ -299,6 +315,10 @@ export async function* streamTurn(
         message,
         ...(panel ? { panel } : {}),
         ...(outputs && outputs.length > 0 ? { outputs } : {}),
+        ...(extras?.voiceId ? { voiceId: extras.voiceId } : {}),
+        ...(extras?.videoOwner ? { videoOwner: extras.videoOwner } : {}),
+        ...(extras?.take?.trim() ? { take: extras.take.trim().slice(0, 500) } : {}),
+        ...(extras?.addToVoice ? { addToVoice: true } : {}),
       }),
       signal,
     },
@@ -321,6 +341,20 @@ export async function* streamTurn(
   if (!response.body) return;
   // The server emits the conversation title after 'done', so read to the end of the stream.
   yield* readSSE<EchoTurnEvent>(response.body, { untilClose: true });
+}
+
+/**
+ * POST /echo/conversations/:id/receipts. Stores a receipt for work the UI did
+ * directly (a file added to the Voice), so it survives a thread reload and
+ * Echo sees it in history. Verb: 2-20 capital letters; label up to 120 chars.
+ */
+export function postReceipt(
+  conversationId: string,
+  receipt: { verb: string; label: string; link?: string },
+): Promise<unknown> {
+  return call<unknown>(() =>
+    apiClient.post(`/echo/conversations/${encodeURIComponent(conversationId)}/receipts`, receipt),
+  );
 }
 
 /**

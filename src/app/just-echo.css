@@ -108,6 +108,14 @@ html[data-theme="light"] .je:not([data-je-theme="dark"]),
 
 .je-mono { font-family: var(--font-mono); }
 
+/* The Echo box as the focal point of the home screen: a taller, larger-type box. Wrap, do not restyle ds. */
+.je-echo-lg .je-ring { padding: 1rem; }
+.je-echo-lg [data-echo-input] { font-size: 18px; line-height: 28px; min-height: 84px; }
+/* Big home box: text gets the full first row, buttons sit below it (send on the right). */
+.je-echo-lg .je-ring { flex-wrap: wrap; }
+.je-echo-lg .je-ring > [data-echo-input] { order: -1; flex-basis: 100%; }
+.je-echo-lg .je-ring > :last-child { margin-left: auto; }
+
 .je-sr-only {
   position: absolute;
   width: 1px;

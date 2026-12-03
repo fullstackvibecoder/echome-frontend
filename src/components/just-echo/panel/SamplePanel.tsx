@@ -7,9 +7,9 @@ export function SamplePanel({ onMakeYourOwn }: { onMakeYourOwn: () => void }) {
     <div data-sample-panel tabIndex={-1} className="@container flex flex-col gap-4 rounded-[16px] outline-none">
       <span className="flex items-center gap-2">
         <h2 className="text-[18px] font-black">How Echo works</h2>
-        <span className="rounded-full border border-je-faint px-[10px] py-1 text-[12px] font-bold text-je-muted">Sample</span>
+        <span className="rounded-full border border-je-faint px-[10px] py-1 text-[13px] font-bold text-je-muted">Sample</span>
       </span>
-      <p className="text-[13px] text-je-muted">Echo finds the best moments in a long video and cuts them into captioned clips. Posts, a carousel and a blog come with them.</p>
+      <p className="text-[14px] text-je-muted">Echo finds the best moments in a long video and cuts them into captioned clips. Posts, a carousel and a blog come with them.</p>
       <BreakdownAnimation />
       <Button variant="primary" onClick={onMakeYourOwn} className="self-start">
         Make your own

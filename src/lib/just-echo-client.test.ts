@@ -52,6 +52,27 @@ describe('just-echo-client', () => {
     expect((caught as JustEchoHttpError).message).toBe(message);
   });
 
+  it('streamTurn sends the voice, owner, take and add-to-voice choices only when set', async () => {
+    const empty = new ReadableStream<Uint8Array>({ start: (c) => c.close() });
+    fetchMock.mockResolvedValue({ ok: true, status: 200, body: empty });
+    for await (const ev of streamTurn('c1', 'hi', null, undefined, undefined, {
+      voiceId: 'v1',
+      videoOwner: 'other',
+      take: ' my angle ',
+      addToVoice: true,
+    })) void ev;
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      message: 'hi',
+      voiceId: 'v1',
+      videoOwner: 'other',
+      take: 'my angle',
+      addToVoice: true,
+    });
+    fetchMock.mockResolvedValue({ ok: true, status: 200, body: new ReadableStream<Uint8Array>({ start: (c) => c.close() }) });
+    for await (const ev of streamTurn('c1', 'hi', null)) void ev;
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ message: 'hi' });
+  });
+
   it('streamTurn yields a title frame that arrives after done', async () => {
     const enc = new TextEncoder();
     const body = new ReadableStream<Uint8Array>({
