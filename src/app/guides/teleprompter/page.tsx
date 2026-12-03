@@ -16,7 +16,7 @@ export default function TeleprompterGuidePage() {
     description: 'Record talking-head video against a script EchoMe wrote in your voice. Built-in teleprompter with WPM control, voice tracking, and pause-on-silence.',
     url: 'https://tryechome.com/guides/teleprompter',
     datePublished: '2026-05-01',
-    dateModified: '2026-10-31',
+    dateModified: '2026-12-03',
     author: { '@type': 'Organization', name: 'EchoMe', url: 'https://tryechome.com' },
     publisher: { '@type': 'Organization', name: 'EchoMe', url: 'https://tryechome.com' },
     breadcrumb: {
@@ -51,7 +51,7 @@ export default function TeleprompterGuidePage() {
         {/* Steps */}
         <section className="space-y-8 mb-10">
           <Step number={1} title="Open a content kit with a script">
-            <p>From <strong className="text-text-primary">Your Library</strong>, open any content kit that originated from a text or voice idea (video uploads don&rsquo;t generate a fresh script, the source video already is one). On the kit detail page, switch to the <strong className="text-text-primary">Video Script</strong> tab in the inline content editor.</p>
+            <p>Ask Echo for a kit from a text idea (&ldquo;make a kit about three mistakes first-time buyers make&rdquo;), or open an older one from Your Library. Video uploads don&rsquo;t generate a fresh script, the source video already is one. Open the kit in the side panel (or click Open full page), and in the Posts section switch to the <strong className="text-text-primary">Video Script</strong> tab.</p>
             <Tip>The teleprompter button also appears on the YouTube and TikTok script tabs whenever those have content.</Tip>
           </Step>
 
@@ -96,7 +96,7 @@ export default function TeleprompterGuidePage() {
           </Step>
 
           <Step number={7} title="What happens after Upload to Echo">
-            <p>Recordings land in <strong className="text-text-primary">Your Library</strong> as a new clip on the same content kit you started from:</p>
+            <p>Recordings land in your kit and in <strong className="text-text-primary">Your Library</strong> as a new clip on the same content kit you started from:</p>
             <ul className="list-disc list-inside mt-2 space-y-1">
               <li><strong>Under 3 minutes</strong>: the recording becomes a single clip on your kit. Caption it and schedule it like any other clip.</li>
               <li><strong>3 minutes or more</strong>: the recording becomes a clip on your kit AND triggers a fresh content kit derived from it (clip-finder cuts + per-platform social posts written from your transcript).</li>

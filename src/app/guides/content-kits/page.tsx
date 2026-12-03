@@ -16,7 +16,7 @@ export default function ContentKitsGuidePage() {
     description: 'Learn how to edit posts, export captioned clips in 8 styles, and share content from your EchoMe Content Kits.',
     url: 'https://tryechome.com/guides/content-kits',
     datePublished: '2026-04-15',
-    dateModified: '2026-07-02',
+    dateModified: '2026-12-03',
     author: { '@type': 'Organization', name: 'EchoMe', url: 'https://tryechome.com' },
     publisher: { '@type': 'Organization', name: 'EchoMe', url: 'https://tryechome.com' },
     breadcrumb: {
@@ -42,7 +42,7 @@ export default function ContentKitsGuidePage() {
           Working with Content Kits: Edit, Export, Share
         </h1>
         <p className="text-lg text-text-secondary mb-2">
-          Your Content Kit is a complete set of ready-to-publish content generated from a single input. Here&apos;s how to navigate, edit, export, and share everything inside it.
+          Your Content Kit is a complete set of ready-to-publish content generated from a single input. Here&apos;s how to find it, edit it, export it, and share it, from the Echo chat or the full kit page.
         </p>
         <p className="text-sm text-text-secondary/70 mb-8">
           4 min read
@@ -51,18 +51,22 @@ export default function ContentKitsGuidePage() {
         {/* Hero image */}
         <img
           src="/guide-screenshots/content-kit-detail.png"
-          alt="EchoMe Content Kit Detail"
-          className="w-full rounded-xl border border-border mb-8"
+          alt="The full kit page, opened with Open full page from the side panel. It shows the Visual Content and Written Content sections."
+          className="w-full rounded-xl border border-border mb-2"
         />
+        <p className="text-xs text-text-secondary/70 mb-8">
+          This is the full kit page. In the Echo chat, the same kit opens in the side panel, with the sections called Clips, Carousel, Search-ready blog, and Posts.
+        </p>
 
         {/* Steps */}
         <section className="space-y-8 mb-10">
-          <Step number={1} title="Find your kit in Your Library">
-            <p>Open <strong>Your Library</strong> from the sidebar. Your kits are organized by status: Ready to Publish, Processing, Failed, and Earlier. Use the search box to find a kit by name. The most recent kits appear at the top.</p>
+          <Step number={1} title="Find your kit">
+            <p>When Echo finishes a kit, it shows a result card in the chat and opens the kit in the panel on the right. To find an older one, use the search icon above your conversation list (or press Cmd or Ctrl + K) and search conversations, kits, and videos. You can also ask Echo to &ldquo;show my kits&rdquo;.</p>
+            <p className="mt-2"><strong>Your Library</strong> is the full list, at /app/library. Click <strong className="text-text-primary">Open full page</strong> at the top of any kit panel to land on that kit&apos;s page. In the Library, kits are organized by status: Ready to Publish, Processing, Failed, and Earlier. Use the search box to find a kit by name. The most recent kits appear at the top.</p>
           </Step>
 
           <Step number={2} title="Open a kit">
-            <p>Click any kit to open it. Inside, your content is organized into two main sections: <strong className="text-text-primary">Visual Content</strong> and <strong className="text-text-primary">Written Content</strong>.</p>
+            <p>In the chat, click <strong className="text-text-primary">Open full kit</strong> on the result card, or click any kit in the Library. On its own page, your content is organized into two main sections: <strong className="text-text-primary">Visual Content</strong> and <strong className="text-text-primary">Written Content</strong>. In the side panel, the same kit shows as <strong className="text-text-primary">Clips</strong>, <strong className="text-text-primary">Carousel</strong>, <strong className="text-text-primary">Search-ready blog</strong>, and <strong className="text-text-primary">Posts</strong>.</p>
           </Step>
 
           <Step number={3} title="Browse Visual Content">
@@ -80,7 +84,7 @@ export default function ContentKitsGuidePage() {
           </Step>
 
           <Step number={5} title="Edit any post">
-            <p>Click on any piece of written content to edit it directly. Pick a tab (LinkedIn, Twitter/X, Email, TikTok, YouTube, or Video Script), edit the text, then click Save. Regenerate rewrites the post, and Copy copies it. The blog opens in the Search-ready blog editor, where you can copy it for Substack or as Markdown, copy its SEO details, or download the blog package. Blogs made before SEO details existed show a note to regenerate them. To edit an Instagram caption, open the carousel or clip and change its Post caption.</p>
+            <p>Click on any piece of written content to edit it directly, or ask Echo: &ldquo;Rewrite the LinkedIn post to be shorter.&rdquo; Echo asks you to Confirm before it replaces the text. Pick a tab (LinkedIn, Twitter/X, Email, TikTok, YouTube, or Video Script), edit the text, then click Save. Regenerate rewrites the post, and Copy copies it. The blog opens in the Search-ready blog editor, where you can copy it for Substack or as Markdown, copy its SEO details, or download the blog package. Blogs made before SEO details existed show a note to regenerate them. To edit an Instagram caption, open the carousel or clip and change its Post caption.</p>
             <img
               src="/guide-screenshots/post-editor.png"
               alt="Platform tabs with Save, Regenerate, Copy, Post now, Schedule"
@@ -94,9 +98,9 @@ export default function ContentKitsGuidePage() {
           </Step>
 
           <Step number={7} title="Share or copy">
-            <p>Copy any text to clipboard with one click. Download video clips with Download 1080p, or choose Download without captions if you caption elsewhere. Post or schedule from the clip, carousel, or written tab, or leave it in Your Library for later.</p>
+            <p>Copy any text to clipboard with one click. Download video clips with Download 1080p, or choose Download without captions if you caption elsewhere. Post or schedule from the clip, carousel, or written tab, or leave it in Your Library for later. You can also ask Echo to schedule a written post. It shows a preview and waits for your Confirm.</p>
             <Tip>Use the carousel slides for LinkedIn carousels and Instagram posts. They&apos;re generated automatically from your content.</Tip>
-            <Tip>Daily drafts show up as cards with Review, Schedule, and Kill buttons. Kill permanently deletes the kit and all its artifacts. This cannot be undone.</Tip>
+            <Tip>Drafts Echo writes from your knowledge show up on the home screen in a <strong>Drafts ready</strong> card with Open, Keep, and Dismiss. Dismiss asks you to tap Delete draft to confirm, and it permanently deletes the kit. This cannot be undone.</Tip>
           </Step>
         </section>
 

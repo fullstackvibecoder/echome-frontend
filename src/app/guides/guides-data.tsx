@@ -68,7 +68,7 @@ export const guides: Guide[] = [
     icon: <Rocket className="w-6 h-6" />,
     title: 'Getting Started: Your First Content Kit',
     description:
-      'Go from sign-up to your first Content Kit in minutes. Upload a video, paste a link, or type a prompt to generate posts, clips, and carousels.',
+      'Go from sign-up to your first Content Kit in minutes. Drop a video, paste a link, or type an idea into Echo to get posts, clips, and carousels.',
     category: 'Start here',
     readTime: '3 min',
     hasVideo: false,
@@ -79,7 +79,7 @@ export const guides: Guide[] = [
     icon: <Monitor className="w-6 h-6" />,
     title: 'EchoMe Platform Overview',
     description:
-      'A complete walkthrough of the platform. One unified input for links, files, and topics, video processing, clip editing, captions, content generation, and building your voice.',
+      'A complete walkthrough of the platform. One Echo chat for links, videos, and ideas, plus video processing, clip editing, captions, content generation, and building your voice.',
     category: 'Start here',
     readTime: '8 min',
     hasVideo: true,
@@ -90,7 +90,7 @@ export const guides: Guide[] = [
     icon: <Mic className="w-6 h-6" />,
     title: 'How EchoMe Reads Your Voice',
     description:
-      'EchoMe writes in your voice by reading what you have already published. Drop videos, social media, emails, blog posts.',
+      'EchoMe writes in your voice by reading what you have already published. Add videos, links, emails, and blog posts.',
     category: 'Start here',
     readTime: '5 min',
     hasVideo: false,
@@ -103,7 +103,7 @@ export const guides: Guide[] = [
     icon: <Film className="w-6 h-6" />,
     title: 'Creating and Managing Video Content',
     description:
-      'Use the unified conversational input to upload videos, paste links, or describe a topic and generate a full content kit from a single input.',
+      'Drop a video, paste a link, or describe a topic in the Echo chat and get a full content kit from a single input.',
     category: 'Create content',
     readTime: '5 min',
     hasVideo: true,
@@ -113,7 +113,7 @@ export const guides: Guide[] = [
     icon: <Youtube className="w-6 h-6" />,
     title: 'Turn YouTube Videos into Content',
     description:
-      'Paste any YouTube link into the unified input and get clips, a carousel, LinkedIn and X posts, an email, a blog draft, and more. All in your voice.',
+      'Paste any YouTube link into Echo and get clips, a carousel, LinkedIn and X posts, an email, a blog draft, and more. All in your voice.',
     category: 'Create content',
     readTime: '4 min',
     hasVideo: false,
@@ -123,7 +123,7 @@ export const guides: Guide[] = [
     icon: <Package className="w-6 h-6" />,
     title: 'Working with Content Kits',
     description:
-      'Explore everything inside a Content Kit: Visual Content and Written Content sections with clips, social posts, carousels, and transcripts.',
+      'Explore everything inside a Content Kit: clips, social posts, carousels, and a blog, in the side panel or on the full kit page.',
     category: 'Create content',
     readTime: '4 min',
     hasVideo: false,
@@ -153,7 +153,7 @@ export const guides: Guide[] = [
     icon: <Heart className="w-6 h-6" />,
     title: "Creator Radar: Write Your Take on Creators' Videos",
     description:
-      'Follow creators in your niche from Creator Radar and write your take on their videos, as original posts written in your voice. Stay active without filming new videos.',
+      'Follow creators in your niche on Creator Radar and write your take on their videos, as original posts written in your voice. Stay active without filming new videos.',
     category: 'Create content',
     readTime: '3 min',
     hasVideo: false,
@@ -187,7 +187,7 @@ export const guides: Guide[] = [
     icon: <CalendarDays className="w-6 h-6" />,
     title: 'Scheduling & Auto-Posting',
     description:
-      'Connect Instagram, LinkedIn, Facebook, Threads, TikTok, YouTube, and Bluesky and auto-publish your content at the time you choose. Manage everything from the Content Calendar.',
+      'Connect Instagram, LinkedIn, Facebook, Threads, TikTok, YouTube, and Bluesky and auto-publish your content at the time you choose. Ask Echo to schedule a written post, and manage everything from the Content Calendar.',
     category: 'Schedule and publish',
     readTime: '4 min',
     hasVideo: false,
