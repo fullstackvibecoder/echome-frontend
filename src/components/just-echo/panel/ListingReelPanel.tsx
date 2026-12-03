@@ -61,14 +61,14 @@ function errorLine(err: unknown): string {
 function Err({ children }: { children?: string }) {
   if (!children) return null;
   return (
-    <p role="alert" className="text-[12px] text-je-ink-2">
+    <p role="alert" className="text-[13px] text-je-ink-2">
       {children}
     </p>
   );
 }
 
 const inputClass =
-  'h-9 min-w-0 flex-1 rounded-[8px] border border-je-hair bg-je-item px-3 text-[13px] text-je-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--je-accent)]';
+  'h-9 min-w-0 flex-1 rounded-[8px] border border-je-hair bg-je-item px-3 text-[14px] text-je-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--je-accent)]';
 
 function ClaimLine({ claim }: { claim: ListingReelClaim }) {
   let source: ReactNode;
@@ -82,7 +82,7 @@ function ClaimLine({ claim }: { claim: ListingReelClaim }) {
     );
   } else source = claim.sourceTitle || 'from the web';
   return (
-    <li className="text-[12px] text-je-muted">
+    <li className="text-[13px] text-je-muted">
       {claim.text} (<span>{source}</span>)
     </li>
   );
@@ -93,11 +93,11 @@ function PendingView({ view }: { view: ListingReelView }) {
   return (
     <PanelSection title="Making your reel">
       {view.stage === 'queued' ? (
-        <p className="text-[13px] font-bold">In line, starting soon</p>
+        <p className="text-[14px] font-bold">In line, starting soon</p>
       ) : (
         <ol className="flex flex-col gap-1">
           {REEL_STEPS.map((s, i) => (
-            <li key={s.label} aria-current={i === active ? 'step' : undefined} className={i === active ? 'text-[13px] font-bold' : 'text-[13px] text-je-muted'}>
+            <li key={s.label} aria-current={i === active ? 'step' : undefined} className={i === active ? 'text-[14px] font-bold' : 'text-[14px] text-je-muted'}>
               {s.label}
             </li>
           ))}
@@ -239,7 +239,7 @@ export function ListingReelPanel({ reelId, refreshKey = 0 }: { reelId: string; r
   if (view.stage === 'failed') {
     return (
       <PanelSection title="Listing reel">
-        <p role="alert" className="text-[13px] text-je-ink">
+        <p role="alert" className="text-[14px] text-je-ink">
           {view.progressLabel}
         </p>
       </PanelSection>
@@ -265,7 +265,7 @@ export function ListingReelPanel({ reelId, refreshKey = 0 }: { reelId: string; r
       const noReshoots = view.reshootsLeft === 0;
       return (
         <>
-          {noReshoots && <p className="text-[12px] text-je-muted">We couldn&apos;t make a clean clip from these photos.</p>}
+          {noReshoots && <p className="text-[13px] text-je-muted">We couldn&apos;t make a clean clip from these photos.</p>}
           <div className="flex flex-wrap gap-2">
             <Button size="sm" disabled={disabledAll || noReshoots} onClick={() => revise(key, { kind: 'reshoot', shotIndex })}>
               Re-shoot this shot
@@ -281,7 +281,7 @@ export function ListingReelPanel({ reelId, refreshKey = 0 }: { reelId: string; r
           </div>
           {noReshoots && refundConfirm && (
             <div className="flex flex-col gap-2">
-              <p className="text-[13px]">Refund this reel? The video will be deleted.</p>
+              <p className="text-[14px]">Refund this reel? The video will be deleted.</p>
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" disabled={disabledAll} onClick={() => revise(key, { kind: 'refund' }, () => setRefundConfirm(false))}>
                   Yes, refund
@@ -298,7 +298,7 @@ export function ListingReelPanel({ reelId, refreshKey = 0 }: { reelId: string; r
     if (f.kind === 'staging_unchecked') {
       return (
         <>
-          <p className="text-[12px] text-je-muted">Some photos were virtually staged. Check that the furniture and decor match what a buyer will see.</p>
+          <p className="text-[13px] text-je-muted">Some photos were virtually staged. Check that the furniture and decor match what a buyer will see.</p>
           <div>
             <Button size="sm" disabled={disabledAll} onClick={() => revise(key, { kind: 'acknowledge', flagKind: 'staging_unchecked' })}>
               I checked the staging
@@ -310,7 +310,7 @@ export function ListingReelPanel({ reelId, refreshKey = 0 }: { reelId: string; r
     if (f.kind === 'frame_check_unavailable') {
       return (
         <>
-          <p className="text-[12px] text-je-muted">We could not check every frame automatically. Watch the video and make sure nothing looks wrong.</p>
+          <p className="text-[13px] text-je-muted">We could not check every frame automatically. Watch the video and make sure nothing looks wrong.</p>
           <div>
             <Button size="sm" disabled={disabledAll} onClick={() => revise(key, { kind: 'acknowledge', flagKind: 'frame_check_unavailable' })}>
               I checked these frames
@@ -330,23 +330,23 @@ export function ListingReelPanel({ reelId, refreshKey = 0 }: { reelId: string; r
         <PanelNote>The video is not available right now.</PanelNote>
       )}
 
-      {view.revisionError && <p className="text-[13px] text-je-ink-2">{view.revisionError}</p>}
+      {view.revisionError && <p className="text-[14px] text-je-ink-2">{view.revisionError}</p>}
 
       {approval && (
         <PanelSection title="Your reel is approved">
           <div className="flex flex-wrap gap-2">
-            <a href={approval.downloadUrl} download className="je-grad inline-flex h-10 items-center rounded-[12px] px-4 text-[13px] font-bold text-je-on-grad">
+            <a href={approval.downloadUrl} download className="je-grad inline-flex h-10 items-center rounded-[12px] px-4 text-[14px] font-bold text-je-on-grad">
               Download reel
             </a>
-            <a href={approval.claimsSheetUrl} download className="inline-flex h-10 items-center rounded-[12px] border border-je-hair bg-je-item px-4 text-[13px] font-bold text-je-ink">
+            <a href={approval.claimsSheetUrl} download className="inline-flex h-10 items-center rounded-[12px] border border-je-hair bg-je-item px-4 text-[14px] font-bold text-je-ink">
               Download claims
             </a>
           </div>
           <div className="flex items-start gap-2 rounded-[12px] border border-je-hair bg-je-item p-3">
-            <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-[13px]">{approval.caption}</p>
+            <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-[14px]">{approval.caption}</p>
             <IconButton label="Copy caption" icon={Copy} size={30} onClick={copyCaption} />
           </div>
-          {copied && <p role="status" className="text-[12px] text-je-muted">Copied.</p>}
+          {copied && <p role="status" className="text-[13px] text-je-muted">Copied.</p>}
         </PanelSection>
       )}
       {approved && !approval && <Err>{errors.download}</Err>}
@@ -361,7 +361,7 @@ export function ListingReelPanel({ reelId, refreshKey = 0 }: { reelId: string; r
               if (next) void revise('address', { kind: 'address', address: next }, () => setAddressDraft(null));
             }}
           >
-            <p className="text-[13px]">
+            <p className="text-[14px]">
               {address} {addressOrigin && <span className="text-je-muted">({ADDRESS_ORIGIN[addressOrigin] ?? addressOrigin})</span>}
             </p>
             <div className="flex gap-2">
@@ -373,7 +373,7 @@ export function ListingReelPanel({ reelId, refreshKey = 0 }: { reelId: string; r
             <Err>{errors.address}</Err>
           </form>
         ) : (
-          <p className="text-[13px]">{address}</p>
+          <p className="text-[14px]">{address}</p>
         )}
       </PanelSection>
 
@@ -382,7 +382,7 @@ export function ListingReelPanel({ reelId, refreshKey = 0 }: { reelId: string; r
           <ul className="flex flex-col gap-3">
             {storySlots.map((s) => (
               <li key={s.key} className="flex flex-col gap-1">
-                <p className="text-[13px] font-medium">{s.text}</p>
+                <p className="text-[14px] font-medium">{s.text}</p>
                 {s.claims.length > 0 && (
                   <ul className="flex flex-col gap-1 pl-3">
                     {s.claims.map((c, i) => (
@@ -404,8 +404,8 @@ export function ListingReelPanel({ reelId, refreshKey = 0 }: { reelId: string; r
               const key = `flag-${i}`;
               return (
                 <li key={key} className="flex flex-col gap-2 rounded-[12px] border border-je-hair bg-je-item p-3">
-                  <p className="text-[13px]">
-                    {f.atSec !== undefined && <span className="je-mono mr-2 text-[11px] text-je-muted">{clock(f.atSec)}</span>}
+                  <p className="text-[14px]">
+                    {f.atSec !== undefined && <span className="je-mono mr-2 text-[12px] text-je-muted">{clock(f.atSec)}</span>}
                     {f.reason}
                   </p>
                   {flagActions(f, key)}
@@ -419,7 +419,7 @@ export function ListingReelPanel({ reelId, refreshKey = 0 }: { reelId: string; r
 
       {isDraft && (
         <PanelSection title="Re-shoots">
-          <p className="text-[13px]">Re-shoots left: {view.reshootsLeft}</p>
+          <p className="text-[14px]">Re-shoots left: {view.reshootsLeft}</p>
           {view.format && (
             <div className="flex flex-col gap-1">
               <div>
@@ -427,7 +427,7 @@ export function ListingReelPanel({ reelId, refreshKey = 0 }: { reelId: string; r
                   Switch to {otherFormatName}
                 </Button>
               </div>
-              <p className="text-[12px] text-je-muted">Switching format uses 1 re-shoot.</p>
+              <p className="text-[13px] text-je-muted">Switching format uses 1 re-shoot.</p>
               <Err>{errors.format}</Err>
             </div>
           )}
@@ -454,7 +454,7 @@ export function ListingReelPanel({ reelId, refreshKey = 0 }: { reelId: string; r
                         void saveProfile(field);
                       }}
                     >
-                      <label htmlFor={`reel-${field}`} className="text-[12px] font-bold text-je-muted">
+                      <label htmlFor={`reel-${field}`} className="text-[13px] font-bold text-je-muted">
                         {label}
                       </label>
                       <div className="flex gap-2">
@@ -472,10 +472,10 @@ export function ListingReelPanel({ reelId, refreshKey = 0 }: { reelId: string; r
                   ) : null
                 ) : (
                   <>
-                    <p className="text-[12px] font-bold text-je-muted">{label}</p>
+                    <p className="text-[13px] font-bold text-je-muted">{label}</p>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[13px]">{value}</span>
-                      {sources[field] && <span className="text-[12px] text-je-muted">{SOURCE_LABEL[sources[field] as string]}</span>}
+                      <span className="text-[14px]">{value}</span>
+                      {sources[field] && <span className="text-[13px] text-je-muted">{SOURCE_LABEL[sources[field] as string]}</span>}
                       {needsConfirm && isDraft && (
                         <Button size="sm" disabled={disabledAll} aria-label={`Confirm ${label.toLowerCase()}`} onClick={() => confirmField(field)}>
                           Confirm
@@ -502,14 +502,14 @@ export function ListingReelPanel({ reelId, refreshKey = 0 }: { reelId: string; r
                 if (text) void revise('change', { kind: 'edit_text', instruction: text }, () => { setChangeText(''); setChangeOpen(false); });
               }}
             >
-              <label htmlFor="reel-change" className="text-[12px] font-bold text-je-muted">
+              <label htmlFor="reel-change" className="text-[13px] font-bold text-je-muted">
                 What should change?
               </label>
               <textarea
                 id="reel-change"
                 rows={3}
                 maxLength={500}
-                className="rounded-[8px] border border-je-hair bg-je-item p-3 text-[13px] text-je-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--je-accent)]"
+                className="rounded-[8px] border border-je-hair bg-je-item p-3 text-[14px] text-je-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--je-accent)]"
                 value={changeText}
                 onChange={(e) => setChangeText(e.target.value)}
               />

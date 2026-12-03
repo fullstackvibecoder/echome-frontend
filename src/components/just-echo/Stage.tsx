@@ -175,7 +175,7 @@ export function Stage(props: StageProps) {
           <div className="min-h-0 flex-1">
             <Thread items={items} onOpenPanel={onOpenPanel} onConfirm={onConfirm} confirmingId={confirmingId} setDraft={setDraft} openPanel={openPanel} uploadProgress={videoProgress ?? null} uploadStage={videoStage} doneVideoIds={doneVideoIds} onVideoDone={onVideoDone} afterResult={sending ? null : { onNew, onKeep: focusComposer }} />
           </div>
-          <div className="p-4">
+          <div className="px-[max(1rem,calc((100%-760px)/2))] py-4">
             {showOffer && <NewVideoSuggestion onNewChat={newChat} onKeepHere={keepHere} />}
             <EchoBox onSend={onSend} disabled={sending} placeholder={hasKit ? (narrow ? STEER_KIT_PLACEHOLDER_SHORT : STEER_KIT_PLACEHOLDER) : STEER_PLACEHOLDER} autoFocus value={draft} onChange={setDraft} resetKey={chipsResetKey} {...videoProps} />
           </div>
@@ -222,11 +222,11 @@ export function Stage(props: StageProps) {
     <DropZone onFiles={dropped}>
     <div className="flex h-full flex-col items-center overflow-y-auto p-6">
     <div className="m-auto flex w-full flex-col items-center gap-6">
-      <h1 className="text-center text-[36px] font-black leading-[1.1] tracking-[-0.04em]">
+      <h1 className="text-center text-[44px] font-black leading-[1.1] tracking-[-0.04em]">
         {greeting && <span className="block">{greeting}</span>}
         <span className="je-grad-text block">What did you talk about today?</span>
       </h1>
-      <div className="flex w-full max-w-[760px] flex-wrap items-start gap-3">
+      <div className="je-echo-lg flex w-full max-w-[860px] flex-wrap items-start gap-3">
         {onVideo && (
           <>
             <Button
@@ -316,7 +316,7 @@ function SuggestionTile({
         picture={
           <span className="flex h-full w-full flex-col items-center justify-center gap-2 bg-je-item px-3">
             <Clapperboard size={24} strokeWidth={1.7} className="text-je-accent" />
-            <span className="line-clamp-1 max-w-full text-[12px] font-bold text-je-muted">{s.label}</span>
+            <span className="line-clamp-1 max-w-full text-[13px] font-bold text-je-muted">{s.label}</span>
           </span>
         }
         action="Clip this video"
@@ -328,8 +328,8 @@ function SuggestionTile({
     <Tile
       picture={
         <span className="flex h-full w-full flex-col justify-center gap-1 bg-je-item px-3">
-          <span className="text-[12px] font-bold text-je-muted">Radar</span>
-          <span className="line-clamp-2 text-[13px] font-bold">{s.label}</span>
+          <span className="text-[13px] font-bold text-je-muted">Radar</span>
+          <span className="line-clamp-2 text-[14px] font-bold">{s.label}</span>
         </span>
       }
       action="Write my take"

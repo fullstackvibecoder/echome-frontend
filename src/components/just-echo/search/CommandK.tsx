@@ -113,23 +113,23 @@ function CommandKDialog({
             aria-label="Search conversations, kits and videos"
             aria-controls="je-cmdk-list"
             aria-activedescendant={results.length ? `je-cmdk-opt-${activeIndex}` : undefined}
-            className="min-w-0 flex-1 bg-transparent text-[14px] font-medium text-je-ink placeholder:text-je-muted focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent text-[15px] font-medium text-je-ink placeholder:text-je-muted focus:outline-none"
           />
         </div>
         <div id="je-cmdk-list" role="listbox" aria-label="Results" className="overflow-y-auto p-2">
-          {results.length === 0 && <p className="p-3 text-[13px] text-je-muted">No matches.</p>}
+          {results.length === 0 && <p className="p-3 text-[14px] text-je-muted">No matches.</p>}
           {results.map((r, i) => {
             const header = i === 0 || results[i - 1].group !== r.group;
             return (
               <div key={`${r.group}:${r.id}`}>
-                {header && <p className="px-3 pb-1 pt-2 text-[12px] font-bold text-je-muted">{r.group}</p>}
+                {header && <p className="px-3 pb-1 pt-2 text-[13px] font-bold text-je-muted">{r.group}</p>}
                 <div
                   id={`je-cmdk-opt-${i}`}
                   role="option"
                   aria-selected={i === activeIndex}
                   onMouseMove={() => setActive(i)}
                   onClick={() => pick(r)}
-                  className={`cursor-pointer truncate rounded-[8px] px-3 py-2 text-[13px] font-medium ${i === activeIndex ? 'bg-je-item' : ''}`}
+                  className={`cursor-pointer truncate rounded-[8px] px-3 py-2 text-[14px] font-medium ${i === activeIndex ? 'bg-je-item' : ''}`}
                 >
                   {r.title}
                 </div>

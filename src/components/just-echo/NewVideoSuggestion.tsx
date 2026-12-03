@@ -35,7 +35,7 @@ export function NewVideoSuggestion({ onNewChat, onKeepHere }: { onNewChat: () =>
       aria-label="New video suggestion"
       className="mb-2 flex flex-wrap items-center gap-2 rounded-[14px] border border-je-hair bg-je-item p-[10px]"
     >
-      <p className="min-w-[180px] flex-1 text-[13px] font-medium text-je-ink">This looks like a new video. Start it in a new chat?</p>
+      <p className="min-w-[180px] flex-1 text-[14px] font-medium text-je-ink">This looks like a new video. Start it in a new chat?</p>
       <Button size="sm" variant="primary" onClick={onNewChat}>
         New chat
       </Button>

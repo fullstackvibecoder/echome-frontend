@@ -130,10 +130,10 @@ export function BreakdownAnimation({ compact = false, data = BREAKDOWN }: Props)
     >
       <div className="flex flex-col gap-2 rounded-[16px] border border-je-hair bg-je-panel p-3">
         <div className="flex items-baseline justify-between gap-3">
-          <p data-breakdown-source className={`font-black ${compact ? 'text-[14px]' : 'text-[15px]'}`}>
+          <p data-breakdown-source className={`font-black ${compact ? 'text-[15px]' : 'text-[15px]'}`}>
             Your <span className="je-mono">{source.minutes}</span> minute video
           </p>
-          <span aria-hidden="true" className="text-[12px] font-bold text-je-accent">
+          <span aria-hidden="true" className="text-[13px] font-bold text-je-accent">
             {stepLabel(t)}
           </span>
         </div>
@@ -167,7 +167,7 @@ export function BreakdownAnimation({ compact = false, data = BREAKDOWN }: Props)
                 />
                 <span
                   data-segment-score={i}
-                  className="je-grad je-mono pointer-events-none absolute top-full mt-[7px] rounded-[7px] px-[7px] py-[2px] text-[11px] font-bold text-je-on-grad"
+                  className="je-grad je-mono pointer-events-none absolute top-full mt-[7px] rounded-[7px] px-[7px] py-[2px] text-[12px] font-bold text-je-on-grad"
                   style={{
                     left: `${left + width / 2}%`,
                     transform: `translateX(-50%) scale(${lit ? Math.max(0, pop) : 0})`,
@@ -227,7 +227,7 @@ export function BreakdownAnimation({ compact = false, data = BREAKDOWN }: Props)
                   style={{ transform: `scale(${1.02 + 0.14 * ken}) translate(${dir * ken * -2.5}%, ${ken * -1.5}%)` }}
                 />
                 <ClipCaptionLayer clip={{ captions: segs, captionStyle: 'modern', captionsBurnedIn: false }} currentTime={capTime} />
-                <span className="je-mono pointer-events-none absolute left-[6px] top-[6px] z-[3] rounded-[6px] bg-[rgba(8,9,13,.82)] px-[7px] py-[2px] text-[11px] font-bold text-[#F2F3F7]">
+                <span className="je-mono pointer-events-none absolute left-[6px] top-[6px] z-[3] rounded-[6px] bg-[rgba(8,9,13,.82)] px-[7px] py-[2px] text-[12px] font-bold text-[#F2F3F7]">
                   {m.score}
                 </span>
               </div>
@@ -287,7 +287,7 @@ function KitPieces({ kit, t, reduced, compact }: { kit: BreakdownSample['kit']; 
             })}
           <span
             data-carousel-badge
-            className="je-grad je-mono absolute -bottom-[6px] left-[6px] rounded-[7px] px-[7px] py-[2px] text-[11px] font-bold text-je-on-grad"
+            className="je-grad je-mono absolute -bottom-[6px] left-[6px] rounded-[7px] px-[7px] py-[2px] text-[12px] font-bold text-je-on-grad"
             style={{ zIndex: n + 1, opacity: clamp01(stackIn), transform: `scale(${Math.max(0, stackIn)})` }}
           >
             {carousel.slideCount} slides
@@ -300,7 +300,7 @@ function KitPieces({ kit, t, reduced, compact }: { kit: BreakdownSample['kit']; 
           className="rounded-[12px] border border-je-hair bg-je-item p-[10px]"
           style={{ opacity: clamp01(postIn), transform: `translateY(${(1 - Math.min(1, postIn)) * 12}px)` }}
         >
-          <p className="mb-1 flex items-center gap-[6px] text-[11px] font-bold text-je-muted">
+          <p className="mb-1 flex items-center gap-[6px] text-[12px] font-bold text-je-muted">
             {post.platform.toLowerCase() === 'linkedin' && (
               <span aria-hidden="true" className="flex h-[14px] w-[14px] items-center justify-center rounded-[3px] bg-je-tint text-[9px] font-black text-je-accent">
                 in
@@ -308,16 +308,16 @@ function KitPieces({ kit, t, reduced, compact }: { kit: BreakdownSample['kit']; 
             )}
             {platformLabel(post.platform)} post
           </p>
-          <p className="line-clamp-3 break-words text-[12px] leading-[1.4] text-je-ink-2">{firstPara}</p>
+          <p className="line-clamp-3 break-words text-[13px] leading-[1.4] text-je-ink-2">{firstPara}</p>
         </article>
         <article
           data-piece="blog"
           className="rounded-[12px] border border-je-hair bg-je-item p-[10px]"
           style={{ opacity: clamp01(blogIn), transform: `translateY(${(1 - Math.min(1, blogIn)) * 12}px)` }}
         >
-          <p className="mb-1 text-[11px] font-bold text-je-muted">Blog</p>
-          <p className="line-clamp-2 break-words text-[13px] font-black leading-[1.25]">{blog.title}</p>
-          <p className="mt-1 line-clamp-2 break-words text-[12px] leading-[1.4] text-je-ink-2">{blog.excerpt}</p>
+          <p className="mb-1 text-[12px] font-bold text-je-muted">Blog</p>
+          <p className="line-clamp-2 break-words text-[14px] font-black leading-[1.25]">{blog.title}</p>
+          <p className="mt-1 line-clamp-2 break-words text-[13px] leading-[1.4] text-je-ink-2">{blog.excerpt}</p>
         </article>
       </div>
     </div>

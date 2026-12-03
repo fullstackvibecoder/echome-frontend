@@ -35,7 +35,7 @@ function SectionHead({ title, note, action }: { title: ReactNode; note?: string;
     <div className="flex flex-wrap items-baseline justify-between gap-3">
       <span className="flex items-baseline gap-[10px]">
         <h3 className="text-[16px] font-bold">{title}</h3>
-        {note && <span className="text-[13px] text-je-muted">{note}</span>}
+        {note && <span className="text-[14px] text-je-muted">{note}</span>}
       </span>
       {action}
     </div>
@@ -134,12 +134,12 @@ export function ClipFrame({ clip, id, player, playable }: { clip: ClipItem; id: 
         <video src={clip.video} muted playsInline preload="metadata" aria-label={`Clip: ${clip.title}`} className="block h-full w-full object-cover" />
       ) : null}
       {clip.score !== null && (
-        <span className="je-mono pointer-events-none absolute left-2 top-2 z-[3] rounded-[7px] bg-[rgba(8,9,13,.82)] px-[9px] py-1 text-[12px] font-bold text-[#F2F3F7]">
+        <span className="je-mono pointer-events-none absolute left-2 top-2 z-[3] rounded-[7px] bg-[rgba(8,9,13,.82)] px-[9px] py-1 text-[13px] font-bold text-[#F2F3F7]">
           {clip.score}
         </span>
       )}
       {Number.isFinite(clip.seconds) && !isPlaying && (
-        <span className="je-mono pointer-events-none absolute bottom-2 right-2 z-[3] rounded-[6px] bg-[rgba(8,9,13,.8)] px-2 py-[3px] text-[11px] font-bold text-[#F2F3F7]">
+        <span className="je-mono pointer-events-none absolute bottom-2 right-2 z-[3] rounded-[6px] bg-[rgba(8,9,13,.8)] px-2 py-[3px] text-[12px] font-bold text-[#F2F3F7]">
           {formatSeconds(clip.seconds)}
         </span>
       )}
@@ -167,7 +167,7 @@ export function ClipsSection({
         note={scored ? 'Scored out of 100, best first' : undefined}
         action={
           onOpenClips && (
-            <button type="button" onClick={onOpenClips} className="text-[13px] font-bold text-je-accent">
+            <button type="button" onClick={onOpenClips} className="text-[14px] font-bold text-je-accent">
               Open clips
             </button>
           )
@@ -178,10 +178,10 @@ export function ClipsSection({
           <li key={`${i}:${clip.title}`} className="flex flex-col gap-2">
             <ClipFrame clip={clip} id={String(i)} player={player} playable={playable} />
             {i === 0 && clip.score !== null && (
-              <span className="je-grad w-fit rounded-[7px] px-[9px] py-[3px] text-[11px] font-bold text-je-on-grad">Best one</span>
+              <span className="je-grad w-fit rounded-[7px] px-[9px] py-[3px] text-[12px] font-bold text-je-on-grad">Best one</span>
             )}
-            <span className="text-[13px] font-bold leading-[1.35]">{clip.title}</span>
-            {clip.reason ? <span className="text-[12px] leading-[1.45] text-je-muted">{clip.reason}</span> : null}
+            <span className="text-[14px] font-bold leading-[1.35]">{clip.title}</span>
+            {clip.reason ? <span className="text-[13px] leading-[1.45] text-je-muted">{clip.reason}</span> : null}
           </li>
         ))}
       </ul>
@@ -212,7 +212,7 @@ export function BlogCard({ blog }: { blog: BlogData }) {
       <div className="flex flex-col gap-[10px] rounded-[14px] bg-je-ink p-[18px] text-je-canvas">
         <span className="text-[17px] font-bold leading-[1.3]">{blog.lead}</span>
         {n > 0 && (
-          <span className="text-[13px] leading-[1.5] opacity-75">
+          <span className="text-[14px] leading-[1.5] opacity-75">
             {`Answers ${n} ${n === 1 ? 'question' : 'questions'} people search: ${blog.questions.join(' ')}`}
           </span>
         )}
@@ -240,8 +240,8 @@ export function PostPreviews({ posts }: { posts: PostsData }) {
       <div className="grid grid-cols-1 gap-3 @lg:grid-cols-3">
         {shown.map(([key, label]) => (
           <div key={key} className="flex flex-col gap-2 rounded-[14px] border border-je-hair bg-je-item p-[14px]">
-            <span className="text-[12px] font-bold text-je-muted">{label}</span>
-            <span className="line-clamp-5 whitespace-pre-wrap break-words text-[13px] leading-[1.5] text-je-ink-2">{posts[key]}</span>
+            <span className="text-[13px] font-bold text-je-muted">{label}</span>
+            <span className="line-clamp-5 whitespace-pre-wrap break-words text-[14px] leading-[1.5] text-je-ink-2">{posts[key]}</span>
           </div>
         ))}
       </div>
@@ -252,14 +252,14 @@ export function PostPreviews({ posts }: { posts: PostsData }) {
 export function TrySaying({ onPick }: { onPick: (text: string) => void }) {
   return (
     <div className="flex flex-col gap-[10px]">
-      <span className="text-[13px] text-je-muted">Try saying</span>
+      <span className="text-[14px] text-je-muted">Try saying</span>
       <div className="flex flex-wrap gap-2">
         {TRY_SAYING.map((text) => (
           <button
             key={text}
             type="button"
             onClick={() => onPick(text)}
-            className="h-9 rounded-full border border-je-faint bg-je-item px-[14px] text-[13px] font-medium text-je-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--je-accent)]"
+            className="h-9 rounded-full border border-je-faint bg-je-item px-[14px] text-[14px] font-medium text-je-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--je-accent)]"
           >
             {text}
           </button>
@@ -290,7 +290,7 @@ export function KitResultView({ title, clips, slides, posts, blog, readOnly, onS
       <section aria-label="Your kit" className="flex flex-col gap-7 rounded-[22px] border border-je-hair bg-je-panel p-4 @lg:p-[26px]">
         <div className="flex flex-wrap items-center justify-between gap-[14px]">
           <div className="flex min-w-0 flex-col gap-1">
-            <span className="text-[13px] font-bold text-je-ok">Ready</span>
+            <span className="text-[14px] font-bold text-je-ok">Ready</span>
             <h2 title={title} className="line-clamp-2 break-words text-[20px] font-black tracking-[-0.01em] @lg:text-[22px]">
               {title}
             </h2>
