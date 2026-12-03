@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { CalendarDays, Menu, Plus, X } from 'lucide-react';
+import { CalendarDays, Menu, MessageSquare, Plus, X } from 'lucide-react';
 import { IconButton } from '@/components/ds/IconButton';
 import { cx } from '@/components/ds/cx';
 import { api } from '@/lib/api-client';
@@ -16,7 +16,10 @@ import type { PanelTarget, RequestedOutput } from '@/lib/just-echo-client';
 import { sendListingReel } from '@/lib/just-echo/listing-reel-send';
 import type { PhotosHandler } from '@/lib/just-echo/reel-files';
 import { useReelBalance } from '@/hooks/just-echo/useReelBalance';
+import { useChatWidth } from '@/hooks/just-echo/useChatWidth';
 import { ConversationList } from './ConversationList';
+import { ConversationRail } from './ConversationRail';
+import { ResizeHandle } from './ResizeHandle';
 import { ReelBalanceBadge } from './ReelBalanceBadge';
 import { Stage } from './Stage';
 import { HomeSide } from './home/HomeSide';
@@ -55,6 +58,10 @@ export function JustEchoApp() {
   const [listOpen, setListOpen] = useState(false);
   const [homeOpen, setHomeOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  // Desktop output-first layout: the chat column width, and which panel (if any) has the chat folded away.
+  const [chatWidth, setChatWidth] = useChatWidth();
+  const [collapsedFor, setCollapsedFor] = useState<string | null>(null);
+  const mainRef = useRef<HTMLElement>(null);
   // The sample was closed once; keep it closed for the session. Read after mount so SSR and hydration agree.
   const [sampleDismissed, setSampleDismissed] = useState(false);
   useEffect(() => {
@@ -322,10 +329,22 @@ export function JustEchoApp() {
   // The implicit sample lives on desktop only; on a phone the side sheet opens for a real panel or "This week".
   const sideSheet = panel !== null || homeOpen;
   const invalidC = cParam !== null && !validC;
+  // With a real panel open on desktop the output gets the space: slim rail, readable chat, wide panel.
+  // Collapse is remembered per panel, so a different panel (or none) brings the chat back.
+  const outputFirst = panel !== null;
+  const panelKey = panel ? formatOpenParam(panel) : null;
+  const chatCollapsed = outputFirst && collapsedFor === panelKey;
+  const toggleChat = () => setCollapsedFor(chatCollapsed ? null : panelKey);
 
   return (
     <div className="je je-canvas h-screen overflow-hidden">
-      <div className="flex h-full flex-col xl:grid xl:grid-cols-[208px_1fr_392px]">
+      <div
+        className={cx(
+          'flex h-full flex-col xl:grid',
+          outputFirst ? 'xl:grid-cols-[56px_var(--je-chat-w)_minmax(0,1fr)]' : 'xl:grid-cols-[208px_1fr_392px]',
+        )}
+        style={outputFirst ? ({ '--je-chat-w': chatCollapsed ? '48px' : `${chatWidth}px` } as React.CSSProperties) : undefined}
+      >
         <header className="flex items-center justify-between gap-2 border-b border-je-hair p-3 xl:hidden">
           <IconButton label="Conversations" icon={Menu} onClick={() => setListOpen(true)} />
           <div className="flex items-center gap-2">
@@ -335,16 +354,34 @@ export function JustEchoApp() {
           </div>
         </header>
 
+        {outputFirst && (
+          <ConversationRail onNew={startNew} onSearch={() => setSearchOpen(true)} onExpand={() => setListOpen(true)} />
+        )}
+        {outputFirst && listOpen && (
+          <button
+            type="button"
+            aria-label="Close conversations"
+            tabIndex={-1}
+            onClick={() => setListOpen(false)}
+            className="fixed inset-0 z-30 hidden cursor-default xl:block"
+          />
+        )}
+
         <aside
           className={cx(
             'bg-je-canvas p-4',
             listOpen
-              ? 'fixed inset-y-0 left-0 z-40 w-[280px] border-r border-je-hair xl:static xl:z-auto xl:w-auto xl:border-r-0'
-              : 'hidden xl:block',
+              ? cx(
+                  'fixed inset-y-0 left-0 z-40 w-[280px] border-r border-je-hair',
+                  !outputFirst && 'xl:static xl:z-auto xl:w-auto xl:border-r-0',
+                )
+              : outputFirst
+                ? 'hidden'
+                : 'hidden xl:block',
           )}
         >
           {listOpen && (
-            <div className="mb-2 flex justify-end xl:hidden">
+            <div className={cx('mb-2 flex justify-end', !outputFirst && 'xl:hidden')}>
               <IconButton label="Close conversations" icon={X} size={30} onClick={() => setListOpen(false)} />
             </div>
           )}
@@ -363,7 +400,13 @@ export function JustEchoApp() {
           />
         </aside>
 
-        <main className="min-h-0 flex-1 xl:flex-none">
+        <main ref={mainRef} className={cx('min-h-0 flex-1 xl:flex-none', outputFirst && 'xl:min-w-0 xl:overflow-hidden')}>
+          {chatCollapsed && (
+            <div className="hidden h-full flex-col items-center pt-4 xl:flex">
+              <IconButton label="Show chat" icon={MessageSquare} onClick={toggleChat} />
+            </div>
+          )}
+          <div className={cx('h-full', chatCollapsed && 'xl:hidden')}>
           <Stage
             mode={cParam !== null || conv.items.length > 0 ? 'thread' : 'new'}
             firstName={firstName}
@@ -394,13 +437,14 @@ export function JustEchoApp() {
             onNewWithText={startNewWithText}
             onNewWithVideo={startNewWithVideo}
           />
+          </div>
         </main>
 
         <aside
           data-side
           className={cx(
             'min-h-0 overflow-y-auto bg-je-canvas',
-            sideSheet ? 'fixed inset-0 z-40 xl:static xl:z-auto' : 'hidden xl:block',
+            sideSheet ? 'fixed inset-0 z-40 xl:relative xl:z-auto' : 'hidden xl:block',
             sidePanel ? '' : 'p-4',
           )}
         >
@@ -409,8 +453,18 @@ export function JustEchoApp() {
               <IconButton label="Close this week" icon={X} size={30} onClick={() => setHomeOpen(false)} />
             </div>
           )}
+          {outputFirst && !chatCollapsed && (
+            <ResizeHandle value={chatWidth} onChange={setChatWidth} getLeft={() => mainRef.current?.getBoundingClientRect().left ?? 56} />
+          )}
           {sidePanel ? (
-            <PanelHost target={sidePanel} onClose={panel ? closePanel : dismissSample} refreshKey={panelRefresh} onMakeYourOwn={makeYourOwn} />
+            <PanelHost
+              target={sidePanel}
+              onClose={panel ? closePanel : dismissSample}
+              refreshKey={panelRefresh}
+              onMakeYourOwn={makeYourOwn}
+              chatCollapsed={chatCollapsed}
+              onToggleChat={outputFirst ? toggleChat : undefined}
+            />
           ) : home.loading ? (
             <div className="flex flex-col gap-3" aria-hidden="true">
               {SIDE_SKELETON.map((h, i) => (
