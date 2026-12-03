@@ -57,7 +57,7 @@ export function VideoJobCard({ uploadId, outputs, createdAt, panelOpen = false, 
     return (
       <div className="flex items-center gap-3 rounded-[14px] border border-je-hair bg-je-item p-[10px]">
         <Check size={16} strokeWidth={1.7} aria-hidden="true" className="text-je-ok" />
-        <span className="flex-1 text-[13px] font-medium">Your video is ready</span>
+        <span className="flex-1 text-[14px] font-medium">Your video is ready</span>
         <Button size="sm" onClick={() => onOpenPanel({ kind: 'clips', id: uploadId })}>
           Open clips
         </Button>
@@ -72,7 +72,7 @@ export function VideoJobCard({ uploadId, outputs, createdAt, panelOpen = false, 
     return (
       <>
         <div className="xl:hidden">{full}</div>
-        <div className="hidden items-center gap-2 text-[13px] text-je-ink-2 xl:flex" data-testid="video-job-failed-compact">
+        <div className="hidden items-center gap-2 text-[14px] text-je-ink-2 xl:flex" data-testid="video-job-failed-compact">
           <CircleAlert size={16} strokeWidth={1.7} aria-hidden="true" />
           <span>We could not clip this video. Details and Retry are in the panel.</span>
         </div>
@@ -94,9 +94,9 @@ export function VideoJobCard({ uploadId, outputs, createdAt, panelOpen = false, 
     <div className="flex flex-col gap-3 rounded-[14px] border border-je-hair bg-je-item p-3" aria-busy={stalled ? undefined : true} data-testid="video-job-row">
       <div className="flex items-center gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <span className="truncate text-[13px] font-bold">
+          <span className="truncate text-[14px] font-bold">
             {stageLabel((active?.stage ?? 'queued') as ClipStage)}
-            {!bar.indeterminate && <span className="je-mono ml-2 text-[11px] font-normal text-je-muted">{bar.percent}%</span>}
+            {!bar.indeterminate && <span className="je-mono ml-2 text-[12px] font-normal text-je-muted">{bar.percent}%</span>}
           </span>
           <JobBar percent={bar.percent} indeterminate={bar.indeterminate} stalled={stalled} label="Clipping progress" thin />
         </div>

@@ -46,19 +46,19 @@ export function CarouselPanel({ kitId, refreshKey }: { kitId: string; refreshKey
 
   return (
     <div className="flex flex-col gap-[16px]">
-      <ol className="flex flex-col gap-3">
+      <ol className="grid list-none grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
         {slides.map((s) => (
           <li key={s.slideNumber}>
             {s.publicUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={s.publicUrl} alt={`Slide ${s.slideNumber}`} className="w-full rounded-[12px] border border-je-hair" />
             ) : (
-              <div className="rounded-[12px] bg-je-item p-4 text-[13px]">{s.text || `Slide ${s.slideNumber}`}</div>
+              <div className="rounded-[12px] bg-je-item p-4 text-[14px]">{s.text || `Slide ${s.slideNumber}`}</div>
             )}
           </li>
         ))}
       </ol>
-      {caption && <p className="whitespace-pre-wrap text-[13px]">{caption}</p>}
+      {caption && <p className="whitespace-pre-wrap text-[14px]">{caption}</p>}
       <Button variant="secondary" onClick={() => setEditing(true)}>
         Edit slides
       </Button>

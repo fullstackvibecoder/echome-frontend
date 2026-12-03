@@ -29,7 +29,7 @@ export function ClipList({
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(176px,1fr))] gap-3">
         {clips.map((clip, index) => (
           <OutputCard
             key={clip.id}

@@ -60,14 +60,14 @@ export function VideoJobPanelView({
           <Thumb src={upload?.thumbnailUrl} alt={title ?? 'Your video'} aspect="wide" duration={upload?.durationSeconds} />
         </div>
         <div className="flex min-w-0 flex-col gap-1">
-          {title && <span className="truncate text-[13px] font-bold">{title}</span>}
-          <span className="text-[12px] text-je-muted">{headline}</span>
+          {title && <span className="truncate text-[14px] font-bold">{title}</span>}
+          <span className="text-[13px] text-je-muted">{headline}</span>
         </div>
       </div>
 
       <div className="flex flex-col gap-2">
         <JobBar percent={bar.percent} indeterminate={bar.indeterminate} stalled={stalled} label="Clipping progress" />
-        {!bar.indeterminate && <span className="je-mono text-[11px] text-je-muted">{bar.percent}%</span>}
+        {!bar.indeterminate && <span className="je-mono text-[12px] text-je-muted">{bar.percent}%</span>}
       </div>
 
       <JobSteps steps={steps} stalled={stalled} />
@@ -79,7 +79,7 @@ export function VideoJobPanelView({
       />
       <LeaveLine phase="accepted" stalled={stalled} />
       {stalled && (
-        <Link href="/app/library" className="w-fit text-[12px] font-bold text-je-accent">
+        <Link href="/app/library" className="w-fit text-[13px] font-bold text-je-accent">
           Open library
         </Link>
       )}

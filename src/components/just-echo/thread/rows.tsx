@@ -12,7 +12,7 @@ type Of<K extends ThreadItem['kind']> = Extract<ThreadItem, { kind: K }>;
 export function UserRow({ item }: { item: Of<'user'> }) {
   return (
     <div className="flex justify-end">
-      <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-[12px] bg-je-item px-3 py-2 text-[14px] font-medium text-je-ink">
+      <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-[12px] bg-je-item px-3 py-2 text-[16px] font-medium text-je-ink">
         {item.text}
       </div>
     </div>
@@ -21,7 +21,7 @@ export function UserRow({ item }: { item: Of<'user'> }) {
 
 export function EchoRow({ item }: { item: Of<'echo'> }) {
   return (
-    <div className="whitespace-pre-wrap break-words text-[14px] font-normal leading-[1.55] text-je-ink">
+    <div className="whitespace-pre-wrap break-words text-[16px] font-normal leading-[1.6] text-je-ink">
       {linkify(item.text)}
     </div>
   );
@@ -53,7 +53,7 @@ function OpenButton({ panel, onOpenPanel }: { panel: PanelTarget; onOpenPanel: (
       type="button"
       onClick={() => onOpenPanel(panel)}
       aria-label={`Open ${panelTitle(panel)}`}
-      className="rounded-[8px] px-2 py-1 text-[12px] font-bold text-je-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--je-accent)]"
+      className="rounded-[8px] px-2 py-1 text-[13px] font-bold text-je-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--je-accent)]"
     >
       Open
     </button>
@@ -103,7 +103,7 @@ export function ConfirmRow({
   const busy = confirmingId === item.messageId;
   return (
     <div className="rounded-[12px] border border-je-hair bg-je-item p-3">
-      <p className="whitespace-pre-wrap break-words text-[14px] text-je-ink">{item.preview}</p>
+      <p className="whitespace-pre-wrap break-words text-[16px] text-je-ink">{item.preview}</p>
       {state === 'pending' ? (
         <div className="mt-3 flex gap-2">
           <Button variant="primary" size="sm" disabled={busy} onClick={() => onConfirm(item.messageId, true)}>
@@ -114,7 +114,7 @@ export function ConfirmRow({
           </Button>
         </div>
       ) : (
-        <p className="mt-3 text-[12px] font-bold text-je-muted">{STATUS_LINE[state]}</p>
+        <p className="mt-3 text-[13px] font-bold text-je-muted">{STATUS_LINE[state]}</p>
       )}
     </div>
   );
@@ -127,10 +127,10 @@ export const DAILY_LIMIT_COPY = "You've reached today's Echo limit. It resets to
 export function UpgradeRow({ item }: { item: Of<'upgrade'> }) {
   return (
     <div className="rounded-[12px] border border-je-hair bg-je-item p-3" data-testid="upgrade-card">
-      <p className="text-[14px] text-je-ink">{item.code === 'QUOTA_EXCEEDED' ? QUOTA_COPY : item.message}</p>
+      <p className="text-[16px] text-je-ink">{item.code === 'QUOTA_EXCEEDED' ? QUOTA_COPY : item.message}</p>
       <a
         href="/app/billing"
-        className="je-grad mt-3 inline-flex h-8 items-center justify-center rounded-[8px] px-3 text-[12px] font-bold text-je-on-grad focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--je-accent)]"
+        className="je-grad mt-3 inline-flex h-8 items-center justify-center rounded-[8px] px-3 text-[13px] font-bold text-je-on-grad focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--je-accent)]"
       >
         Upgrade
       </a>
@@ -142,7 +142,7 @@ export function UpgradeRow({ item }: { item: Of<'upgrade'> }) {
 export function LimitRow() {
   return (
     <div className="rounded-[12px] border border-je-hair bg-je-item p-3" data-testid="limit-card">
-      <p className="text-[14px] text-je-ink">{DAILY_LIMIT_COPY}</p>
+      <p className="text-[16px] text-je-ink">{DAILY_LIMIT_COPY}</p>
     </div>
   );
 }
@@ -169,7 +169,7 @@ export function JobRow({
       <div className="flex flex-col gap-2">
         <KitResultCard kitId={item.panel.id} onOpenPanel={onOpenPanel} setDraft={setDraft} />
         {item.note && (
-          <p role="status" data-testid="partial-note" className="text-[13px] text-je-ink-2">
+          <p role="status" data-testid="partial-note" className="text-[14px] text-je-ink-2">
             {item.note}
           </p>
         )}
@@ -187,7 +187,7 @@ export function JobRow({
 
 export function ErrorRow({ item }: { item: Of<'error'> }) {
   return (
-    <div className="flex items-start gap-2 text-[14px] text-je-ink-2">
+    <div className="flex items-start gap-2 text-[16px] text-je-ink-2">
       <CircleAlert size={16} strokeWidth={1.7} aria-hidden="true" className="mt-[3px] shrink-0" />
       <span className="whitespace-pre-wrap break-words">{item.message}</span>
     </div>

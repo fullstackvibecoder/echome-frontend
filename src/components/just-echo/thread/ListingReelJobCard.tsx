@@ -14,27 +14,27 @@ export function ListingReelJobCard({ reelId, onOpenPanel }: { reelId: string; on
   let body: React.ReactNode;
   if (stage === 'failed') {
     body = (
-      <span className="flex items-start gap-2 text-[13px] text-je-ink-2">
+      <span className="flex items-start gap-2 text-[14px] text-je-ink-2">
         <CircleAlert size={16} strokeWidth={1.7} aria-hidden="true" className="mt-[2px] shrink-0" />
         <span>{view?.progressLabel}</span>
       </span>
     );
   } else if (stage === 'draft') {
     body = (
-      <span className="flex items-center gap-2 text-[13px] font-bold">
+      <span className="flex items-center gap-2 text-[14px] font-bold">
         <Check size={16} strokeWidth={1.7} aria-hidden="true" className="text-je-ok" />
         Your reel is ready to review
       </span>
     );
   } else if (stage === 'approved') {
     body = (
-      <span className="flex items-center gap-2 text-[13px] font-bold">
+      <span className="flex items-center gap-2 text-[14px] font-bold">
         <Check size={16} strokeWidth={1.7} aria-hidden="true" className="text-je-ok" />
         Your reel is approved
       </span>
     );
   } else if (stage === 'queued' || !view) {
-    body = <span className="text-[13px] font-bold">In line, starting soon</span>;
+    body = <span className="text-[14px] font-bold">In line, starting soon</span>;
   } else {
     body = (
       <ol className="flex flex-col gap-1">
@@ -42,7 +42,7 @@ export function ListingReelJobCard({ reelId, onOpenPanel }: { reelId: string; on
           <li
             key={s.label}
             aria-current={i === active ? 'step' : undefined}
-            className={i === active ? 'text-[13px] font-bold text-je-ink' : i < active ? 'text-[13px] text-je-muted line-through' : 'text-[13px] text-je-muted'}
+            className={i === active ? 'text-[14px] font-bold text-je-ink' : i < active ? 'text-[14px] text-je-muted line-through' : 'text-[14px] text-je-muted'}
           >
             {s.label}
           </li>
@@ -60,7 +60,7 @@ export function ListingReelJobCard({ reelId, onOpenPanel }: { reelId: string; on
       data-testid="listing-reel-card"
       className="flex w-full flex-col items-start gap-2 rounded-[14px] border border-je-hair bg-je-item p-3 text-left text-je-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--je-accent)]"
     >
-      <span className="text-[11px] font-bold uppercase tracking-wide text-je-muted">Listing reel</span>
+      <span className="text-[12px] font-bold uppercase tracking-wide text-je-muted">Listing reel</span>
       {body}
     </button>
   );

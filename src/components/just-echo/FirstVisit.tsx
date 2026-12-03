@@ -42,7 +42,7 @@ export function FirstVisit({ onOpenPanel, onVideo, outputsRef, samplePanelOpen =
             <Clapperboard size={28} strokeWidth={1.7} className="text-je-accent" />
           </span>
           <p className="text-[20px] font-black md:text-[22px]">Drop a video of you talking</p>
-          <p className="text-[14px] text-je-muted">5 to 30 minutes works best. Phone video is perfect.</p>
+          <p className="text-[15px] text-je-muted">5 to 30 minutes works best. Phone video is perfect.</p>
           {onVideo && (
             <>
               <Button variant="primary" data-echo-drop onClick={() => fileRef.current?.click()}>
@@ -71,7 +71,7 @@ export function FirstVisit({ onOpenPanel, onVideo, outputsRef, samplePanelOpen =
           <li key={title} className="flex flex-col gap-2 rounded-[14px] border border-je-hair bg-je-item p-4">
             <Icon size={20} strokeWidth={1.7} className="text-je-accent" aria-hidden="true" />
             <span className="text-[15px] font-bold">{title}</span>
-            <span className="text-[13px] leading-[1.5] text-je-muted">{body}</span>
+            <span className="text-[14px] leading-[1.5] text-je-muted">{body}</span>
           </li>
         ))}
       </ul>
@@ -79,7 +79,7 @@ export function FirstVisit({ onOpenPanel, onVideo, outputsRef, samplePanelOpen =
       <SampleCard onOpenPanel={onOpenPanel} collapsed={samplePanelOpen && sideBySide} />
 
       <div className="flex w-full max-w-[640px] flex-col gap-3">
-        <p className="text-center text-[13px] text-je-muted">
+        <p className="text-center text-[14px] text-je-muted">
           No video handy? Paste a link to someone else&apos;s video and Echo writes your take, or type an idea.
         </p>
         {children}
@@ -124,7 +124,7 @@ function SampleCard({ onOpenPanel, collapsed }: { onOpenPanel: (t: PanelTarget) 
   if (collapsed) {
     return (
       <section aria-label="See a real one first" className="flex w-full max-w-[640px] justify-center">
-        <button type="button" onClick={highlightSamplePanel} className={`text-[14px] font-bold text-je-accent ${FOCUS}`}>
+        <button type="button" onClick={highlightSamplePanel} className={`text-[15px] font-bold text-je-accent ${FOCUS}`}>
           See how Echo works <span aria-hidden="true">&rarr;</span>
         </button>
       </section>
@@ -134,7 +134,7 @@ function SampleCard({ onOpenPanel, collapsed }: { onOpenPanel: (t: PanelTarget) 
     <section aria-label="See a real one first" className="flex w-full max-w-[640px] flex-col gap-4">
       <div className="flex flex-col items-center gap-2 text-center">
         <h2 className="text-[22px] font-black md:text-[24px]">One video in, a week of posts out</h2>
-        <p className="max-w-[520px] text-[14px] text-je-muted">
+        <p className="max-w-[520px] text-[15px] text-je-muted">
           Echo finds the best moments, cuts them into captioned clips, and writes the rest of the kit.
         </p>
       </div>

@@ -68,7 +68,7 @@ export function JobSteps({ steps, stalled }: { steps: JobStep[]; stalled: boolea
           key={s.label}
           data-state={s.state}
           aria-current={s.state === 'active' ? 'step' : undefined}
-          className={cx('flex items-center gap-2 text-[13px]', s.state === 'waiting' ? 'text-je-faint' : 'text-je-ink')}
+          className={cx('flex items-center gap-2 text-[14px]', s.state === 'waiting' ? 'text-je-faint' : 'text-je-ink')}
         >
           {s.state === 'done' ? (
             <Check size={14} strokeWidth={2} aria-hidden="true" className="text-je-ok" />
@@ -88,7 +88,7 @@ export function JobSteps({ steps, stalled }: { steps: JobStep[]; stalled: boolea
 
 export function JobMeta({ elapsed, duration, words, clipCount }: { elapsed: number; duration?: number; words: number | null; clipCount: number }) {
   return (
-    <div className="je-mono flex flex-wrap gap-x-3 text-[11px] text-je-muted">
+    <div className="je-mono flex flex-wrap gap-x-3 text-[12px] text-je-muted">
       <span>{formatElapsed(elapsed)} elapsed</span>
       {typeof duration === 'number' && duration > 0 && <span>{formatElapsed(duration)} video</span>}
       {words !== null && <span>{words.toLocaleString()} words</span>}
@@ -105,13 +105,13 @@ export function JobMeta({ elapsed, duration, words, clipCount }: { elapsed: numb
 export function LeaveLine({ phase, stalled }: { phase: 'uploading' | 'accepted'; stalled?: boolean }) {
   if (phase === 'uploading') {
     return (
-      <p data-testid="keep-open" className="text-[12px] font-bold text-je-ink">
+      <p data-testid="keep-open" className="text-[13px] font-bold text-je-ink">
         {KEEP_OPEN_COPY}
       </p>
     );
   }
   return (
-    <p data-testid="leave-ok" className="text-[12px] text-je-muted">
+    <p data-testid="leave-ok" className="text-[13px] text-je-muted">
       {stalled ? STALLED_COPY : LEAVE_OK_COPY}
     </p>
   );
@@ -121,7 +121,7 @@ export function LeaveLine({ phase, stalled }: { phase: 'uploading' | 'accepted';
 export function ClipThumbs({ clips, cutting, cols = 4 }: { clips: VideoClip[]; cutting: boolean; cols?: 3 | 4 }) {
   if (clips.length === 0 && !cutting) return null;
   return (
-    <ul className={cx('grid list-none gap-2', cols === 3 ? 'grid-cols-3' : 'grid-cols-4')}>
+    <ul className={cx('grid list-none gap-2', cols === 3 ? 'grid-cols-[repeat(auto-fill,minmax(96px,1fr))]' : 'grid-cols-4')}>
       {clips.map((c, i) => (
         <li key={c.id}>
           <Thumb src={c.thumbnailUrl} alt={c.title || `Clip ${i + 1}`} aspect="reel" />
