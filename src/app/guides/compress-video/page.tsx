@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import { JsonLd } from '@/components/json-ld';
-import { isZoomImportEnabled } from '@/lib/flags';
 
 export const metadata: Metadata = {
   title: 'How to Reduce Video File Sizes for EchoMe | Guide',
@@ -9,7 +8,6 @@ export const metadata: Metadata = {
 };
 
 export default function CompressVideoGuidePage() {
-  const zoomEnabled = isZoomImportEnabled();
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Article',
@@ -17,7 +15,7 @@ export default function CompressVideoGuidePage() {
     description: 'Free tools and step-by-step instructions to compress your video files before uploading to EchoMe.',
     url: 'https://tryechome.com/guides/compress-video',
     datePublished: '2026-04-01',
-    dateModified: '2026-10-31',
+    dateModified: '2026-12-03',
     author: { '@type': 'Organization', name: 'EchoMe', url: 'https://tryechome.com' },
     publisher: { '@type': 'Organization', name: 'EchoMe', url: 'https://tryechome.com' },
     breadcrumb: {
@@ -43,7 +41,7 @@ export default function CompressVideoGuidePage() {
           How to Reduce Video File Sizes for EchoMe
         </h1>
         <p className="text-lg text-text-secondary mb-2">
-          EchoMe accepts video files up to 5GB (MP4, MOV, WebM, AVI, or MKV). Over 2GB, uploads can time out on slower connections, and files under 500MB are noticeably faster and more reliable. Here&apos;s how to get there without losing quality, for free.
+          EchoMe accepts video files up to 5GB (MP4, MOV, WebM, AVI, or MKV). Over 2GB, uploads can time out on slower connections, and files under 500MB are noticeably faster and more reliable. Here&apos;s how to get there without losing quality, for free. EchoMe also shrinks files over 200MB in your browser before they upload (you&apos;ll see &ldquo;Shrinking your video for a faster upload&rdquo;), so most phone videos need no help. The tools below are for files that are still too big, or when your browser can&apos;t do it.
         </p>
         <p className="text-sm text-text-secondary/70 mb-8">
           3 min read
@@ -67,7 +65,7 @@ export default function CompressVideoGuidePage() {
         <section className="mb-10 p-5 bg-accent/5 border border-accent/20 rounded-xl">
           <h2 className="text-lg font-semibold text-text-primary mb-2">Even better: paste a URL instead</h2>
           <p className="text-sm text-text-secondary">
-            If your video is already on YouTube, Instagram, Loom, or Vimeo{zoomEnabled ? ', or Zoom' : ''}, just paste the link into the Create page. No upload needed. EchoMe will pull the content directly. This is the fastest and most reliable option.
+            If your video is already on YouTube, Instagram, Loom, Vimeo, or Google Drive (shared as Anyone with the link), just paste the link into the Echo box. No upload needed. EchoMe will pull the content directly. This is the fastest and most reliable option.
           </p>
         </section>
 
@@ -128,7 +126,7 @@ export default function CompressVideoGuidePage() {
           </Step>
 
           <Step number={4} title="Upload to EchoMe">
-            <p>Take your compressed file and upload it to EchoMe. It&apos;ll upload faster, process faster, and produce the same quality results.</p>
+            <p>Take your compressed file and attach it in the Echo box (paperclip, Drop a video, or drag it onto the page). It&apos;ll upload faster, process faster, and produce the same quality results.</p>
           </Step>
         </section>
 

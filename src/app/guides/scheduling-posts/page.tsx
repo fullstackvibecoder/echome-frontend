@@ -25,7 +25,7 @@ export default function SchedulingPostsGuidePage() {
       'How to connect your social accounts and schedule posts to Instagram, LinkedIn, Facebook, Threads, YouTube, TikTok, and Bluesky directly from EchoMe. Includes connecting accounts, picking platforms per post, scheduling ahead, and managing scheduled content from the calendar.',
     url: 'https://tryechome.com/guides/scheduling-posts',
     datePublished: '2026-04-24',
-    dateModified: '2026-10-31',
+    dateModified: '2026-12-03',
     author: { '@type': 'Organization', name: 'EchoMe', url: 'https://tryechome.com' },
     publisher: { '@type': 'Organization', name: 'EchoMe', url: 'https://tryechome.com' },
     breadcrumb: {
@@ -71,7 +71,7 @@ export default function SchedulingPostsGuidePage() {
         <section className="space-y-10 mb-10">
           <Step number={1} title="Connect your social accounts first">
             <p>
-              Head to <strong>Settings &rarr; Connections</strong>. Click <strong>Connect Account</strong>, pick a
+              Open the account menu (your avatar at the bottom of the conversation list), choose <strong>Settings</strong>, and stay on the <strong>Connections</strong> tab (/app/settings). Click <strong>Connect Account</strong>, pick a
               platform from the list, and authorize EchoMe inside a popup window. If your browser blocks the
               popup, allow popups for the site and try again. Your account stays linked until you disconnect it.
             </p>
@@ -110,17 +110,18 @@ export default function SchedulingPostsGuidePage() {
             </Tip>
           </Step>
 
-          <Step number={2} title="Open a Content Kit and pick a clip or carousel">
+          <Step number={2} title="Open a kit and pick a clip, carousel, or post">
             <p>
-              From your Content Kit, click into any clip, carousel, or reel. This opens the editor where
-              you&rsquo;ll see the video with burned-in captions, the suggested caption copy, and the
-              platform picker.
+              In the Echo chat, open your kit in the side panel (or click Open full page for the kit page). Click any clip or the carousel to open its editor, where you&rsquo;ll see the video with burned-in captions, the suggested caption copy, and the platform picker. Written posts have their own Post now and Schedule buttons.
             </p>
             <p className="mt-2">
               Each clip gets its own tailored caption and its own position/style settings. If you want to
               move the caption overlay around or restyle it, do that before posting. Your edits get
               burned into the final video.
             </p>
+            <Tip>
+              You can also ask Echo to do it for a written post: &ldquo;Schedule the LinkedIn post for Thursday at 9am.&rdquo; Echo can post or schedule text posts to LinkedIn, Facebook, Threads, and Bluesky, up to 30 days ahead. It shows you a preview with <strong>Confirm</strong> and <strong>Cancel</strong> buttons and never posts until you confirm. For clips and carousels, use the editor.
+            </Tip>
           </Step>
 
           <Step number={3} title="Pick the platforms you want to post to">
@@ -176,7 +177,7 @@ export default function SchedulingPostsGuidePage() {
 
           <Step number={5} title="Track everything in the Content Calendar">
             <p>
-              Open <strong>Calendar</strong> in the sidebar. Every scheduled piece shows up in the week or
+              Click the <strong>This week</strong> strip on the Echo home screen (or the calendar icon at the top on a phone), then <strong>Open full page</strong>, or go straight to <strong>/app/calendar</strong>. Every scheduled piece shows up in the week or
               month view, color-coded by which Content Kit it came from. Each card shows tiny platform
               icons that tell you exactly what&rsquo;s happening per platform.
             </p>
@@ -231,7 +232,7 @@ export default function SchedulingPostsGuidePage() {
               starts.
             </p>
             <p className="mt-2">
-              For bigger rollouts, use the <strong>AI Schedule</strong> button on a finished Content Kit. EchoMe suggests a
+              For bigger rollouts, use the <strong>AI Schedule</strong> button on a finished Content Kit&apos;s full page. EchoMe suggests a
               staggered rollout with best-time defaults. You can edit any time, then click <strong>Use this
               schedule</strong> (or <strong>Create reminders</strong> if auto-post isn&rsquo;t available on your account).
             </p>
