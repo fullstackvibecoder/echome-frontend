@@ -35,12 +35,15 @@ type ConvOpts = {
 let lastOpts: ConvOpts | null = null;
 let convState = { items: [] as unknown[], loading: false, sending: false, notFound: false, confirmingId: null as string | null };
 const send = vi.fn();
+const sendAll = vi.fn();
+let activeVoice: string | undefined;
+vi.mock('@/contexts/voice-context', () => ({ useActiveVoiceId: () => activeVoice }));
 let sendResult: boolean | undefined;
 let sendDeferred: Promise<boolean> | null = null;
 vi.mock('@/hooks/just-echo/useConversation', () => ({
   useConversation: (o: ConvOpts) => {
     lastOpts = o;
-    return { ...convState, send: (t: string) => { send(t); o.onCreated('11111111-1111-4111-8111-111111111111'); return sendDeferred ?? Promise.resolve(sendResult); }, confirm: vi.fn() };
+    return { ...convState, send: (t: string, ...rest: unknown[]) => { send(t); sendAll(t, ...rest); o.onCreated('11111111-1111-4111-8111-111111111111'); return sendDeferred ?? Promise.resolve(sendResult); }, confirm: vi.fn() };
   },
 }));
 const setTitle = vi.fn();
@@ -74,6 +77,8 @@ const UUID = '22222222-2222-4222-8222-222222222222';
 beforeEach(() => {
   replace.mockReset();
   send.mockReset();
+  sendAll.mockReset();
+  activeVoice = undefined;
   sendResult = undefined;
   sendDeferred = null;
   params = new URLSearchParams();
@@ -505,5 +510,30 @@ describe('JustEchoApp', () => {
     convState.items = [];
     rerender(<JustEchoApp />);
     expect(send).toHaveBeenCalledWith(link);
+  });
+});
+
+describe('JustEchoApp Echo box parity', () => {
+  it('sends the header voice with a message when a team voice is active', async () => {
+    activeVoice = 'voice-7';
+    render(<JustEchoApp />);
+    const box = screen.getByRole('textbox');
+    await userEvent.type(box, 'write this{Enter}');
+    expect(sendAll).toHaveBeenCalledWith('write this', undefined, { voiceId: 'voice-7' });
+  });
+
+  it('sends no extras when there is no active voice', async () => {
+    render(<JustEchoApp />);
+    await userEvent.type(screen.getByRole('textbox'), 'plain{Enter}');
+    expect(sendAll).toHaveBeenCalledWith('plain', undefined);
+  });
+
+  it('puts ?echoAsk= in the box without sending, then strips it', async () => {
+    params = new URLSearchParams('echoAsk=What%20should%20I%20post%3F');
+    render(<JustEchoApp />);
+    await act(async () => {});
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('What should I post?');
+    expect(send).not.toHaveBeenCalled();
+    expect(replace).toHaveBeenCalledWith('/app', { scroll: false });
   });
 });

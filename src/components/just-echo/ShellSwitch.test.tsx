@@ -76,6 +76,19 @@ describe('ShellSwitch', () => {
     expect(screen.queryByTestId('je-app')).toBeNull();
   });
 
+  it('echoAsk is an Echo shell param, not a classic deep link', () => {
+    params = new URLSearchParams('echoAsk=hello');
+    render(<ShellSwitch>{classic}</ShellSwitch>);
+    expect(screen.getByTestId('je-app')).toBeInTheDocument();
+    expect(screen.queryByTestId('classic')).toBeNull();
+  });
+
+  it('echoAsk with another classic param is still classic', () => {
+    params = new URLSearchParams('echoAsk=hello&echoPrompt=x');
+    render(<ShellSwitch>{classic}</ShellSwitch>);
+    expect(screen.getByTestId('classic')).toBeInTheDocument();
+  });
+
   it('renders classic for /app?classic=1', () => {
     params = new URLSearchParams('classic=1');
     render(<ShellSwitch>{classic}</ShellSwitch>);

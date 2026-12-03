@@ -287,12 +287,28 @@ export type RequestedOutput = 'clips' | 'posts' | 'carousel' | 'blog' | 'reel';
  * POST /echo/conversations/:id/messages, an SSE stream. Throws
  * JustEchoHttpError (402/403/429/404...) before yielding anything.
  */
+/** Per-message choices the box sends along with the text. The backend turns them into hints for Echo. */
+export interface SendExtras {
+  /** The voice active in the header (Teams). */
+  voiceId?: string;
+  /** For a pasted video link: whose it is. */
+  videoOwner?: 'own' | 'other';
+  /** One line, the user's own angle on someone else's video. */
+  take?: string;
+  /** Save the paste to the user's Voice instead of making content. */
+  addToVoice?: boolean;
+}
+
+/** Longest message the backend takes (it matches the kit-from-text limit). */
+export const MAX_MESSAGE_CHARS = 15000;
+
 export async function* streamTurn(
   conversationId: string,
   message: string,
   panel: PanelTarget | null,
   signal?: AbortSignal,
   outputs?: RequestedOutput[],
+  extras?: SendExtras,
 ): AsyncGenerator<EchoTurnEvent, void, unknown> {
   const auth = await echoAuthHeader();
   const response = await fetch(
@@ -308,6 +324,10 @@ export async function* streamTurn(
         message,
         ...(panel ? { panel } : {}),
         ...(outputs && outputs.length > 0 ? { outputs } : {}),
+        ...(extras?.voiceId ? { voiceId: extras.voiceId } : {}),
+        ...(extras?.videoOwner ? { videoOwner: extras.videoOwner } : {}),
+        ...(extras?.take?.trim() ? { take: extras.take.trim().slice(0, 500) } : {}),
+        ...(extras?.addToVoice ? { addToVoice: true } : {}),
       }),
       signal,
     },

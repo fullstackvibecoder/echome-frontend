@@ -376,7 +376,7 @@ function WhatsNextCardView({ card, ...p }: { card: WhatsNextCard } & Omit<WhatsN
           {p.onRecord && (
             <div>
               <Button size="sm" variant="primary" onClick={p.onRecord}>
-                Record it
+                Upload the video
               </Button>
             </div>
           )}
