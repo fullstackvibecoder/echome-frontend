@@ -43,6 +43,8 @@ export type PublicEvent =
   | { type: 'upgrade'; message: string; status: 402 | 403; code?: string }
   | { type: 'video_job'; uploadId: string; outputs: RequestedOutput[]; createdAt: string }
   | { type: 'listing_reel_job'; reelId: string; createdAt: string }
+  /** On a user message: what was sent to start a reel. Thumbnails come from getListingReelPhotos. */
+  | { type: 'reel_inputs'; reelId: string; photoCount: number; hasVoice: boolean }
   | {
       type: 'job_done';
       jobType: 'generation' | 'video';
@@ -522,6 +524,11 @@ export function createListingReelJob(
       ...(input.voiceKey ? { voiceKey: input.voiceKey } : {}),
     }),
   );
+}
+
+/** Short-lived signed photo links for the thumbnails in the thread. Owner only. */
+export function getListingReelPhotos(id: string): Promise<{ photos: { order: number; url: string }[] }> {
+  return call(() => apiClient.get(`/listing-reels/${encodeURIComponent(id)}/photos`));
 }
 
 export function getListingReel(id: string): Promise<ListingReelView> {

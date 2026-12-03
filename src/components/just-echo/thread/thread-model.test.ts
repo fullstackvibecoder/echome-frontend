@@ -232,4 +232,25 @@ describe('partial kit job_done', () => {
     const items = itemsFromMessages([msg({ id: 'p', role: 'event', event: whole })], 0);
     expect(items[0]).not.toHaveProperty('note');
   });
+
+  it('a reel turn keeps the note and the photo inputs on the user item, ahead of the card', () => {
+    const items = itemsFromMessages(
+      [
+        msg({ id: 'u1', role: 'user', content: 'make a reel', event: { type: 'reel_inputs', reelId: 'r1', photoCount: 3, hasVoice: false } }),
+        msg({ id: 'e1', role: 'event', event: { type: 'listing_reel_job', reelId: 'r1', createdAt: 'x' } }),
+      ],
+      0,
+    );
+    expect(items.map((i) => i.kind)).toEqual(['user', 'listing_reel_job']);
+    expect(items[0]).toMatchObject({ kind: 'user', text: 'make a reel', reel: { reelId: 'r1', photoCount: 3 } });
+  });
+
+  it('a photos-only reel turn still shows a user item', () => {
+    const items = itemsFromMessages(
+      [msg({ id: 'u1', role: 'user', content: '', event: { type: 'reel_inputs', reelId: 'r1', photoCount: 2, hasVoice: true } })],
+      0,
+    );
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ kind: 'user', text: '' });
+  });
 });
