@@ -32,10 +32,47 @@ export type ConversationListProps = {
   onPick: (id: string) => void;
 };
 
-export function ConversationList({ conversations, loading, activeId, onNew, onSearch, onPick }: ConversationListProps) {
+/** The avatar and its menu. Opens upward, so it works at the foot of the list and of the rail. */
+export function AccountMenu() {
   const { user, logout } = useAuth();
   const initial = (user?.name || user?.email || '?').trim().charAt(0).toUpperCase();
 
+  return (
+    <details className="relative">
+      <summary
+        aria-label="Account menu"
+        className={cx(
+          'flex h-8 w-8 cursor-pointer list-none items-center justify-center overflow-hidden rounded-full border border-je-hair bg-je-item text-[13px] font-bold',
+          FOCUS,
+        )}
+      >
+        {user?.avatar ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={user.avatar} alt="" className="h-full w-full object-cover" />
+        ) : (
+          <span aria-hidden="true">{initial}</span>
+        )}
+      </summary>
+      <div className="absolute bottom-10 left-0 z-10 flex w-[176px] flex-col gap-1 rounded-[12px] border border-je-hair bg-je-field p-2 shadow-lg">
+        {user?.name && <span className="truncate px-2 text-[13px] font-bold text-je-muted">{user.name}</span>}
+        {MENU_LINKS.map((l) => (
+          <Link key={l.href} href={l.href} className={cx('rounded-[8px] px-2 py-1 text-[14px] font-medium', FOCUS)}>
+            {l.label}
+          </Link>
+        ))}
+        <button
+          type="button"
+          onClick={() => logout()}
+          className={cx('rounded-[8px] px-2 py-1 text-left text-[14px] font-medium', FOCUS)}
+        >
+          Sign out
+        </button>
+      </div>
+    </details>
+  );
+}
+
+export function ConversationList({ conversations, loading, activeId, onNew, onSearch, onPick }: ConversationListProps) {
   return (
     <div className="flex h-full flex-col gap-4">
       <div className="flex items-center justify-between gap-2">
@@ -56,7 +93,7 @@ export function ConversationList({ conversations, loading, activeId, onNew, onSe
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {conversations.length === 0 ? (
-          loading ? null : <p className="text-[13px] text-je-muted">Your conversations will show up here.</p>
+          loading ? null : <p className="text-[14px] text-je-muted">Your conversations will show up here.</p>
         ) : (
           <ul className="flex flex-col gap-1">
             {conversations.map((c) => (
@@ -80,7 +117,7 @@ export function ConversationList({ conversations, loading, activeId, onNew, onSe
                         : { background: 'var(--je-thumb)' }
                     }
                   />
-                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
+                  <span className="min-w-0 flex-1 truncate text-[14px] font-medium">
                     {c.title || 'New conversation'}
                   </span>
                   {c.jobRunning && (
@@ -99,37 +136,7 @@ export function ConversationList({ conversations, loading, activeId, onNew, onSe
       </div>
 
       <div className="flex items-center justify-between gap-2">
-        <details className="relative">
-          <summary
-            aria-label="Account menu"
-            className={cx(
-              'flex h-8 w-8 cursor-pointer list-none items-center justify-center overflow-hidden rounded-full border border-je-hair bg-je-item text-[12px] font-bold',
-              FOCUS,
-            )}
-          >
-            {user?.avatar ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={user.avatar} alt="" className="h-full w-full object-cover" />
-            ) : (
-              <span aria-hidden="true">{initial}</span>
-            )}
-          </summary>
-          <div className="absolute bottom-10 left-0 z-10 flex w-[176px] flex-col gap-1 rounded-[12px] border border-je-hair bg-je-item p-2">
-            {user?.name && <span className="truncate px-2 text-[12px] font-bold text-je-muted">{user.name}</span>}
-            {MENU_LINKS.map((l) => (
-              <Link key={l.href} href={l.href} className={cx('rounded-[8px] px-2 py-1 text-[13px] font-medium', FOCUS)}>
-                {l.label}
-              </Link>
-            ))}
-            <button
-              type="button"
-              onClick={() => logout()}
-              className={cx('rounded-[8px] px-2 py-1 text-left text-[13px] font-medium', FOCUS)}
-            >
-              Sign out
-            </button>
-          </div>
-        </details>
+        <AccountMenu />
         <ThemeSwitch />
       </div>
     </div>
