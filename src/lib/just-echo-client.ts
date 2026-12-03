@@ -353,6 +353,20 @@ export async function* streamTurn(
 }
 
 /**
+ * POST /echo/conversations/:id/receipts. Stores a receipt for work the UI did
+ * directly (a file added to the Voice), so it survives a thread reload and
+ * Echo sees it in history. Verb: 2-20 capital letters; label up to 120 chars.
+ */
+export function postReceipt(
+  conversationId: string,
+  receipt: { verb: string; label: string; link?: string },
+): Promise<unknown> {
+  return call<unknown>(() =>
+    apiClient.post(`/echo/conversations/${encodeURIComponent(conversationId)}/receipts`, receipt),
+  );
+}
+
+/**
  * POST /echo/conversations/:id/video-jobs. Attaches an uploaded video to the
  * conversation as a job. 404 when the conversation or upload is not the
  * caller's, 409 when that upload is already attached.

@@ -13,6 +13,7 @@ import { useConversationList } from '@/hooks/just-echo/useConversationList';
 import { useHomeData } from '@/hooks/just-echo/useHomeData';
 import { formatDuration, useEchoVideoUpload } from '@/hooks/just-echo/useEchoVideoUpload';
 import type { PanelTarget, RequestedOutput, SendExtras } from '@/lib/just-echo-client';
+import { postReceipt } from '@/lib/just-echo-client';
 import { useActiveVoiceId } from '@/contexts/voice-context';
 import { addFileToVoice, fileToContentText, INGEST_FAILED_LINE, type EchoFileKind, type FileChoice } from '@/lib/just-echo/echo-files';
 import { sendListingReel } from '@/lib/just-echo/listing-reel-send';
@@ -224,8 +225,14 @@ export function JustEchoApp() {
       if (choice === 'voice') {
         const done = await addFileToVoice(file, kind);
         if (!done.ok) return done.message;
-        conv.appendUser(file.name);
-        conv.appendNotice('info', `Added ${done.receipt}.`);
+        // Stored on the conversation, so a reload (a running job polls one) keeps it and Echo sees it.
+        try {
+          const id = await conv.ensureConversation();
+          await postReceipt(id, { verb: 'ADDED', label: done.receipt.slice(0, 120), link: '/app/voice' });
+          await conv.refresh();
+        } catch {
+          conv.appendNotice('info', `Added ${done.receipt}.`);
+        }
         void home.refresh();
         return;
       }

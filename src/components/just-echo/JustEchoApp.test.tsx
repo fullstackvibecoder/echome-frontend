@@ -39,11 +39,19 @@ const sendAll = vi.fn();
 let activeVoice: string | undefined;
 vi.mock('@/contexts/voice-context', () => ({ useActiveVoiceId: () => activeVoice }));
 let sendResult: boolean | undefined;
+const convRefresh = vi.fn(() => Promise.resolve());
+const appendNotice = vi.fn();
+const postReceipt = vi.fn((..._a: unknown[]) => Promise.resolve({}));
+vi.mock('@/lib/just-echo-client', async (orig) => ({ ...(await orig<object>()), postReceipt: (...a: unknown[]) => postReceipt(...a) }));
+vi.mock('@/lib/just-echo/echo-files', async (orig) => ({
+  ...(await orig<object>()),
+  addFileToVoice: () => Promise.resolve({ ok: true, receipt: 'notes.txt to your Voice' }),
+}));
 let sendDeferred: Promise<boolean> | null = null;
 vi.mock('@/hooks/just-echo/useConversation', () => ({
   useConversation: (o: ConvOpts) => {
     lastOpts = o;
-    return { ...convState, send: (t: string, ...rest: unknown[]) => { send(t); sendAll(t, ...rest); o.onCreated('11111111-1111-4111-8111-111111111111'); return sendDeferred ?? Promise.resolve(sendResult); }, confirm: vi.fn() };
+    return { ...convState, send: (t: string, ...rest: unknown[]) => { send(t); sendAll(t, ...rest); o.onCreated('11111111-1111-4111-8111-111111111111'); return sendDeferred ?? Promise.resolve(sendResult); }, confirm: vi.fn(), ensureConversation: () => Promise.resolve('22222222-2222-4222-8222-222222222222'), refresh: convRefresh, appendNotice, appendUser: vi.fn() };
   },
 }));
 const setTitle = vi.fn();
@@ -535,5 +543,17 @@ describe('JustEchoApp Echo box parity', () => {
     expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('What should I post?');
     expect(send).not.toHaveBeenCalled();
     expect(replace).toHaveBeenCalledWith('/app', { scroll: false });
+  });
+});
+
+describe('JustEchoApp file to Voice receipt', () => {
+  it('stores the receipt on the conversation so a reload keeps it', async () => {
+    const { container } = render(<JustEchoApp />);
+    const input = Array.from(container.querySelectorAll('input[type=file]')).find((i) => (i as HTMLInputElement).accept.includes('.txt')) as HTMLInputElement;
+    await userEvent.upload(input, new File(['some notes about buyers and pre-approval'], 'notes.txt', { type: 'text/plain' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Add to my Voice' }));
+    await vi.waitFor(() => expect(postReceipt).toHaveBeenCalledWith('22222222-2222-4222-8222-222222222222', { verb: 'ADDED', label: 'notes.txt to your Voice', link: '/app/voice' }));
+    expect(convRefresh).toHaveBeenCalled();
+    expect(appendNotice).not.toHaveBeenCalled();
   });
 });
