@@ -16,7 +16,7 @@ export default function ContentCalendarGuidePage() {
     description: 'See all your generated content organized by date. Drag posts to reschedule, preview before publishing, and plan a full week from a single video.',
     url: 'https://tryechome.com/guides/content-calendar',
     datePublished: '2026-04-15',
-    dateModified: '2026-10-31',
+    dateModified: '2026-12-03',
     author: { '@type': 'Organization', name: 'EchoMe', url: 'https://tryechome.com' },
     publisher: { '@type': 'Organization', name: 'EchoMe', url: 'https://tryechome.com' },
     breadcrumb: {
@@ -50,8 +50,8 @@ export default function ContentCalendarGuidePage() {
 
         {/* Steps */}
         <section className="space-y-8 mb-10">
-          <Step number={1} title="Go to Calendar in the sidebar">
-            <p>Open Calendar in the sidebar. Toggle between <strong>Week</strong>, <strong>Month</strong>, and <strong>List</strong> view at the top. Each scheduled item shows up as a card colored by which Content Kit it came from, with platform icons telling you exactly what&rsquo;s scheduled per platform on that day.</p>
+          <Step number={1} title="Open the Calendar">
+            <p>Click the <strong>This week</strong> strip on the Echo home screen, then <strong>Open full page</strong>, or go to /app/calendar. Toggle between <strong>Week</strong>, <strong>Month</strong>, and <strong>List</strong> view at the top. Each scheduled item shows up as a card colored by which Content Kit it came from, with platform icons telling you exactly what&rsquo;s scheduled per platform on that day.</p>
           </Step>
 
           <Step number={2} title="See everything organized by date">
@@ -74,8 +74,8 @@ export default function ContentCalendarGuidePage() {
           </Step>
 
           <Step number={5} title="Connect your social accounts and auto-post">
-            <p>Settings &rarr; Connections lets you connect Instagram, LinkedIn, Facebook, Threads, YouTube (your edited clips publish as Shorts), TikTok (video only), and Bluesky directly. Auto-posting is included on every paid plan (and during your free kits); otherwise you can still schedule posts and get email reminders at the scheduled time. X, Pinterest, and Google Business are copy-and-open: we pre-fill the caption and open the native composer in a new tab.</p>
-            <Tip>Use the AI Schedule button on a finished content kit. It suggests a staggered rollout with best-time defaults, and you confirm it with Use this schedule.</Tip>
+            <p>Settings (account menu), on the Connections tab, lets you connect Instagram, LinkedIn, Facebook, Threads, YouTube (your edited clips publish as Shorts), TikTok (video only), and Bluesky directly. Auto-posting is included on every paid plan (and during your free kits); otherwise you can still schedule posts and get email reminders at the scheduled time. X, Pinterest, and Google Business are copy-and-open: we pre-fill the caption and open the native composer in a new tab.</p>
+            <Tip>Use the AI Schedule button on a finished content kit&apos;s full page, or ask Echo to schedule a written post for you. It suggests a staggered rollout with best-time defaults, and you confirm it with Use this schedule.</Tip>
           </Step>
         </section>
 

@@ -3,7 +3,7 @@ import { JsonLd } from '@/components/json-ld';
 
 export const metadata: Metadata = {
   title: 'Turn YouTube Videos into Social Media Content | EchoMe Guide',
-  description: 'Paste any YouTube link into EchoMe and get clips, carousels, LinkedIn posts, Instagram content, newsletters, and more. All in your voice.',
+  description: 'Paste any YouTube link into Echo and get clips, carousels, LinkedIn posts, Instagram content, newsletters, and more. All in your voice.',
   keywords: ['turn youtube video into social media posts', 'youtube to linkedin post', 'repurpose youtube content', 'youtube content repurposing tool', 'youtube to instagram carousel', 'AI video to social media'],
   alternates: { canonical: 'https://tryechome.com/guides/youtube-to-content' },
 };
@@ -13,10 +13,10 @@ export default function YouTubeToContentGuidePage() {
     '@context': 'https://schema.org',
     '@type': 'Article',
     headline: 'Turn YouTube Videos into Social Media Content',
-    description: 'Paste any YouTube link into EchoMe and get clips, carousels, LinkedIn posts, Instagram content, newsletters, and more. All in your voice.',
+    description: 'Paste any YouTube link into Echo and get clips, carousels, LinkedIn posts, Instagram content, newsletters, and more. All in your voice.',
     url: 'https://tryechome.com/guides/youtube-to-content',
     datePublished: '2026-04-01',
-    dateModified: '2026-07-03',
+    dateModified: '2026-12-03',
     author: { '@type': 'Organization', name: 'EchoMe', url: 'https://tryechome.com' },
     publisher: { '@type': 'Organization', name: 'EchoMe', url: 'https://tryechome.com' },
     breadcrumb: {
@@ -51,9 +51,12 @@ export default function YouTubeToContentGuidePage() {
         {/* Hero image */}
         <img
           src="/guide-screenshots/create-page.png"
-          alt="EchoMe Create Page"
-          className="w-full rounded-xl border border-border mb-8"
+          alt="The older EchoMe Create page, now found in Classic view. The app today opens on Echo, a single chat with one box at the bottom."
+          className="w-full rounded-xl border border-border mb-2"
         />
+        <p className="text-xs text-text-secondary/70 mb-8">
+          This screenshot shows the older Create page (Classic view). The app now opens on Echo, one chat with a single box.
+        </p>
 
         {/* Callout box */}
         <div className="mb-10 p-5 bg-accent/5 border border-accent/20 rounded-xl">
@@ -62,17 +65,22 @@ export default function YouTubeToContentGuidePage() {
 
         {/* Steps */}
         <section className="space-y-8 mb-10">
-          <Step number={1} title="Paste any YouTube link">
-            <p>Go to the Create page and paste your YouTube URL into the composer. EchoMe auto-detects YouTube links and asks whether the video is yours: <strong className="text-text-primary">This is me</strong> or <strong className="text-text-primary">Not me - write my take</strong>. Then choose <strong className="text-text-primary">Make content now</strong> or, for a channel link, <strong className="text-text-primary">Save videos to clip later</strong>. Works with any public YouTube video: watch pages, share links, and shorts. Videos you mark as yours also train your voice.</p>
+          <Step number={1} title="Paste any YouTube link into Echo">
+            <p>Open EchoMe (it opens on Echo, one chat) and paste your YouTube URL into the box at the bottom. Works with any public YouTube video: watch pages, share links, and shorts. Echo needs to know whose video it is:</p>
+            <ul className="list-disc list-inside mt-2 space-y-1">
+              <li><strong className="text-text-primary">Your own video:</strong> Echo makes clips with captions, then asks &ldquo;Want posts, a carousel or a blog from this too?&rdquo; Say yes and it adds them to the same kit. Your own videos also train your voice.</li>
+              <li><strong className="text-text-primary">Someone else&apos;s video:</strong> Echo asks for your angle in a sentence, then writes your take as posts in your voice. No clips are made from other people&apos;s videos.</li>
+            </ul>
+            <p className="mt-2">If you say it up front (&ldquo;this is my video, make clips and a carousel&rdquo;), Echo gets going right away. You can also tap the <strong className="text-text-primary">Clips</strong>, <strong className="text-text-primary">Posts</strong>, <strong className="text-text-primary">Carousel</strong>, or <strong className="text-text-primary">Blog</strong> chips under the box.</p>
           </Step>
 
           <Step number={2} title="EchoMe downloads and transcribes">
-            <p>EchoMe fetches the video and transcribes the audio automatically. No manual transcription needed. Processing time depends on video length. You can leave the page; the kit lands in Your Library.</p>
-            <Tip>YouTube links may be intermittent. For reliable results, download the video and <a href="/guides/compress-video" className="text-accent hover:underline">compress it first</a>.</Tip>
+            <p>EchoMe fetches the video and transcribes the audio automatically. No manual transcription needed. Processing time depends on video length, and a live card in the chat shows progress. You can leave the page; EchoMe emails you when it is ready and the kit lands in Your Library.</p>
+            <Tip>YouTube links may be intermittent. For reliable results, download the video and <a href="/guides/compress-video" className="text-accent hover:underline">compress it first</a>, then attach the file with the paperclip.</Tip>
           </Step>
 
           <Step number={3} title="AI extracts the best clips">
-            <p>EchoMe analyzes your transcript and identifies the most engaging moments, up to 12 clips per video. Each clip shows a strength score. If the video has multiple speakers (interviews, podcasts), a split-screen version is generated automatically. Open a clip to trim it with <strong className="text-text-primary">Apply trim</strong>. Trimming can only shorten a clip, and <strong className="text-text-primary">Reset to original</strong> undoes it.</p>
+            <p>EchoMe analyzes your transcript and identifies the most engaging moments, up to 12 clips per video. Each clip is scored out of 100, and the best one is flagged. Click a clip in the panel to open the clip editor. If the video has multiple speakers (interviews, podcasts), a split-screen version is generated automatically. Open a clip to trim it with <strong className="text-text-primary">Apply trim</strong>. Trimming can only shorten a clip, and <strong className="text-text-primary">Reset to original</strong> undoes it.</p>
           </Step>
 
           <Step number={4} title="8 caption styles">
@@ -95,7 +103,7 @@ export default function YouTubeToContentGuidePage() {
           </Step>
 
           <Step number={6} title="Download and share">
-            <p>Copy any post to clipboard. Download video clips. Use <strong className="text-text-primary">Post Now</strong> or <strong className="text-text-primary">Schedule</strong> on each platform you have connected. YouTube posting supports vertical clips only. Everything is saved in Your Library for later.</p>
+            <p>Copy any post to clipboard. Download video clips. Use <strong className="text-text-primary">Post now</strong> or <strong className="text-text-primary">Schedule</strong> on each platform you have connected, or ask Echo to schedule a written post for you. YouTube posting supports vertical clips only. Everything is saved in Your Library for later.</p>
           </Step>
         </section>
 

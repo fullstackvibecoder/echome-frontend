@@ -15,7 +15,7 @@ export default function EmailUploadGuidePage() {
     description: 'Step-by-step guide to exporting your sent emails from Gmail and importing them into EchoMe to train your voice profile.',
     url: 'https://tryechome.com/guides/email-upload',
     datePublished: '2026-04-01',
-    dateModified: '2026-10-31',
+    dateModified: '2026-12-03',
     author: { '@type': 'Organization', name: 'EchoMe', url: 'https://tryechome.com' },
     publisher: { '@type': 'Organization', name: 'EchoMe', url: 'https://tryechome.com' },
     breadcrumb: {
@@ -104,9 +104,9 @@ export default function EmailUploadGuidePage() {
           </Step>
 
           <Step number={8} title="Upload to EchoMe">
-            <p>Open the <strong>Create</strong> page in EchoMe. The Echo bar at the top says <em>&quot;Talk, type, or drop a file.&quot;</em> Click the <strong>paperclip icon</strong> (&quot;Attach a video, PDF, or document&quot;) and pick the <strong>.mbox file</strong> you extracted, or <strong>drag and drop the file onto the bar</strong>.</p>
+            <p>The Echo chat box only takes video files, so email exports go in through Classic view. Click your avatar at the bottom of the conversation list, choose <strong>Classic view</strong>, and you land on the older home screen with the Echo bar (&ldquo;Talk, type, or drop a file.&rdquo;). Click the <strong>paperclip icon</strong> and pick the <strong>.mbox file</strong> you extracted, or <strong>drag and drop the file onto the bar</strong>.</p>
             <p className="mt-2">Echo will show what it plans to do with the file. Check that it says <strong>Adding to your Voice</strong>, then click <strong>Add to Voice</strong>. If it picked something else, switch it before you confirm.</p>
-            <Tip>The Your Voice page no longer has its own upload box. Everything goes in through the Echo bar: .mbox exports, PDFs, Word docs, text files, and audio.</Tip>
+            <Tip>The Your Voice page has no upload box of its own. Email exports, PDFs, Word docs, text files, and audio all go in through the Echo bar in Classic view.</Tip>
           </Step>
 
           <Step number={9} title="Wait for processing">
@@ -115,7 +115,7 @@ export default function EmailUploadGuidePage() {
           </Step>
 
           <Step number={10} title="Confirm your upload">
-            <p>Once done, open <strong>Your Voice</strong>. There&apos;s no sidebar link for it, so use the voice profile strip on the Create page, or go straight to <strong>/app/voice</strong>. Click <strong>Sources</strong> near the bottom of the page. Your emails show up under the <strong>Email</strong> category. Your voice strength score is in the header next to the page title, and it may move up with the new content.</p>
+            <p>Once done, open <strong>Your Voice</strong> by going to <strong>/app/voice</strong>. Click <strong>Sources</strong> near the bottom of the page. Your emails show up under the <strong>Email</strong> category. Your voice strength score is in the header next to the page title, and it may move up with the new content.</p>
           </Step>
         </section>
 

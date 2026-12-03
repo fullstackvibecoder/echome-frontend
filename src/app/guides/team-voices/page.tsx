@@ -16,7 +16,7 @@ export default function TeamVoicesGuidePage() {
     description: 'Create separate voice profiles for each team member or client. Each voice builds its own waveform and knowledge base. Available on the Echo Teams plan.',
     url: 'https://tryechome.com/guides/team-voices',
     datePublished: '2026-04-15',
-    dateModified: '2026-10-31',
+    dateModified: '2026-12-03',
     author: { '@type': 'Organization', name: 'EchoMe', url: 'https://tryechome.com' },
     publisher: { '@type': 'Organization', name: 'EchoMe', url: 'https://tryechome.com' },
     breadcrumb: {
@@ -56,11 +56,11 @@ export default function TeamVoicesGuidePage() {
         {/* Steps */}
         <section className="space-y-8 mb-10">
           <Step number={1} title="Upgrade to Echo Teams">
-            <p>The Echo Teams plan is $47 per voice per month with a 2-voice minimum and no upper cap. Add voices any time as your team grows. Upgrade from the Billing page.</p>
+            <p>The Echo Teams plan is $47 per voice per month with a 2-voice minimum and no upper cap. Add voices any time as your team grows. Upgrade from Billing (account menu, bottom of the conversation list).</p>
           </Step>
 
           <Step number={2} title="Open the Team Voices tab">
-            <p>Once you&apos;re on Echo Teams, a <strong>Team Voices</strong> tab appears next to Your Voice. This is where you manage all voice profiles for your team. Your default voice is created from your profile, so you can edit it first.</p>
+            <p>Once you&apos;re on Echo Teams, a <strong>Team Voices</strong> tab appears next to Your Voice on the voice page (/app/voice?tab=team). This is where you manage all voice profiles for your team. Your default voice is created from your profile, so you can edit it first.</p>
           </Step>
 
           <Step number={3} title="Create a new voice profile">
@@ -68,12 +68,12 @@ export default function TeamVoicesGuidePage() {
           </Step>
 
           <Step number={4} title="Feed each voice separately">
-            <p>Each voice uses its own knowledge base. Add material that belongs to that voice, such as videos, emails, blog posts, and social media examples, to its knowledge base.</p>
+            <p>Each voice uses its own knowledge base. Add material that belongs to that voice, such as videos, emails, blog posts, and social media examples, to its knowledge base. Make sure the right voice is active first, then add sources the same way as in the voice guide.</p>
             <Tip>Each voice profile builds its own unique waveform. The more you feed it, the more distinct it becomes.</Tip>
           </Step>
 
           <Step number={5} title="Select which voice to use when generating">
-            <p>Use the <strong>Active Voice</strong> switcher in the sidebar to choose which voice profile to use before you generate. The generated content will match that voice&rsquo;s style, tone, and knowledge base, not a generic average of all voices.</p>
+            <p>Choose which voice profile to use before you generate. In the Echo chat, say it in your message (&ldquo;write this as Sarah&rdquo;). In Classic view, the <strong>Active Voice</strong> switcher in the sidebar sets it. The generated content will match that voice&rsquo;s style, tone, and knowledge base, not a generic average of all voices.</p>
           </Step>
 
           <Step number={6} title="Filter Your Library by voice">
