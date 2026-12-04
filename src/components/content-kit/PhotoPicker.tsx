@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Loader2, Upload, X } from 'lucide-react';
 import { api } from '@/lib/api-client';
+import { extractErrorMessage } from '@/lib/error-utils';
 
 interface PhotoCandidate {
   url: string;
@@ -149,12 +150,10 @@ export function PhotoPicker({ kitId, uploadId, currentPhotoUrl, onSelect }: Phot
         setUploadError('Upload failed. Please try again.');
       }
     } catch (err: unknown) {
-      const message =
-        (err as { response?: { data?: { error?: string } }; message?: string })?.response?.data
-          ?.error ||
-        (err as { message?: string })?.message ||
-        'Upload failed. Please try again.';
-      setUploadError(message);
+      // The API sends { error: { message, code } }. Reading response.data.error
+      // as a string put that object into state and React crashed rendering it
+      // (Sentry ECHO-ME-FRONTEND-4N, 12-03).
+      setUploadError(extractErrorMessage(err, 'Upload failed. Please try again.'));
     } finally {
       setUploading(false);
     }
