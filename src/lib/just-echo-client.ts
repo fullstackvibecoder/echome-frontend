@@ -435,6 +435,11 @@ export interface ListingReelView {
   profileSources: Partial<Record<ReelProfileField, 'settings' | 'kb' | 'web' | 'you'>>;
   floor: boolean;
   canApprove: boolean;
+  /** Timing for a reel in progress. Absent on an older backend, and once the reel is finished. */
+  startedAt?: string;
+  stageStartedAt?: string;
+  shotsDone?: number;
+  shotsTotal?: number;
 }
 
 /** Mirrors backend ReelProfileView. */

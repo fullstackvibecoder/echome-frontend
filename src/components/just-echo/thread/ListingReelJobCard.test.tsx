@@ -30,6 +30,18 @@ describe('ListingReelJobCard', () => {
     expect(screen.getByText('Assembling')).toBeTruthy();
   });
 
+  it('shows shots, estimate and elapsed time from the view, and copes without them', async () => {
+    getListingReel.mockResolvedValue(reelView({ stage: 'shots', videoUrl: undefined, startedAt: new Date(Date.now() - 65_000).toISOString(), shotsDone: 2, shotsTotal: 5 }));
+    const { unmount } = render(<ListingReelJobCard reelId="r1" onOpenPanel={() => {}} />);
+    expect(await screen.findByText('Shot 3 of 5')).toBeTruthy();
+    expect(screen.getByText(/1:0\d so far/)).toBeTruthy();
+    unmount();
+    getListingReel.mockResolvedValue(reelView({ stage: 'shots', videoUrl: undefined }));
+    render(<ListingReelJobCard reelId="r1" onOpenPanel={() => {}} />);
+    expect(await screen.findByText('Usually 3 to 8 minutes')).toBeTruthy();
+    expect(screen.queryByText(/so far/)).toBeNull();
+  });
+
   it('clicking the card opens the panel', async () => {
     getListingReel.mockResolvedValue(reelView({ stage: 'draft' }));
     const onOpen = vi.fn();
