@@ -69,12 +69,19 @@ describe('ReelProgressSteps', () => {
     expect(screen.getByText(FILMING_ESTIMATE)).toBeTruthy();
   });
 
-  it('says it is taking longer than usual after 12 minutes of filming', () => {
-    render(<ReelProgressSteps view={{ stage: 'shots', startedAt: ago(900), stageStartedAt: ago(12 * 60 - 2) }} />);
+  it('says it is taking longer than usual after 15 minutes of filming', () => {
+    render(<ReelProgressSteps view={{ stage: 'shots', startedAt: ago(1000), stageStartedAt: ago(15 * 60 - 2) }} />);
     expect(screen.getByText(FILMING_ESTIMATE)).toBeTruthy();
     act(() => { vi.advanceTimersByTime(3000); });
     expect(screen.getByText('Taking longer than usual. Still working.')).toBeTruthy();
     expect(screen.queryByText(FILMING_ESTIMATE)).toBeNull();
+  });
+
+  it('says when a shot is being retaken', () => {
+    const { rerender } = render(<ReelProgressSteps view={{ stage: 'shots', retaking: true }} />);
+    expect(screen.getByText("Retaking a shot that didn't match your photos")).toBeTruthy();
+    rerender(<ReelProgressSteps view={{ stage: 'shots', retaking: false }} />);
+    expect(screen.queryByText(/Retaking/)).toBeNull();
   });
 
   it('works with no timing fields (older backend): no timer, estimate still shows', () => {

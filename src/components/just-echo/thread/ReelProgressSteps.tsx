@@ -3,9 +3,9 @@
 import { useEffect, useState } from 'react';
 import { Check } from 'lucide-react';
 import type { ListingReelView } from '@/lib/just-echo-client';
-import { activeStepIndex, FILMING_SLOW_AFTER_MIN, FILMING_SLOW_NOTE, REEL_STEPS, STEP_ESTIMATE } from './reel-stages';
+import { activeStepIndex, FILMING_SLOW_AFTER_MIN, FILMING_SLOW_NOTE, REEL_STEPS, RETAKE_NOTE, STEP_ESTIMATE } from './reel-stages';
 
-type Timing = Pick<ListingReelView, 'stage' | 'startedAt' | 'stageStartedAt' | 'shotsDone' | 'shotsTotal'>;
+type Timing = Pick<ListingReelView, 'stage' | 'startedAt' | 'stageStartedAt' | 'shotsDone' | 'shotsTotal' | 'retaking'>;
 
 function parseTime(iso?: string): number | null {
   if (!iso) return null;
@@ -78,6 +78,7 @@ export function ReelProgressSteps({ view }: { view: Timing }) {
               <span className="flex min-w-0 flex-col gap-1">
                 <span>{s.label}</span>
                 {note && <span className="text-[13px] font-normal text-je-muted">{note}</span>}
+                {isActive && view.stage === 'shots' && view.retaking && <span className="text-[13px] font-normal text-je-muted">{RETAKE_NOTE}</span>}
                 {isActive && showShots && (
                   <span className="flex flex-col gap-1">
                     <span className="text-[13px] font-normal text-je-muted">{`Shot ${Math.min(total, done + 1)} of ${total}`}</span>

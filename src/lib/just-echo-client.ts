@@ -440,6 +440,7 @@ export interface ListingReelView {
   stageStartedAt?: string;
   shotsDone?: number;
   shotsTotal?: number;
+  retaking?: boolean;
 }
 
 /** Mirrors backend ReelProfileView. */

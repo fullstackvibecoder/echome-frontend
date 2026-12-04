@@ -38,7 +38,7 @@ describe('ListingReelJobCard', () => {
     unmount();
     getListingReel.mockResolvedValue(reelView({ stage: 'shots', videoUrl: undefined }));
     render(<ListingReelJobCard reelId="r1" onOpenPanel={() => {}} />);
-    expect(await screen.findByText('Usually 3 to 8 minutes')).toBeTruthy();
+    expect(await screen.findByText('Usually 5 to 12 minutes')).toBeTruthy();
     expect(screen.queryByText(/so far/)).toBeNull();
   });
 
