@@ -254,6 +254,14 @@ describe('ListingReelPanel', () => {
     expect(m.getListingReel).toHaveBeenCalledTimes(2);
   });
 
+  it('pending reel shows the shared steps, elapsed time and the leave-safe note', async () => {
+    m.getListingReel.mockResolvedValue(reelView({ stage: 'shots', videoUrl: undefined, canApprove: false, startedAt: new Date(Date.now() - 31_000).toISOString(), shotsDone: 0, shotsTotal: 3 }));
+    render(<ListingReelPanel reelId="r1" refreshKey={0} />);
+    expect(await screen.findByText('Shot 1 of 3')).toBeTruthy();
+    expect(screen.getByText(/so far/)).toBeTruthy();
+    expect(screen.getByText('It is safe to leave this page. We will email you when it is ready.')).toBeTruthy();
+  });
+
   it('failed reel shows the error', async () => {
     m.getListingReel.mockResolvedValue(reelView({ stage: 'failed', videoUrl: undefined, progressLabel: 'Something went wrong on our side. Your reel credit was returned.', canApprove: false }));
     render(<ListingReelPanel reelId="r1" refreshKey={0} />);

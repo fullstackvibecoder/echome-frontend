@@ -21,7 +21,7 @@ import {
   type ReelProfile,
   type ReelProfileField,
 } from '@/lib/just-echo-client';
-import { activeStepIndex, REEL_STEPS } from '../thread/reel-stages';
+import { ReelProgressSteps } from '../thread/ReelProgressSteps';
 import { useListingReel } from '../thread/useListingReel';
 import { PanelNote, PanelSection } from './PanelSection';
 
@@ -89,19 +89,12 @@ function ClaimLine({ claim }: { claim: ListingReelClaim }) {
 }
 
 function PendingView({ view }: { view: ListingReelView }) {
-  const active = activeStepIndex(view.stage);
   return (
     <PanelSection title="Making your reel">
       {view.stage === 'queued' ? (
         <p className="text-[14px] font-bold">In line, starting soon</p>
       ) : (
-        <ol className="flex flex-col gap-1">
-          {REEL_STEPS.map((s, i) => (
-            <li key={s.label} aria-current={i === active ? 'step' : undefined} className={i === active ? 'text-[14px] font-bold' : 'text-[14px] text-je-muted'}>
-              {s.label}
-            </li>
-          ))}
-        </ol>
+        <ReelProgressSteps view={view} />
       )}
       <PanelNote>It is safe to leave this page. We will email you when it is ready.</PanelNote>
     </PanelSection>

@@ -19,3 +19,22 @@ export function activeStepIndex(stage: string): number {
   if (stage === 'draft' || stage === 'approved') return REEL_STEPS.length;
   return REEL_STEPS.findIndex((s) => (s.stages as readonly string[]).includes(stage));
 }
+
+/** What to expect while Filming. One constant so it can be tuned once we have measured real reels. */
+export const FILMING_ESTIMATE = 'Usually 5 to 12 minutes';
+
+/** Past this many minutes in Filming, the estimate gives way to a reassurance. */
+export const FILMING_SLOW_AFTER_MIN = 15;
+
+export const RETAKE_NOTE = "Retaking a shot that didn't match your photos";
+
+export const FILMING_SLOW_NOTE = 'Taking longer than usual. Still working.';
+
+/** The expectation line for each step, keyed by step label. */
+export const STEP_ESTIMATE: Record<string, string> = {
+  Researching: 'Under a minute',
+  Writing: 'Under a minute',
+  Filming: FILMING_ESTIMATE,
+  'Checking every frame': 'About a minute',
+  Assembling: 'Under a minute',
+};
