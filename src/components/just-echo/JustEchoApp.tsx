@@ -444,6 +444,7 @@ export function JustEchoApp() {
             onFile={handleFile}
             videoProgress={upload.progress}
             videoStage={upload.stage}
+            videoTimeLeft={upload.timeLeft}
             videoHint={upload.durationHint}
             isNewUser={home.data?.isNewUser === true}
             homeLoading={home.loading && !home.data}

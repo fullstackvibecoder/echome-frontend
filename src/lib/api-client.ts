@@ -41,6 +41,7 @@ import type {
 import type { AdvisorResponse } from '@/types/advisor';
 import type { Scorecard } from '@/types/insights';
 import { markBusy } from './deploy-version';
+import { keepScreenOn } from './screen-wake-lock';
 import { prepareVideoForUpload, cleanupPreparedVideo } from './video-compress';
 
 // Re-export reel types for convenience
@@ -2175,6 +2176,8 @@ export const api = {
       window.addEventListener('beforeunload', beforeUnloadHandler);
       window.addEventListener('pagehide', pageHideHandler);
       const releaseBusy = markBusy();
+      // A phone that locks suspends the tab and kills the shrink or upload.
+      const releaseScreen = keepScreenOn();
 
       try {
         // Shrink big phone videos in the browser first. Never throws; falls back to the original.
@@ -2341,6 +2344,7 @@ export const api = {
         window.removeEventListener('beforeunload', beforeUnloadHandler);
         window.removeEventListener('pagehide', pageHideHandler);
         releaseBusy();
+        releaseScreen();
         void cleanupPreparedVideo();
       }
     },

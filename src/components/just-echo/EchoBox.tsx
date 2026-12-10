@@ -38,6 +38,7 @@ export type EchoBoxProps = {
   /** 0 to 100 while a video uploads, null otherwise. */
   videoProgress?: number | null;
   videoStage?: 'compressing' | 'uploading';
+  videoTimeLeft?: string | null;
   videoHint?: string | null;
   /** Mirrors the chips currently selected, so a parent can read them (for example on a file drop). */
   outputsRef?: MutableRefObject<RequestedOutput[]>;
@@ -53,7 +54,7 @@ export type EchoBoxProps = {
 const OWNER_FIRST_LINE = 'Tell Echo whose video this is first.';
 const OWNER_OTHER_VOICE_LINE = "Someone else's videos do not go into your Voice. Echo will write your take instead.";
 
-export function EchoBox({ onSend, disabled, placeholder, autoFocus, value, onChange, inputRef, resetKey, onAttachVideo, videoProgress, videoStage, videoHint, outputsRef, addFilesRef, onFile }: EchoBoxProps) {
+export function EchoBox({ onSend, disabled, placeholder, autoFocus, value, onChange, inputRef, resetKey, onAttachVideo, videoProgress, videoStage, videoTimeLeft, videoHint, outputsRef, addFilesRef, onFile }: EchoBoxProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
   // null = the user has not tapped a chip, so the selection follows the typed text.
@@ -335,7 +336,7 @@ export function EchoBox({ onSend, disabled, placeholder, autoFocus, value, onCha
       )}
       {(videoProgress ?? null) !== null && (
         <p role="status" className="px-1 text-[13px] text-je-muted">
-          {videoStage === 'compressing' ? 'Shrinking your video for a faster upload' : 'Uploading video'} <span className="je-mono">{Math.round(videoProgress as number)}%</span>. Keep this tab open{videoStage === 'compressing' ? '.' : ' until the upload finishes.'}
+          {videoStage === 'compressing' ? 'Shrinking your video for a faster upload' : 'Uploading video'} <span className="je-mono">{Math.round(videoProgress as number)}%</span>. Keep this tab open{videoStage === 'compressing' ? '.' : ' until the upload finishes.'}{videoTimeLeft ? ` ${videoTimeLeft}` : ''}
         </p>
       )}
       {videoHint && <p className="px-1 text-[13px] text-je-muted">{videoHint}</p>}
