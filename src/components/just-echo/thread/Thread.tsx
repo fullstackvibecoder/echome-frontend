@@ -28,6 +28,8 @@ export type ThreadProps = {
   /** Percent of a video file being uploaded to storage, or null. Not safe to leave until it ends. */
   uploadProgress?: number | null;
   uploadStage?: 'compressing' | 'uploading';
+  /** "About 4 min left." for the current step. */
+  uploadTimeLeft?: string | null;
   /** Video jobs that finished, so the thread knows a result is done. Owned by the parent. */
   doneVideoIds?: ReadonlySet<string>;
   onVideoDone?: (uploadId: string) => void;
@@ -37,7 +39,7 @@ export type ThreadProps = {
 
 const NO_IDS: ReadonlySet<string> = new Set();
 
-export function Thread({ items, onOpenPanel, onConfirm, confirmingId, setDraft, openPanel, uploadProgress = null, uploadStage = 'uploading', doneVideoIds = NO_IDS, onVideoDone, afterResult = null }: ThreadProps) {
+export function Thread({ items, onOpenPanel, onConfirm, confirmingId, setDraft, openPanel, uploadProgress = null, uploadStage = 'uploading', uploadTimeLeft = null, doneVideoIds = NO_IDS, onVideoDone, afterResult = null }: ThreadProps) {
   const ref = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
   const prevLen = useRef(0);
@@ -126,6 +128,9 @@ export function Thread({ items, onOpenPanel, onConfirm, confirmingId, setDraft, 
             <p data-testid="keep-open" className="text-[13px] font-bold text-je-ink">Keeps full 1080p quality. Keep this tab open.</p>
           ) : (
             <LeaveLine phase="uploading" />
+          )}
+          {uploadTimeLeft && (
+            <p data-testid="upload-time-left" className="text-[13px] text-je-muted">{uploadTimeLeft}</p>
           )}
         </div>
       )}
