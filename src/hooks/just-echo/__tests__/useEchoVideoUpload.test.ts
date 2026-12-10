@@ -166,3 +166,34 @@ describe('useEchoVideoUpload', () => {
     expect(res).toEqual({ uploadId: 'up1' });
   });
 });
+
+describe('time left', () => {
+  it('times each step on its own clock and clears at the end', async () => {
+    let now = 1_000_000;
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    let onProgress: (p: number) => void = () => {};
+    let onStage: (s: string) => void = () => {};
+    let finish: () => void = () => {};
+    upload.mockImplementation((_: unknown, p: (n: number) => void, st: (s: string) => void) => {
+      onProgress = p;
+      onStage = st;
+      return new Promise(res => { finish = () => res({ success: true, data: { upload: { id: 'up1' } } }); });
+    });
+    const r = renderHook(() => useEchoVideoUpload({ getConversationId: async () => 'c1' }));
+    let done: Promise<unknown> = Promise.resolve();
+    await act(async () => { done = r.result.current.start(video(), []); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+
+    act(() => { onStage('compressing'); });
+    act(() => { now += 60_000; onProgress(50); });
+    expect(r.result.current.timeLeft).toBe('About 1 min left.');
+
+    // New step, new clock: 5 seconds into the upload is too soon to judge.
+    act(() => { onStage('uploading'); });
+    act(() => { now += 5_000; onProgress(50); });
+    expect(r.result.current.timeLeft).toBeNull();
+
+    await act(async () => { finish(); await done; });
+    expect(r.result.current.timeLeft).toBeNull();
+    spy.mockRestore();
+  });
+});

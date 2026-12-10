@@ -39,6 +39,7 @@ export type StageProps = {
   onVideo?: (file: File, outputs: RequestedOutput[]) => void;
   videoProgress?: number | null;
   videoStage?: 'compressing' | 'uploading';
+  videoTimeLeft?: string | null;
   videoHint?: string | null;
   /** Photos (and an optional voice memo) for a listing reel. Omit to hide photo drops. */
   onPhotos?: PhotosHandler;
@@ -114,7 +115,7 @@ function partOfDay(): string {
 }
 
 export function Stage(props: StageProps) {
-  const { mode, firstName, suggestions, whatsNext, onHomeChanged, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew, chipsResetKey, onVideo, onPhotos, onFile, videoProgress, videoStage, videoHint, isNewUser, homeLoading, samplePanelOpen, openPanel, conversationId, onNewWithText, onNewWithVideo } = props;
+  const { mode, firstName, suggestions, whatsNext, onHomeChanged, items, sending, notFound, draft, setDraft, onSend, onOpenPanel, onConfirm, confirmingId, onNew, chipsResetKey, onVideo, onPhotos, onFile, videoProgress, videoStage, videoTimeLeft, videoHint, isNewUser, homeLoading, samplePanelOpen, openPanel, conversationId, onNewWithText, onNewWithVideo } = props;
   const outputsRef = useRef<RequestedOutput[]>([]);
   const narrow = useNarrow();
   // Finished video jobs in this thread, so the composer and the new-video offer know a kit exists.
@@ -138,7 +139,7 @@ export function Stage(props: StageProps) {
   // Dropped files go to the Echo box, which decides: a video starts clips, photos become thumbnails.
   const addFilesRef = useRef<((files: File[]) => void) | null>(null);
   const dropped = guardedVideo || onPhotos || onFile ? (files: File[]) => addFilesRef.current?.(files) : undefined;
-  const videoProps = { onAttachVideo: guardedVideo, onPhotos, onFile, addFilesRef, videoProgress, videoStage, videoHint, outputsRef };
+  const videoProps = { onAttachVideo: guardedVideo, onPhotos, onFile, addFilesRef, videoProgress, videoStage, videoTimeLeft, videoHint, outputsRef };
   const draftLink = offerNew && onNewWithText ? findVideoLink(draft) : null;
   const showOffer = pendingVideo !== null || draftLink !== null;
   function keepHere() {
@@ -176,7 +177,7 @@ export function Stage(props: StageProps) {
       <DropZone onFiles={dropped}>
         <div className="flex h-full min-h-0 flex-col">
           <div className="min-h-0 flex-1">
-            <Thread items={items} onOpenPanel={onOpenPanel} onConfirm={onConfirm} confirmingId={confirmingId} setDraft={setDraft} openPanel={openPanel} uploadProgress={videoProgress ?? null} uploadStage={videoStage} doneVideoIds={doneVideoIds} onVideoDone={onVideoDone} afterResult={sending ? null : { onNew, onKeep: focusComposer }} />
+            <Thread items={items} onOpenPanel={onOpenPanel} onConfirm={onConfirm} confirmingId={confirmingId} setDraft={setDraft} openPanel={openPanel} uploadProgress={videoProgress ?? null} uploadStage={videoStage} uploadTimeLeft={videoTimeLeft ?? null} doneVideoIds={doneVideoIds} onVideoDone={onVideoDone} afterResult={sending ? null : { onNew, onKeep: focusComposer }} />
           </div>
           <div className="px-[max(1rem,calc((100%-760px)/2))] py-4">
             {showOffer && <NewVideoSuggestion onNewChat={newChat} onKeepHere={keepHere} />}
