@@ -74,4 +74,16 @@ describe('keepScreenOn', () => {
     await flush();
     expect(sentinels[0].release).toHaveBeenCalled();
   });
+
+  it('asks again when the lock was dropped without a release event', async () => {
+    const { api, request, sentinels } = fakeLock();
+    const { doc, setVisible } = fakeDoc();
+    const release = keepScreenOn(api, doc);
+    await flush();
+    (sentinels[0] as unknown as { released: boolean }).released = true;
+    setVisible('visible');
+    await flush();
+    expect(request).toHaveBeenCalledTimes(2);
+    release();
+  });
 });

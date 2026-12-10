@@ -7,7 +7,7 @@
  * Never throws: without a lock the upload still runs, the copy says keep the
  * tab open.
  */
-type Sentinel = { release: () => Promise<void> };
+type Sentinel = { release: () => Promise<void>; released?: boolean };
 type WakeLockApi = { request: (type: 'screen') => Promise<Sentinel> };
 type Doc = Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'>;
 
@@ -23,7 +23,8 @@ export function keepScreenOn(
   let done = false;
 
   const acquire = async () => {
-    if (done || sentinel || doc.visibilityState !== 'visible') return;
+    // `released` covers a browser that drops the lock without a release event.
+    if (done || (sentinel && !sentinel.released) || doc.visibilityState !== 'visible') return;
     try {
       const s = await wakeLock.request('screen');
       if (done) {
