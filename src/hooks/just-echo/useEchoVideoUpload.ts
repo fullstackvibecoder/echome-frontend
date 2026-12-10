@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api-client';
 import { getVideoDurationSeconds, MIN_VIDEO_SECONDS, tooShortMessage } from '@/lib/video-duration';
 import { attachVideoJob, type RequestedOutput } from '@/lib/just-echo-client';
+import { timeLeftLine } from '@/lib/upload-time-left';
 
 const BEST_MIN_SECONDS = 5 * 60;
 const BEST_MAX_SECONDS = 30 * 60;
@@ -68,10 +69,14 @@ export function useEchoVideoUpload(options: EchoVideoUploadOptions): {
   progress: number | null;
   stage: UploadStage;
   durationHint: string | null;
+  /** "About 4 min left." for the current step, once it can be judged. */
+  timeLeft: string | null;
 } {
   const [progress, setProgress] = useState<number | null>(null);
   const [stage, setStage] = useState<UploadStage>('uploading');
   const [durationHint, setDurationHint] = useState<string | null>(null);
+  const [timeLeft, setTimeLeft] = useState<string | null>(null);
+  const stepStartedRef = useRef(0);
   const optsRef = useRef(options);
   useEffect(() => {
     optsRef.current = options;
@@ -96,8 +101,20 @@ export function useEchoVideoUpload(options: EchoVideoUploadOptions): {
 
       setStage('uploading');
       setProgress(0);
+      setTimeLeft(null);
+      stepStartedRef.current = Date.now();
       const conversationId = await optsRef.current.getConversationId();
-      const uploaded = await api.clips.upload({ file, sourceType: 'upload' }, (p: number) => setProgress(p), setStage);
+      // Shrinking and uploading each run 0-100%, so each step has its own clock.
+      const onStage = (next: UploadStage) => {
+        stepStartedRef.current = Date.now();
+        setTimeLeft(null);
+        setStage(next);
+      };
+      const onProgress = (p: number) => {
+        setProgress(p);
+        setTimeLeft(timeLeftLine(p, Date.now() - stepStartedRef.current));
+      };
+      const uploaded = await api.clips.upload({ file, sourceType: 'upload' }, onProgress, onStage);
       const uploadId = uploaded.success ? uploaded.data?.upload?.id : undefined;
       if (!uploadId) throw new Error('Failed to upload video');
 
@@ -121,8 +138,9 @@ export function useEchoVideoUpload(options: EchoVideoUploadOptions): {
     } finally {
       busyRef.current = false;
       setProgress(null);
+      setTimeLeft(null);
     }
   }, []);
 
-  return { start, progress, stage, durationHint };
+  return { start, progress, stage, durationHint, timeLeft };
 }
