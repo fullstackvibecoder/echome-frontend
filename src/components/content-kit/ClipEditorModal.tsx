@@ -11,6 +11,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { X, Download, Film, RotateCcw } from 'lucide-react';
 import { api, type VideoClip } from '@/lib/api-client';
 import { selectClipVideoSrc } from './clip-video-src';
+import { clipPlayDuration } from './clip-duration';
 import { ClipCleanBanner } from './ClipCleanBanner';
 import { ClipTrimControls } from './ClipTrimControls';
 import { formatDuration } from '@/lib/content-kit-utils';
@@ -167,7 +168,7 @@ export default function ClipEditorModal({
   }, [clip.id]);
   const effectiveStartTime = trimOverride?.startTime ?? clip.startTime;
   const effectiveEndTime = trimOverride?.endTime ?? clip.endTime;
-  const effectiveDuration = effectiveEndTime - effectiveStartTime;
+  const effectiveDuration = clipPlayDuration(clip, trimOverride);
   const effectiveThumbnailUrl = trimOverride?.media.thumbnailUrl ?? clip.thumbnailUrl;
 
   const backdropRef = useRef<HTMLDivElement>(null);
