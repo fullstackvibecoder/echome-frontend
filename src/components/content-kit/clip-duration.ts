@@ -1,0 +1,26 @@
+/**
+ * How long a clip plays, in seconds.
+ *
+ * An editor-built clip joins several pieces of the source (sourceRanges), so
+ * endTime - startTime is the distance from the first piece to the last, not
+ * the clip's length. A 40s clip cut from 5:17, 6:16 and 11:36 would read 6:24.
+ * Use the stored duration, else the sum of the pieces. A user trim replaces
+ * the clip with one continuous range, so its bounds are the length.
+ */
+export function clipPlayDuration(
+  clip: {
+    startTime: number;
+    endTime: number;
+    duration?: number | null;
+    sourceRanges?: Array<{ start: number; end: number }> | null;
+  },
+  trim?: { startTime: number; endTime: number } | null,
+): number {
+  if (trim) return trim.endTime - trim.startTime;
+  const ranges = clip.sourceRanges;
+  if (ranges && ranges.length > 1) {
+    if (clip.duration && clip.duration > 0) return clip.duration;
+    return ranges.reduce((sum, r) => sum + Math.max(0, r.end - r.start), 0);
+  }
+  return clip.endTime - clip.startTime;
+}
