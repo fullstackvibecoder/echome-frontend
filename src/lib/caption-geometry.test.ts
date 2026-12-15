@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   CAPTION_CLASSIC_BOX,
   CAPTION_FONT_SIZE,
+  CAPTION_OUTLINE,
+  captionOutlinePx,
   CAPTION_FRAME_HEIGHT,
   CAPTION_PORTRAIT_BOTTOM_MARGIN,
   captionFontPx,
@@ -19,7 +21,30 @@ const FIXTURE = {
   classicBox: { padX: 37, padY: 11, opacity: 0.75 },
 };
 
+// Outline and shadow per style, read from the backend CAPTION_PRESETS in captioning.ts.
+const OUTLINE_FIXTURE = {
+  modern: { outline: 4, shadow: 3 },
+  classic: { outline: 0, shadow: 0 },
+  bold: { outline: 5, shadow: 4 },
+  minimal: { outline: 2, shadow: 2 },
+  highlight: { outline: 5, shadow: 4 },
+  karaoke: { outline: 5, shadow: 4 },
+  underline: { outline: 4, shadow: 3 },
+  word_by_word: { outline: 5, shadow: 4 },
+};
+
 describe('caption geometry table', () => {
+  it('equals the backend outline and shadow values', () => {
+    expect(CAPTION_OUTLINE).toEqual(OUTLINE_FIXTURE);
+  });
+
+  it('scales outline and shadow with the frame like the font', () => {
+    expect(captionOutlinePx('bold', 1920)).toEqual({ outline: 5, shadow: 4 });
+    expect(captionOutlinePx('bold', 960)).toEqual({ outline: 2.5, shadow: 2 });
+    expect(captionOutlinePx('modern', 640, 1.5).outline).toBeCloseTo(2);
+    expect(captionOutlinePx('classic', 640)).toEqual({ outline: 0, shadow: 0 });
+  });
+
   it('equals the shared fixture', () => {
     expect(CAPTION_FRAME_HEIGHT).toBe(FIXTURE.frameHeight);
     expect(CAPTION_PORTRAIT_BOTTOM_MARGIN).toBe(FIXTURE.portraitBottomMargin);
