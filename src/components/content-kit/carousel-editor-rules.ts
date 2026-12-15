@@ -106,3 +106,24 @@ export function chooseDownloadStrategy(
   if (!hasEdits) return 'stored';
   return canRebake(slides, overrides) ? 'compose-only' : 'full-regenerate';
 }
+
+/**
+ * Fold the user's local edits into the server slide array so a structural
+ * write (reorder / insert / delete) carries their text. `edits` is
+ * index-aligned with `slides`. The server replaces the whole array with this
+ * payload, so sending bare `slides` reverts every edited slide to its
+ * original copy.
+ */
+export function mergeEditsIntoSlides<
+  S extends { text: string; structured?: unknown; backgroundImageUrl?: string },
+>(
+  slides: S[],
+  edits: Array<{ text?: string; structured?: S['structured']; backgroundImageUrl?: string } | undefined>,
+): S[] {
+  return slides.map((slide, i) => ({
+    ...slide,
+    structured: edits[i]?.structured ?? slide.structured,
+    text: edits[i]?.text ?? slide.text,
+    backgroundImageUrl: edits[i]?.backgroundImageUrl ?? slide.backgroundImageUrl,
+  }));
+}
