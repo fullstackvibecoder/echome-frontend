@@ -24,6 +24,7 @@ import {
   shouldOfferApplyToAll,
   isPhotoRestyleTemplate,
   mergeEditsIntoSlides,
+  foldRenderedSlides,
 } from './carousel-editor-rules';
 import { RedWordPicker } from './RedWordPicker';
 import { PostCaptionBlock } from './PostCaptionBlock';
@@ -49,6 +50,9 @@ interface CarouselSlide {
   /** Source photo URL — the photo used as the slide background (distinct
    *  from `backgroundUrl` which is the bg-PNG for two-phase templates). */
   backgroundImageUrl?: string;
+  /** Photo parked while the slide's template does not draw photos. Never
+   *  seed edits from it: that would trigger the photo auto-restyle. */
+  keptPhotoUrl?: string;
   text: string;
   template?: string;
   /** LLM-parsed structured fields (headline/body/subtitle/cta/details).
@@ -543,19 +547,7 @@ export default function CarouselEditorModal({
         // disagree (e.g. an insert whose write failed). Drop the response and
         // do NOT re-arm, or every bake would loop on the same mismatch.
         if (composed.length !== slidesRef.current.length) return;
-        setSlides((prev) =>
-          composed.map((s: any, i: number) => ({
-            slideNumber: s.slideNumber,
-            publicUrl: s.publicUrl,
-            backgroundUrl: s.backgroundUrl ?? s.background_url,
-            backgroundImageUrl: s.backgroundImageUrl,
-            text: s.text,
-            template: s.template,
-            // Keep the structured baseline: dropping it made hasEdits always
-            // true after any preview rebake (dirty check compares against it).
-            structured: s.structured ?? prev[i]?.structured,
-          })),
-        );
+        setSlides((prev) => foldRenderedSlides(prev, composed));
         onCarouselUpdate();
       }
     },
@@ -820,17 +812,7 @@ export default function CarouselEditorModal({
           onCarouselUpdate();
           return;
         }
-        setSlides(composed.map((s: any) => ({
-          slideNumber: s.slideNumber,
-          publicUrl: s.publicUrl,
-          backgroundUrl: s.backgroundUrl,
-          text: s.text,
-          template: s.template || s.slideType,
-          // Keep the structured baseline in sync — dropping it here left the
-          // refresh banner permanently lit after a successful refresh (the
-          // dirty check compares edit.structured against slide.structured).
-          structured: s.structured,
-        })));
+        setSlides((prev) => foldRenderedSlides(prev, composed));
         toast.success('Preview updated');
         onCarouselUpdate();
       }
@@ -879,13 +861,7 @@ export default function CarouselEditorModal({
             for (const s of composed) await downloadImage(s.publicUrl, `carousel-slide-${s.slideNumber}.png`);
           }
           if (!structureMoved(composed.length)) {
-            setSlides((prev) => composed.map((s: any, i: number) => ({
-              slideNumber: s.slideNumber, publicUrl: s.publicUrl,
-              backgroundUrl: s.backgroundUrl ?? s.background_url,
-              backgroundImageUrl: s.backgroundImageUrl,
-              text: s.text, template: s.template || s.slideType,
-              structured: s.structured ?? prev[i]?.structured,
-            })));
+            setSlides((prev) => foldRenderedSlides(prev, composed));
           }
         }
       } else if (strategy === 'full-regenerate') {
@@ -908,12 +884,7 @@ export default function CarouselEditorModal({
           // Update slides with new renders (structured included so the
           // refresh-banner dirty check clears — same as handleRefreshPreview)
           if (!structureMoved(composed.length)) {
-            setSlides(composed.map((s: any) => ({
-              slideNumber: s.slideNumber, publicUrl: s.publicUrl,
-              backgroundUrl: s.backgroundUrl, text: s.text,
-              template: s.template || s.slideType,
-              structured: s.structured,
-            })));
+            setSlides((prev) => foldRenderedSlides(prev, composed));
           }
         }
       } else {
