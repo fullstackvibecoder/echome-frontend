@@ -462,6 +462,7 @@ export function CaptionOverlay({
               time={currentTime}
               style={style}
               config={config}
+              linePx={linePx}
             />
           ) : (
             <div>
@@ -476,6 +477,7 @@ export function CaptionOverlay({
             currentTime={currentTime}
             style={style}
             config={config}
+            linePx={linePx}
           />
         ) : (
           <span>{displayText}</span>
@@ -568,7 +570,9 @@ function WordLevelCaption({
   currentTime,
   style,
   config,
+  linePx,
 }: {
+  linePx: number;
   segment: CaptionSegment;
   currentTime: number;
   style: CaptionStylePreset;
@@ -590,6 +594,7 @@ function WordLevelCaption({
       time={currentTime}
       style={style}
       config={config}
+      linePx={linePx}
     />
   );
 }
@@ -613,8 +618,10 @@ function PageWords({
   time,
   style,
   config,
+  linePx,
 }: {
   lines: Array<Array<{ text: string; start: number; end: number }>>;
+  linePx: number;
   activeIdx: number;
   time: number;
   style: CaptionStylePreset;
@@ -645,6 +652,8 @@ function PageWords({
                 if (isActive) {
                   wordStyle.color = YELLOW;
                   wordStyle.fontSize = '120%';
+                  // libass grows the whole line to the scaled word; keep the line box in step.
+                  wordStyle.lineHeight = `${linePx * 1.2}px`;
                 } else {
                   wordStyle.opacity = DIM_OPACITY;
                 }
