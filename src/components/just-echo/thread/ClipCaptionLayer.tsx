@@ -3,10 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { CaptionOverlay, type CaptionPosition } from '@/components/content-kit/CaptionOverlay';
 import type { CaptionSegment, CaptionStylePreset } from '@/lib/caption-parser';
+import type { CaptionPagesByStyle } from '@/lib/caption-geometry';
 import { loadClipCaptions } from '@/lib/just-echo/clip-captions';
-
-/** The overlay's font sizes are tuned for a player about this wide. */
-const BASE_WIDTH = 360;
 
 export type ClipCaptionSource = {
   /** Segments already in hand (the sample). */
@@ -14,6 +12,8 @@ export type ClipCaptionSource = {
   /** Public SRT of a real clip. Fetched lazily. */
   captionUrl?: string;
   captionStyle?: CaptionStylePreset;
+  /** Exact burned screens per style (GET captions `pages`), when known. */
+  captionPages?: CaptionPagesByStyle;
   captionPosition?: CaptionPosition;
   /** The video already carries its captions, so none are drawn on top. */
   captionsBurnedIn?: boolean;
@@ -44,7 +44,6 @@ export function wantsCaptionOverlay(c: ClipCaptionSource): boolean {
 export function ClipCaptionLayer({ clip, currentTime }: { clip: ClipCaptionSource; currentTime: number | null }) {
   const root = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined');
-  const [width, setWidth] = useState(0);
   const [fetched, setFetched] = useState<CaptionSegment[] | null>(null);
   const enabled = wantsCaptionOverlay(clip);
 
@@ -62,14 +61,6 @@ export function ClipCaptionLayer({ clip, currentTime }: { clip: ClipCaptionSourc
     return () => io.disconnect();
   }, [enabled]);
 
-  useEffect(() => {
-    const el = root.current;
-    if (!el || !enabled || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [enabled]);
-
   const url = clip.captions?.length ? undefined : clip.captionUrl;
   useEffect(() => {
     if (!near || !url) return;
@@ -83,18 +74,17 @@ export function ClipCaptionLayer({ clip, currentTime }: { clip: ClipCaptionSourc
   if (!enabled) return null;
   const segments = clip.captions?.length ? clip.captions : (fetched ?? []);
   const time = currentTime ?? posterTime(segments[0]);
-  const scale = width > 0 ? Math.min(1.15, Math.max(0.55, width / BASE_WIDTH)) : 0.6;
   return (
     <div ref={root} data-clip-captions className="pointer-events-none absolute inset-0 z-[1] overflow-hidden">
       {segments.length > 0 && (
         <CaptionOverlay
           segments={segments}
+          pages={clip.captionPages?.[clip.captionStyle ?? 'modern']}
           currentTime={time}
           isVisible
           style={clip.captionStyle ?? 'modern'}
           viewMode="single"
           position={clip.captionPosition ?? 'bottom'}
-          sizeScale={scale}
         />
       )}
     </div>

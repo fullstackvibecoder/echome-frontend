@@ -16,6 +16,7 @@ import type {
 } from '@/types';
 import { CuratedBRollPicker } from '@/components/broll/CuratedBRollPicker';
 import { BRollLibrary } from '@/components/broll/BRollLibrary';
+import { BROLL_BOTTOM_TOP_RATIO, buildWizardComposeInput, wizardOverlayPosition } from './broll-style-table';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -90,7 +91,7 @@ const STYLE_OPTIONS: StyleOption[] = [
 // Shared Styled Text Overlay Component
 // ---------------------------------------------------------------------------
 
-function StyledTextOverlay({ text, styleId }: { text: string; styleId: TextOverlayStyleId }) {
+export function StyledTextOverlay({ text, styleId }: { text: string; styleId: TextOverlayStyleId }) {
   if (!text) {
     return <p className="text-white/40 text-sm">Text preview</p>;
   }
@@ -131,7 +132,12 @@ function StyledTextOverlay({ text, styleId }: { text: string; styleId: TextOverl
       );
     case 'subtitle_bar':
       return (
-        <div className="absolute bottom-6 left-3 right-3 flex justify-center">
+        // The export puts the bar's first line 75% down the frame.
+        <div
+          data-testid="wizard-subtitle-bar"
+          className="absolute left-3 right-3 flex justify-center"
+          style={{ top: `${BROLL_BOTTOM_TOP_RATIO * 100}%` }}
+        >
           <div className="bg-black/70 rounded-full px-5 py-2 text-white text-sm text-center">
             {text}
           </div>
@@ -331,13 +337,14 @@ export function BRollReelWizard({ onComplete, onCancel }: BRollReelWizardProps) 
     setGenerateProgress(5);
 
     try {
-      const res = await api.brollReels.compose({
-        brollClipIds: selectedClipIds,
-        templateStyle: selectedStyle,
-        generateText: false,
-        topic: topic.trim() || undefined,
-        textOverlays: overlays.filter((o) => o.text.trim()),
-      });
+      const res = await api.brollReels.compose(
+        buildWizardComposeInput({
+          clipIds: selectedClipIds,
+          style: selectedStyle,
+          topic: topic.trim() || undefined,
+          overlays,
+        }),
+      );
 
       if (!res.success || !res.data?.projectId) {
         throw new Error('submit_failed');
@@ -364,7 +371,7 @@ export function BRollReelWizard({ onComplete, onCancel }: BRollReelWizardProps) 
               brollSource: 'library',
               brollClipIds: selectedClipIds,
               templateStyle: selectedStyle,
-              textOverlays: overlays.map((o, i) => ({ clipIndex: i, text: o.text, position: o.position as 'top' | 'center' | 'bottom' })),
+              textOverlays: overlays.map((o, i) => ({ clipIndex: i, text: o.text, position: wizardOverlayPosition(selectedStyle, o.position) })),
               status: 'completed',
               outputUrl: status.outputUrl || '',
               thumbnailUrl: status.thumbnailUrl || '',

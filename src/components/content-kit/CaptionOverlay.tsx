@@ -22,6 +22,21 @@ import {
   getKaraokeFill,
   isWordLevelStyle,
 } from '@/lib/caption-parser';
+import {
+  CAPTION_CLASSIC_BOX,
+  CAPTION_DEFAULT_FRAME_HEIGHT,
+  CAPTION_SIDE_MARGIN,
+  CAPTION_WORD_SPACING,
+  captionEmPx,
+  captionFontPx,
+  captionOrientation,
+  captionOutlinePx,
+  captionPlacement,
+  captionPx,
+  getActivePage,
+  getActivePageWordIndex,
+  type CaptionPage,
+} from '@/lib/caption-geometry';
 
 export type CaptionPosition = 'bottom' | 'center' | 'top';
 
@@ -62,102 +77,97 @@ interface CaptionOverlayProps {
    */
   onSizeChange?: (scale: number) => void;
   containerRef?: React.RefObject<HTMLDivElement | null>;
+  /**
+   * The screens the export burns, for the current style (GET captions
+   * `pages`). When given they replace the segment-based text so the
+   * preview shows what the export shows. Absent: the old segment path.
+   */
+  pages?: CaptionPage[];
+  /** Rendered height of the video frame in px. Measured from the frame box when omitted. */
+  frameHeight?: number;
+  /** Rendered width of the video frame in px. Measured from the frame box when omitted. */
+  frameWidth?: number;
+  /**
+   * Where the video content sits inside the parent (object-fit contain), in px.
+   * Captions are placed against this rectangle, not the whole parent.
+   * Omitted: the whole parent is the frame.
+   */
+  frameRect?: { left: number; top: number; width: number; height: number };
 }
 
-// CSS styles for each preset — matches backend CAPTION_PRESETS from captioning.ts
-// Uses multiple text-shadows to simulate the thick ASS outline (OutlineWidth: 4-5)
-// that made burned-in captions crisp and readable against any background.
-const OUTLINE_SHADOW = [
-  '-1px -1px 0 #000', '1px -1px 0 #000', '-1px 1px 0 #000', '1px 1px 0 #000',
-  '-2px 0 0 #000', '2px 0 0 #000', '0 -2px 0 #000', '0 2px 0 #000',
-  '0 0 4px rgba(0,0,0,0.8)',
-].join(', ');
+// CSS styles for each preset, matching backend CAPTION_PRESETS from captioning.ts.
+// Sizes, outline and shadow live in caption-geometry.ts (per 1920 px of frame
+// height) and are scaled to the rendered frame like the font size.
 
-const HEAVY_OUTLINE_SHADOW = [
-  '-1px -1px 0 #000', '1px -1px 0 #000', '-1px 1px 0 #000', '1px 1px 0 #000',
-  '-2px 0 0 #000', '2px 0 0 #000', '0 -2px 0 #000', '0 2px 0 #000',
-  '-2px -2px 0 #000', '2px -2px 0 #000', '-2px 2px 0 #000', '2px 2px 0 #000',
-  '0 0 6px rgba(0,0,0,0.9)',
-].join(', ');
+/**
+ * Outline and drop shadow as the burn draws them: a stroke of `outline` px
+ * outside the glyph and a shadow offset by `shadow` px (down and right).
+ * Word-level styles burn a half-clear shadow, line-level styles a solid one.
+ */
+function outlineStyle(style: CaptionStylePreset, frameH: number, scale: number): React.CSSProperties {
+  const { outline, shadow } = captionOutlinePx(style, frameH, scale);
+  const out: React.CSSProperties = {};
+  if (outline > 0) {
+    // A centred CSS stroke is half outside, so use twice the burn outline.
+    out.WebkitTextStroke = `${outline * 2}px #000`;
+    out.paintOrder = 'stroke fill';
+  }
+  if (shadow > 0) {
+    out.textShadow = `${shadow}px ${shadow}px 0 ${isWordLevelStyle(style) ? 'rgba(0,0,0,0.5)' : '#000'}`;
+  }
+  return out;
+}
 
 const STYLE_CONFIG: Record<
   CaptionStylePreset,
   {
     fontFamily: string;
-    fontSize: string;
     fontWeight: string;
     color: string;
-    textShadow: string;
     backgroundColor?: string;
-    padding?: string;
-    borderRadius?: string;
   }
 > = {
   modern: {
     fontFamily: "var(--font-montserrat), 'Montserrat', sans-serif",
-    fontSize: '18px',
     fontWeight: '700',
     color: '#FFFFFF',
-    textShadow: OUTLINE_SHADOW,
   },
   classic: {
     fontFamily: "var(--font-inter), 'Inter', sans-serif",
-    fontSize: '15px',
     fontWeight: '400',
     color: '#FFFFFF',
-    textShadow: 'none',
-    backgroundColor: 'rgba(0,0,0,0.75)',
-    padding: '3px 10px',
-    borderRadius: '4px',
+    backgroundColor: `rgba(0,0,0,${CAPTION_CLASSIC_BOX.opacity})`,
   },
   bold: {
     fontFamily: "var(--font-bebas-neue), 'Bebas Neue', sans-serif",
-    fontSize: '22px',
     fontWeight: '400',
     color: '#FFFF00',
-    textShadow: HEAVY_OUTLINE_SHADOW,
   },
   minimal: {
     fontFamily: "var(--font-inter), 'Inter', sans-serif",
-    fontSize: '14px',
     fontWeight: '400',
     color: '#FFFFFF',
-    textShadow: OUTLINE_SHADOW,
   },
   highlight: {
     fontFamily: "var(--font-montserrat), 'Montserrat', sans-serif",
-    fontSize: '20px',
     fontWeight: '800',
     color: '#FFFFFF',
-    textShadow: HEAVY_OUTLINE_SHADOW,
   },
   karaoke: {
     fontFamily: "var(--font-montserrat), 'Montserrat', sans-serif",
-    fontSize: '18px',
     fontWeight: '700',
     color: '#FFFFFF',
-    textShadow: HEAVY_OUTLINE_SHADOW,
   },
   underline: {
     fontFamily: "var(--font-montserrat), 'Montserrat', sans-serif",
-    fontSize: '18px',
     fontWeight: '700',
     color: '#FFFFFF',
-    textShadow: HEAVY_OUTLINE_SHADOW,
   },
   word_by_word: {
     fontFamily: "var(--font-montserrat), 'Montserrat', sans-serif",
-    fontSize: '20px',
     fontWeight: '800',
     color: '#FFFFFF',
-    textShadow: HEAVY_OUTLINE_SHADOW,
   },
-};
-
-const POSITION_STYLES: Record<CaptionPosition, React.CSSProperties> = {
-  bottom: { bottom: '18%' },
-  center: { top: '50%', transform: 'translateY(-50%)' },
-  top: { top: '12%' },
 };
 
 export function CaptionOverlay({
@@ -173,8 +183,32 @@ export function CaptionOverlay({
   onPositionChange,
   onSizeChange,
   containerRef,
+  pages,
+  frameHeight,
+  frameWidth,
+  frameRect,
 }: CaptionOverlayProps) {
   const activeSegment = getActiveSegment(segments, currentTime, 0);
+  const activePage = pages ? getActivePage(pages, currentTime) : null;
+
+  // Measure the frame the captions sit in (the video content rectangle), so
+  // sizes and margins follow the video, not the box around it.
+  const frameRef = useRef<HTMLDivElement | null>(null);
+  const [measured, setMeasured] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!el) return;
+    const read = () => setMeasured({ w: el.clientWidth, h: el.clientHeight });
+    read();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const frameH = frameHeight ?? (measured.h > 0 ? measured.h : CAPTION_DEFAULT_FRAME_HEIGHT);
+  // Without a measured width assume the 9:16 frame the preview used to be.
+  const frameW = frameWidth ?? (measured.w > 0 ? measured.w : (frameH * 9) / 16);
+  const orientation = captionOrientation(frameW, frameH);
   const [isDragging, setIsDragging] = useState(false);
   const [isResizing, setIsResizing] = useState(false);
   const dragStartRef = useRef<{
@@ -227,8 +261,10 @@ export function CaptionOverlay({
 
   const handlePointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!dragStartRef.current || !containerRef?.current || !onPositionChange) return;
-      const rect = containerRef.current.getBoundingClientRect();
+      const box = frameRef.current ?? containerRef?.current;
+      if (!dragStartRef.current || !box || !onPositionChange) return;
+      // positionXY is a share of the video frame, the same as the burn uses.
+      const rect = box.getBoundingClientRect();
       const deltaX = e.clientX - dragStartRef.current.pointerX;
       const deltaY = e.clientY - dragStartRef.current.pointerY;
       // Clamp at 0.15/0.85 (not 0.05/0.95). The burn-time auto-margin
@@ -307,10 +343,32 @@ export function CaptionOverlay({
     setIsResizing(false);
   }, []);
 
-  if (!isVisible || !activeSegment) return null;
+  const frameBoxStyle: React.CSSProperties = frameRect
+    ? { left: frameRect.left, top: frameRect.top, width: frameRect.width, height: frameRect.height }
+    : { left: 0, top: 0, right: 0, bottom: 0 };
+  const frameBox = (children?: React.ReactNode) => (
+    <div ref={frameRef} data-caption-frame className="pointer-events-none absolute" style={frameBoxStyle}>
+      {children}
+    </div>
+  );
+  if (!isVisible || (pages ? !activePage : !activeSegment)) return frameBox();
 
   const config = STYLE_CONFIG[style];
   const isWordLevel = isWordLevelStyle(style);
+
+  // Effective scale: 1.0 default; user resize multiplies. The em follows the
+  // burn's line height times the font family ratio (libass sizes by ascent +
+  // descent, CSS by em); line pitch, padding, outline and margins stay in
+  // frame pixels.
+  const effectiveScale = sizeScale ?? 1;
+  const linePx = captionFontPx(style, frameH, effectiveScale);
+  const scaledFontSize = `${captionEmPx(style, frameH, effectiveScale)}px`;
+  // Only the classic style has a box; its padding follows the fixture ratios.
+  const boxPadY = style === 'classic' ? captionPx(CAPTION_CLASSIC_BOX.padY, frameH, effectiveScale) : 0;
+  const scaledPadding =
+    style === 'classic'
+      ? `${boxPadY}px ${captionPx(CAPTION_CLASSIC_BOX.padX, frameH, effectiveScale)}px`
+      : '0';
 
   // Position priority: positionXY (drag-to-position) > position enum > viewMode default.
   // In draggable mode, ALWAYS use positionXY anchoring (default to bottom-center
@@ -324,32 +382,36 @@ export function CaptionOverlay({
       top: `${effectiveXY.y * 100}%`,
       transform: 'translate(-50%, -50%)',
     };
-    wrapperClasses = `absolute flex justify-center z-20 ${draggable ? '' : 'pointer-events-none'}`;
+    wrapperClasses = `absolute flex justify-center z-20 ${draggable ? 'pointer-events-auto' : 'pointer-events-none'}`;
   } else {
-    const effectivePosition = position || (viewMode === 'split' ? 'center' : 'bottom');
-    positionStyle = POSITION_STYLES[effectivePosition];
-    wrapperClasses = 'absolute left-0 right-0 flex justify-center pointer-events-none z-20 px-4';
+    // The burn defaults to bottom for every view mode; split only changes the margins.
+    const effectivePosition = position || 'bottom';
+    const placement = captionPlacement(style, effectivePosition, orientation, viewMode === 'split');
+    // The margin is to the text; the classic box pads outside it.
+    const marginPx = Math.max(0, captionPx(placement.margin, frameH) - boxPadY);
+    const sidePx = (CAPTION_SIDE_MARGIN * frameH) / (orientation === 'portrait' ? 1920 : 1080);
+    positionStyle = {
+      left: 0,
+      right: 0,
+      paddingLeft: `${sidePx}px`,
+      paddingRight: `${sidePx}px`,
+      ...(placement.anchor === 'bottom'
+        ? { bottom: `${marginPx}px` }
+        : placement.anchor === 'top'
+          ? { top: `${marginPx}px` }
+          : { top: '50%', transform: 'translateY(-50%)' }),
+    };
+    wrapperClasses = 'absolute flex justify-center pointer-events-none z-20';
   }
 
   // For line-level styles, show only a short window of text (~12 words max)
-  const displayText = !isWordLevel
+  const displayText = !pages && !isWordLevel && activeSegment
     ? getVisibleText(activeSegment.text, currentTime, activeSegment)
     : '';
 
-  // Effective scale: 1.0 default; user resize multiplies. Applied to font-size
-  // so text REFITS into the resized box rather than just stretching the
-  // container. Also nudges padding so the box visually scales with the text.
-  const effectiveScale = sizeScale ?? 1;
-  const baseFontSize = parseFloat(config.fontSize) || 18;
-  const scaledFontSize = `${baseFontSize * effectiveScale}px`;
-  const basePadding = config.padding || '4px 8px';
-  // Multiply numeric pixel values in padding by the scale. Keeps spacing
-  // proportional so the box looks like a coherent unit at any size.
-  const scaledPadding = basePadding.replace(/(\d+(?:\.\d+)?)(px|em|rem)/g, (_m, n, u) => `${parseFloat(n) * effectiveScale}${u}`);
-
   const isInteracting = isDragging || isResizing;
 
-  return (
+  return frameBox(
     <div
       data-tour="clip-editor-caption"
       className={wrapperClasses}
@@ -360,16 +422,18 @@ export function CaptionOverlay({
     >
       <div
         ref={innerBlockRef}
-        className="text-center leading-snug relative"
+        className="text-center relative"
         style={{
           fontFamily: config.fontFamily,
           fontSize: scaledFontSize,
+          lineHeight: `${linePx}px`,
+          letterSpacing: isWordLevel ? `${captionPx(CAPTION_WORD_SPACING, frameH, effectiveScale)}px` : undefined,
           fontWeight: config.fontWeight,
           color: config.color,
-          textShadow: config.textShadow,
+          ...outlineStyle(style, frameH, effectiveScale),
+          whiteSpace: pages ? 'pre' : undefined,
           backgroundColor: config.backgroundColor,
           padding: scaledPadding,
-          borderRadius: config.borderRadius,
           // Width handling:
           //  - During drag/resize: pin to measured pixel width so the box
           //    can't visually reflow on segment changes (fixes "moving also
@@ -377,7 +441,9 @@ export function CaptionOverlay({
           //  - Otherwise: 85% max so long segments don't run off-screen.
           ...(lockedWidthPx
             ? { width: `${lockedWidthPx}px`, maxWidth: 'none' as const }
-            : { maxWidth: '85%' as const }),
+            : pages
+              ? {}
+              : { maxWidth: '85%' as const }),
           // Draggable affordance: dashed outline + grab cursor when edit mode
           ...(draggable ? {
             cursor: isResizing ? 'nwse-resize' : isDragging ? 'grabbing' : 'grab',
@@ -388,12 +454,30 @@ export function CaptionOverlay({
           } : {}),
         }}
       >
-        {isWordLevel && activeSegment.words.length > 0 ? (
+        {pages && activePage ? (
+          isWordLevel ? (
+            <PageWords
+              lines={activePage.lines}
+              activeIdx={activePageWordIndex(activePage, style, currentTime)}
+              time={currentTime}
+              style={style}
+              config={config}
+              linePx={linePx}
+            />
+          ) : (
+            <div>
+              {activePage.lines.map((line, i) => (
+                <div key={i}>{line.map((w) => w.text).join(' ')}</div>
+              ))}
+            </div>
+          )
+        ) : isWordLevel && activeSegment && activeSegment.words.length > 0 ? (
           <WordLevelCaption
             segment={activeSegment}
             currentTime={currentTime}
             style={style}
             config={config}
+            linePx={linePx}
           />
         ) : (
           <span>{displayText}</span>
@@ -427,8 +511,24 @@ export function CaptionOverlay({
           />
         )}
       </div>
-    </div>
+    </div>,
   );
+}
+
+/**
+ * The active word of a page. word_by_word builds one page per word, so the
+ * word whose times equal the page's is active; every other style follows the clock.
+ */
+function activePageWordIndex(page: CaptionPage, style: CaptionStylePreset, t: number): number {
+  if (style === 'word_by_word') {
+    const words = page.lines.flat();
+    if (typeof page.activeIndex === 'number' && page.activeIndex >= 0 && page.activeIndex < words.length) {
+      return page.activeIndex;
+    }
+    const i = page.lines.flat().findIndex((w) => w.start === page.start && w.end === page.end);
+    if (i >= 0) return i;
+  }
+  return getActivePageWordIndex(page, t);
 }
 
 /**
@@ -461,83 +561,133 @@ function getVisibleText(
   return words.slice(lineStart, Math.min(revealEnd, lineEnd)).join(' ');
 }
 
-/** Renders word-level animated captions with progressive reveal.
- * Words appear in groups of ~5 (a "line"). Within each line, words
- * are revealed progressively as the speaker says them. When a line
- * is complete, the next line starts fresh. This prevents text blobs
- * that get ahead of the speaker.
+/** Word-level captions built from the segment's words, for when no server pages are available.
+ * Shows a window of ~5 words (3 for word_by_word) around the active word, all visible,
+ * like the burn shows its pages.
  */
 function WordLevelCaption({
   segment,
   currentTime,
   style,
   config,
+  linePx,
 }: {
+  linePx: number;
   segment: CaptionSegment;
   currentTime: number;
   style: CaptionStylePreset;
   config: (typeof STYLE_CONFIG)[CaptionStylePreset];
 }) {
   const activeIdx = getActiveWordIndex(segment, currentTime);
-
-  // Group words into "lines" of ~5 words. Show only the current line.
-  // Within the line, only reveal words up to the active word (progressive).
   const lineSize = style === 'word_by_word' ? 3 : 5;
   const lineIndex = activeIdx >= 0 ? Math.floor(activeIdx / lineSize) : 0;
   const lineStart = lineIndex * lineSize;
   const lineEnd = Math.min(segment.words.length, lineStart + lineSize);
-  // Show all words in the current line, but only reveal up to activeIdx
-  const visibleWords = segment.words.slice(lineStart, lineEnd);
+  const visibleWords = segment.words
+    .slice(lineStart, lineEnd)
+    .map((w) => ({ text: w.word, start: w.start, end: w.end }));
 
   return (
-    <span>
-      {visibleWords.map((word, i) => {
-        const globalIdx = lineStart + i;
-        const isActive = globalIdx === activeIdx;
-        const isPast = globalIdx < activeIdx;
-        const isFuture = globalIdx > activeIdx;
+    <PageWords
+      lines={[visibleWords]}
+      activeIdx={activeIdx >= 0 ? activeIdx - lineStart : -1}
+      time={currentTime}
+      style={style}
+      config={config}
+      linePx={linePx}
+    />
+  );
+}
 
-        // Progressive reveal: future words in the line are invisible
-        // This prevents the text blob from getting ahead of the speaker
-        if (isFuture && style !== 'highlight') {
-          return <span key={`${word.start}-${i}`} style={{ display: 'inline-block', marginRight: '0.25em', opacity: 0 }}>{word.word}</span>;
-        }
+const YELLOW = '#FFFF00';
+/** The burn dims inactive word_by_word words with ASS alpha 0x50. */
+const DIM_OPACITY = (255 - 0x50) / 255;
 
-        let wordStyle: React.CSSProperties = {
-          display: 'inline-block',
-          marginRight: '0.25em',
-          transition: 'color 0.15s, transform 0.15s, opacity 0.15s',
-          opacity: 1,
-        };
-
-        if (style === 'highlight') {
-          // Highlight: show all words in the line, pop the active one
-          wordStyle.color = isActive ? '#FFFF00' : isFuture ? 'rgba(255,255,255,0.4)' : config.color;
-          wordStyle.transform = isActive ? 'scale(1.15)' : 'scale(1)';
-          if (isActive) {
-            wordStyle.textShadow = HEAVY_OUTLINE_SHADOW;
-          }
-        } else if (style === 'word_by_word') {
-          wordStyle.color = isActive ? '#FFFF00' : config.color;
-          wordStyle.transform = isActive ? 'scale(1.15)' : 'scale(1)';
-        } else if (style === 'karaoke') {
-          wordStyle.color = isPast || isActive ? '#FFFF00' : config.color;
-          if (isActive) {
-            wordStyle.transform = 'scale(1.1)';
-            wordStyle.textShadow = HEAVY_OUTLINE_SHADOW;
-          }
-        } else if (style === 'underline') {
-          wordStyle.borderBottom = isActive ? '3px solid #FFFF00' : 'none';
-          wordStyle.paddingBottom = '2px';
-          if (isActive) wordStyle.color = '#FFFF00';
-        }
-
+/**
+ * Draws word-level lines the way the burn does (renderPagesToASS): the whole
+ * page is visible from its first instant and only the active word changes.
+ * `activeIdx` counts across all lines.
+ * - highlight: active word yellow, nothing else.
+ * - underline: active word underlined in the text colour.
+ * - karaoke: words fill white to yellow left to right over their own time.
+ * - word_by_word: inactive words dim; the active word is yellow at 120%.
+ */
+function PageWords({
+  lines,
+  activeIdx,
+  time,
+  style,
+  config,
+  linePx,
+}: {
+  lines: Array<Array<{ text: string; start: number; end: number }>>;
+  linePx: number;
+  activeIdx: number;
+  time: number;
+  style: CaptionStylePreset;
+  config: (typeof STYLE_CONFIG)[CaptionStylePreset];
+}) {
+  let offset = 0;
+  return (
+    <div>
+      {lines.map((line, li) => {
+        const base = offset;
+        offset += line.length;
         return (
-          <span key={`${word.start}-${i}`} style={wordStyle}>
-            {word.word}
-          </span>
+          <div key={li}>
+            {line.map((word, i) => {
+              const isActive = base + i === activeIdx;
+              const wordStyle: React.CSSProperties = {};
+              let fill = 0;
+
+              if (style === 'highlight') {
+                if (isActive) wordStyle.color = YELLOW;
+              } else if (style === 'underline') {
+                if (isActive) wordStyle.textDecoration = 'underline';
+              } else if (style === 'karaoke') {
+                fill = getKaraokeFill({ word: word.text, start: word.start, end: word.end }, time);
+                wordStyle.position = 'relative';
+                wordStyle.display = 'inline-block';
+              } else if (style === 'word_by_word') {
+                if (isActive) {
+                  wordStyle.color = YELLOW;
+                  wordStyle.fontSize = '120%';
+                  // libass grows the whole line to the scaled word; keep the line box in step.
+                  wordStyle.lineHeight = `${linePx * 1.2}px`;
+                } else {
+                  wordStyle.opacity = DIM_OPACITY;
+                }
+              }
+
+              return (
+                <span key={`${word.start}-${i}`}>
+                  {i > 0 ? ' ' : null}
+                  <span data-word={word.text} style={wordStyle}>
+                    {word.text}
+                    {fill > 0 && (
+                      <span
+                        data-fill
+                        aria-hidden
+                        style={{
+                          position: 'absolute',
+                          left: 0,
+                          top: 0,
+                          width: `${fill}%`,
+                          overflow: 'hidden',
+                          whiteSpace: 'nowrap',
+                          color: YELLOW,
+                        }}
+                      >
+                        {word.text}
+                      </span>
+                    )}
+                  </span>
+                </span>
+              );
+            })}
+          </div>
         );
       })}
-    </span>
+    </div>
   );
 }
