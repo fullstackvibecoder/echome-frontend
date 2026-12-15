@@ -1450,7 +1450,13 @@ export interface ReelContentStructure {
     segmentId: string;        // 'hook', 'step_1', 'before', 'after', etc.
     text: string;             // Text to display on this segment
     position: 'top' | 'center' | 'bottom';
+    /** Seconds this overlay was rendered for (B-roll reels). */
+    duration?: number;
   }>;
+  /** B-roll reels: the text size scale the reel was rendered with. */
+  textScale?: number;
+  /** B-roll reels: the total length in seconds the reel was rendered for. */
+  durationS?: number;
   ctaText: string;            // Call-to-action at the end (max 8 words)
   captionScript?: string;     // Optional voiceover/caption script (max 100 words)
   suggestedTemplate?: string; // AI-suggested template ID based on content analysis

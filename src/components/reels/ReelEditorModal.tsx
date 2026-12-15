@@ -91,6 +91,8 @@ export default function ReelEditorModal({
   const [renderedSettingsKey, setRenderedSettingsKey] = useState<string | null>(null);
 
   const backdropRef = useRef<HTMLDivElement>(null);
+  // The project whose saved size and style the editor has already started from.
+  const appliedSavedRef = useRef<string | null>(null);
   const captionSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handlePostCaptionChange = useCallback(
@@ -148,14 +150,38 @@ export default function ReelEditorModal({
       let loadedSegmentTexts: string[] = ['', '', ''];
       let loadedSegmentDurations: number[] = [3, 3, 3];
       let loadedHookText = '';
+      // What the saved project was rendered with. Text size and style come
+      // back with the project so the editor starts from the real values.
+      let loadedTextScale = 0.5;
+      let loadedStyle: TextOverlayStyleId = 'bold_impact';
       if (reelProject) {
         setProjectId(reelProject.id);
         setReelTitle(reelProject.title ?? null);
         setReelDurationMs(reelProject.outputDurationMs ?? null);
+        // Apply them once per project: a refetch (picking another clip) must
+        // not undo a size or style the user has just changed.
+        const firstLoadOfProject = appliedSavedRef.current !== reelProject.id;
+        appliedSavedRef.current = reelProject.id;
+        const savedScale = reelProject.generatedContent?.textScale;
+        if (typeof savedScale === 'number' && savedScale >= 0.25 && savedScale <= 0.75) {
+          loadedTextScale = savedScale;
+          if (firstLoadOfProject) setTextScale(savedScale);
+        }
+        const savedStyle = String(reelProject.templateId ?? '').replace(/^broll-compose-/, '');
+        if (STYLE_OPTIONS.some((o) => o.id === savedStyle)) {
+          loadedStyle = savedStyle as TextOverlayStyleId;
+          if (firstLoadOfProject) setSelectedStyle(loadedStyle);
+        }
         const overlays = reelProject.generatedContent?.segmentOverlays;
         if (overlays && overlays.length >= 2) {
           loadedMode = 'segments';
-          const next = overlays.map((o: any) => ({ text: o.text || '', duration: clampSegmentDuration(o.duration || 3) }));
+          // No per-segment length saved (older project): the export split the total equally.
+          const savedTotal = reelProject.generatedContent?.durationS;
+          const equalShare = typeof savedTotal === 'number' && savedTotal > 0 ? savedTotal / overlays.length : 3;
+          const next = overlays.map((o: any) => ({
+            text: o.text || '',
+            duration: clampSegmentDuration(typeof o.duration === 'number' ? o.duration : equalShare),
+          }));
           setMode('segments');
           setSegments(next);
           loadedSegmentTexts = next.map(s => s.text);
@@ -170,17 +196,16 @@ export default function ReelEditorModal({
           setOutputUrl(reelProject.outputUrl);
           // Capture the loaded state as the baseline so the Download button
           // is only safe to show until the user changes any tracked field.
-          // Style/scale aren't returned by the BE project shape today, so we
-          // snapshot the defaults the modal renders with; any user change
-          // diverges and triggers the staleness guard.
+          // Any user change from the saved values diverges from this key
+          // and triggers the staleness guard.
           setRenderedSettingsKey(JSON.stringify({
             selectedClipId: initialClipId,
             segments: loadedMode === 'segments' ? loadedSegmentTexts : null,
             durations: loadedMode === 'segments' ? loadedSegmentDurations : null,
             singleBlockText: loadedMode === 'single' ? loadedHookText : null,
             mode: loadedMode,
-            selectedStyle: 'bold_impact',
-            textScale: 0.5,
+            selectedStyle: loadedStyle,
+            textScale: loadedTextScale,
           }));
         }
       }
@@ -358,7 +383,7 @@ export default function ReelEditorModal({
   const currentSettingsKey = JSON.stringify({
     selectedClipId,
     segments: mode === 'segments' ? segments.map(s => s.text) : null,
-        durations: mode === 'segments' ? segments.map(s => s.duration) : null,
+    durations: mode === 'segments' ? segments.map(s => s.duration) : null,
     singleBlockText: mode === 'single' ? singleBlockText : null,
     mode,
     selectedStyle,

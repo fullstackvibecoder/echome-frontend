@@ -3,9 +3,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   BROLL_FRAME_HEIGHT,
+  BROLL_GLYPH_TOP_OFFSET_EM,
   brollLayout,
   brollLook,
-  clampSegmentDuration,
+  previewDurations,
   type BRollPosition,
 } from './broll-style-table';
 
@@ -48,6 +49,8 @@ function renderBlock(text: string, style: string, scale: number, position: Overl
     lineHeight: cqh(layout.textHeight),
     textAlign: 'center',
     whiteSpace: 'pre',
+    // The export draws the glyphs higher in their box than CSS does.
+    transform: `translateY(${-BROLL_GLYPH_TOP_OFFSET_EM}em)`,
   };
   if (look.borderW > 0) {
     // The export draws borderW outside the glyph; a centred stroke needs twice that.
@@ -113,7 +116,7 @@ export default function SegmentPreview({
     if (singleBlockText || segments.length === 0) return;
 
     const safeIdx = activeIndex < segments.length ? activeIndex : 0;
-    const durationMs = clampSegmentDuration(segments[safeIdx]?.duration ?? 3) * 1000;
+    const durationMs = (previewDurations(segments)[safeIdx] ?? 3) * 1000;
 
     const timer = setInterval(() => {
       setActiveIndex((prev) => (prev + 1) % segments.length);

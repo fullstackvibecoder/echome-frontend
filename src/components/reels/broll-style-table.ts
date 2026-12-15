@@ -147,6 +147,40 @@ export function brollLayout(text: string, style: string, textScale: number, posi
   };
 }
 
+/**
+ * ffmpeg drawtext puts the top of the tallest glyph at y; CSS puts the top of
+ * the font's ascent there. The text sits about this many em lower in CSS, so
+ * the preview lifts it by this much.
+ */
+export const BROLL_GLYPH_TOP_OFFSET_EM = 0.2;
+
+/** Where the export puts the first line of a bottom caption, as a share of the frame height. */
+export const BROLL_BOTTOM_TOP_RATIO = 0.75;
+
+/** The wizard sends the bar at the bottom, where its preview draws it. */
+export function wizardOverlayPosition(style: string, position: string): BRollPosition {
+  if (style === 'subtitle_bar') return 'bottom';
+  return position === 'top' || position === 'bottom' ? position : 'center';
+}
+
+/** Compose input for the wizard: its AI overlays, with the bar pinned to the bottom. */
+export function buildWizardComposeInput(s: {
+  clipIds: string[];
+  style: string;
+  topic?: string;
+  overlays: Array<{ text: string; position: string }>;
+}): ComposeBRollReelInput {
+  return {
+    brollClipIds: s.clipIds,
+    templateStyle: s.style as TextOverlayStyleId,
+    generateText: false,
+    topic: s.topic,
+    textOverlays: s.overlays
+      .filter((o) => o.text.trim())
+      .map((o) => ({ text: o.text, position: wizardOverlayPosition(s.style, o.position) })),
+  };
+}
+
 export function clampSegmentDuration(value: number): number {
   if (!Number.isFinite(value)) return SEGMENT_DURATION_DEFAULT;
   return Math.min(SEGMENT_DURATION_MAX, Math.max(SEGMENT_DURATION_MIN, value));
@@ -156,6 +190,17 @@ export function totalDuration(segments: Array<{ text: string; duration: number }
   return segments
     .filter((s) => s.text.trim())
     .reduce((sum, s) => sum + clampSegmentDuration(s.duration), 0);
+}
+
+/**
+ * How long the preview shows each segment. Like the export, a reel is never
+ * shorter than 3 s: when the segments add up to less, the last one holds.
+ */
+export function previewDurations(segments: Array<{ duration: number }>): number[] {
+  const d = segments.map((s) => clampSegmentDuration(s.duration));
+  const total = d.reduce((a, b) => a + b, 0);
+  if (d.length > 0 && total < TOTAL_DURATION_MIN) d[d.length - 1] += TOTAL_DURATION_MIN - total;
+  return d;
 }
 
 /** True when the segments add up to more than the 90 s the server accepts. */
