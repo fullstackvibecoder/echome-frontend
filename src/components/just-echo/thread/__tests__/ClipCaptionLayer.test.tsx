@@ -31,6 +31,15 @@ describe('ClipCaptionLayer', () => {
     expect(posterTime(undefined)).toBe(0);
   });
 
+  it('sizes the text from the frame height with no extra width scale', () => {
+    const spy = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(1280);
+    const { container } = render(<ClipCaptionLayer clip={{ captions: segs }} currentTime={1} />);
+    const block = container.querySelector('[data-tour="clip-editor-caption"] > div') as HTMLElement;
+    // modern is 72 per 1920: at 1280 tall that is exactly 48, whatever the width
+    expect(parseFloat(block.style.fontSize)).toBeCloseTo(48);
+    spy.mockRestore();
+  });
+
   it('draws nothing when the captions are burned in', () => {
     const { container } = render(<ClipCaptionLayer clip={{ captions: segs, captionsBurnedIn: true }} currentTime={1} />);
     expect(container.innerHTML).toBe('');

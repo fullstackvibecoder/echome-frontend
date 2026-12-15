@@ -10,6 +10,7 @@
 import { useState, useRef, useEffect, useCallback, forwardRef, useImperativeHandle } from 'react';
 import { formatDuration } from '@/lib/content-kit-utils';
 import { CaptionOverlay } from './CaptionOverlay';
+import type { CaptionPage } from '@/lib/caption-geometry';
 import { CaptionSegment, CaptionStylePreset } from '@/lib/caption-parser';
 
 type AspectRatio = '16:9' | '9:16' | '1:1';
@@ -40,6 +41,8 @@ interface VideoPlayerProps {
   className?: string;
   // Caption overlay
   captionSegments?: CaptionSegment[];
+  /** The screens the export burns for the current style; replaces the segment text when set. */
+  captionPages?: CaptionPage[];
   captionStyle?: CaptionStylePreset;
   captionsEnabled?: boolean;
   viewMode?: 'single' | 'split';
@@ -71,6 +74,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   onEnded,
   className = '',
   captionSegments,
+  captionPages,
   captionStyle = 'modern',
   captionsEnabled = false,
   viewMode = 'single',
@@ -254,6 +258,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       {captionsEnabled && captionSegments && captionSegments.length > 0 && (
         <CaptionOverlay
           segments={captionSegments}
+          pages={captionPages}
           currentTime={captionTime}
           isVisible={captionsEnabled}
           style={captionStyle}
