@@ -22,6 +22,7 @@ import { useSubscription } from '@/hooks/useSubscription';
 import { toast } from 'sonner';
 import { extractErrorMessage } from '@/lib/error-utils';
 import { captionlessPlatforms, formatPlatformList } from '@/lib/caption-guard';
+import { buildFanoutFailureMessage } from './fanout-failures';
 import { Loader2, Send, CalendarClock, Sparkles } from 'lucide-react';
 import { PlatformMultiPicker, type PlatformId } from '@/components/scheduling/PlatformMultiPicker';
 
@@ -196,10 +197,7 @@ export function VisualPostActions({ contentKitId, sourceOutputId, caption, media
       });
       const failures = fanoutResp.data?.failures ?? [];
       if (failures.length > 0) {
-        const okCount = apiRows.length - failures.length;
-        toast.error(
-          `Posted to ${okCount} of ${apiRows.length} platforms. Failed: ${failures.map((f) => f.platform).join(', ')}. See the calendar to retry.`,
-        );
+        toast.error(buildFanoutFailureMessage('Posted to', apiRows.length, failures));
       } else {
         toast.success(
           finalizationRecipe
@@ -275,10 +273,7 @@ export function VisualPostActions({ contentKitId, sourceOutputId, caption, media
       }
 
       if (scheduleFailures.length > 0) {
-        const okCount = selected.length - scheduleFailures.length;
-        toast.error(
-          `Scheduled ${okCount} of ${selected.length} platforms. Failed: ${scheduleFailures.map((f) => f.platform).join(', ')}. See the calendar to retry.`,
-        );
+        toast.error(buildFanoutFailureMessage('Scheduled', selected.length, scheduleFailures));
       } else {
         toast.success(`Scheduled for ${selected.length} platform${selected.length === 1 ? '' : 's'}`);
       }
