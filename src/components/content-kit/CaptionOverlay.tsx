@@ -27,6 +27,7 @@ import {
   CAPTION_CLASSIC_BOX,
   CAPTION_DEFAULT_FRAME_HEIGHT,
   captionFontPx,
+  captionOutlinePx,
   captionPx,
   getActivePage,
   getActivePageWordIndex,
@@ -83,21 +84,27 @@ interface CaptionOverlayProps {
 }
 
 // CSS styles for each preset, matching backend CAPTION_PRESETS from captioning.ts.
-// Sizes live in caption-geometry.ts (per 1920 px of frame height).
-// Uses multiple text-shadows to simulate the thick ASS outline (OutlineWidth: 4-5)
-// that made burned-in captions crisp and readable against any background.
-const OUTLINE_SHADOW = [
-  '-1px -1px 0 #000', '1px -1px 0 #000', '-1px 1px 0 #000', '1px 1px 0 #000',
-  '-2px 0 0 #000', '2px 0 0 #000', '0 -2px 0 #000', '0 2px 0 #000',
-  '0 0 4px rgba(0,0,0,0.8)',
-].join(', ');
+// Sizes, outline and shadow live in caption-geometry.ts (per 1920 px of frame
+// height) and are scaled to the rendered frame like the font size.
 
-const HEAVY_OUTLINE_SHADOW = [
-  '-1px -1px 0 #000', '1px -1px 0 #000', '-1px 1px 0 #000', '1px 1px 0 #000',
-  '-2px 0 0 #000', '2px 0 0 #000', '0 -2px 0 #000', '0 2px 0 #000',
-  '-2px -2px 0 #000', '2px -2px 0 #000', '-2px 2px 0 #000', '2px 2px 0 #000',
-  '0 0 6px rgba(0,0,0,0.9)',
-].join(', ');
+/**
+ * Outline and drop shadow as the burn draws them: a stroke of `outline` px
+ * outside the glyph and a shadow offset by `shadow` px (down and right).
+ * Word-level styles burn a half-clear shadow, line-level styles a solid one.
+ */
+function outlineStyle(style: CaptionStylePreset, frameH: number, scale: number): React.CSSProperties {
+  const { outline, shadow } = captionOutlinePx(style, frameH, scale);
+  const out: React.CSSProperties = {};
+  if (outline > 0) {
+    // A centred CSS stroke is half outside, so use twice the burn outline.
+    out.WebkitTextStroke = `${outline * 2}px #000`;
+    out.paintOrder = 'stroke fill';
+  }
+  if (shadow > 0) {
+    out.textShadow = `${shadow}px ${shadow}px 0 ${isWordLevelStyle(style) ? 'rgba(0,0,0,0.5)' : '#000'}`;
+  }
+  return out;
+}
 
 const STYLE_CONFIG: Record<
   CaptionStylePreset,
@@ -105,7 +112,6 @@ const STYLE_CONFIG: Record<
     fontFamily: string;
     fontWeight: string;
     color: string;
-    textShadow: string;
     backgroundColor?: string;
   }
 > = {
@@ -113,50 +119,42 @@ const STYLE_CONFIG: Record<
     fontFamily: "var(--font-montserrat), 'Montserrat', sans-serif",
     fontWeight: '700',
     color: '#FFFFFF',
-    textShadow: OUTLINE_SHADOW,
   },
   classic: {
     fontFamily: "var(--font-inter), 'Inter', sans-serif",
     fontWeight: '400',
     color: '#FFFFFF',
-    textShadow: 'none',
     backgroundColor: `rgba(0,0,0,${CAPTION_CLASSIC_BOX.opacity})`,
   },
   bold: {
     fontFamily: "var(--font-bebas-neue), 'Bebas Neue', sans-serif",
     fontWeight: '400',
     color: '#FFFF00',
-    textShadow: HEAVY_OUTLINE_SHADOW,
   },
   minimal: {
     fontFamily: "var(--font-inter), 'Inter', sans-serif",
     fontWeight: '400',
     color: '#FFFFFF',
-    textShadow: OUTLINE_SHADOW,
   },
   highlight: {
     fontFamily: "var(--font-montserrat), 'Montserrat', sans-serif",
     fontWeight: '800',
     color: '#FFFFFF',
-    textShadow: HEAVY_OUTLINE_SHADOW,
   },
   karaoke: {
     fontFamily: "var(--font-montserrat), 'Montserrat', sans-serif",
     fontWeight: '700',
     color: '#FFFFFF',
-    textShadow: HEAVY_OUTLINE_SHADOW,
   },
   underline: {
     fontFamily: "var(--font-montserrat), 'Montserrat', sans-serif",
     fontWeight: '700',
     color: '#FFFFFF',
-    textShadow: HEAVY_OUTLINE_SHADOW,
   },
   word_by_word: {
     fontFamily: "var(--font-montserrat), 'Montserrat', sans-serif",
     fontWeight: '800',
     color: '#FFFFFF',
-    textShadow: HEAVY_OUTLINE_SHADOW,
   },
 };
 
@@ -393,7 +391,8 @@ export function CaptionOverlay({
           fontSize: scaledFontSize,
           fontWeight: config.fontWeight,
           color: config.color,
-          textShadow: config.textShadow,
+          ...outlineStyle(style, frameH, effectiveScale),
+          whiteSpace: pages ? 'pre' : undefined,
           backgroundColor: config.backgroundColor,
           padding: scaledPadding,
           // Width handling:
@@ -589,9 +588,6 @@ function PageWords({
                 // Highlight: show all words in the line, pop the active one
                 wordStyle.color = isActive ? '#FFFF00' : isFuture ? 'rgba(255,255,255,0.4)' : config.color;
                 wordStyle.transform = isActive ? 'scale(1.15)' : 'scale(1)';
-                if (isActive) {
-                  wordStyle.textShadow = HEAVY_OUTLINE_SHADOW;
-                }
               } else if (style === 'word_by_word') {
                 wordStyle.color = isActive ? '#FFFF00' : config.color;
                 wordStyle.transform = isActive ? 'scale(1.15)' : 'scale(1)';
@@ -599,7 +595,6 @@ function PageWords({
                 wordStyle.color = isPast || isActive ? '#FFFF00' : config.color;
                 if (isActive) {
                   wordStyle.transform = 'scale(1.1)';
-                  wordStyle.textShadow = HEAVY_OUTLINE_SHADOW;
                 }
               } else if (style === 'underline') {
                 wordStyle.borderBottom = isActive ? '3px solid #FFFF00' : 'none';

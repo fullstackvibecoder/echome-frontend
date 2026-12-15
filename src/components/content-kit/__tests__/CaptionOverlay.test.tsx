@@ -98,3 +98,39 @@ describe('CaptionOverlay pages', () => {
     expect(container.textContent).toBe('one two three');
   });
 });
+
+describe('CaptionOverlay outline, shadow and line breaks', () => {
+  it('scales outline and shadow like the font', () => {
+    const at = (h: number) =>
+      blockOf(render(<CaptionOverlay segments={segs} currentTime={1} isVisible style="bold" viewMode="single" frameHeight={h} />).container);
+    const full = at(1920);
+    expect(full.style.getPropertyValue('-webkit-text-stroke')).toBe('10px #000');
+    expect(full.style.textShadow).toContain('4px 4px 0');
+    const half = at(960);
+    expect(half.style.getPropertyValue('-webkit-text-stroke')).toBe('5px #000');
+    expect(half.style.textShadow).toContain('2px 2px 0');
+  });
+
+  it('classic has no stroke and no shadow', () => {
+    const { container } = render(
+      <CaptionOverlay segments={segs} currentTime={1} isVisible style="classic" viewMode="single" frameHeight={1920} />,
+    );
+    expect(blockOf(container).style.getPropertyValue('-webkit-text-stroke')).toBe('');
+    expect(blockOf(container).style.textShadow).toBe('');
+  });
+
+  it('keeps each page line on its own line with no CSS re-wrap', () => {
+    const { container } = render(
+      <CaptionOverlay
+        segments={segs}
+        pages={[{ start: 0, end: 2, lines: [[{ text: 'a', start: 0, end: 1 }, { text: 'b', start: 1, end: 2 }], [{ text: 'c', start: 0, end: 2 }]] }]}
+        currentTime={1}
+        isVisible
+        style="modern"
+        viewMode="single"
+        frameHeight={640}
+      />,
+    );
+    expect(blockOf(container).style.whiteSpace).toBe('pre');
+  });
+});

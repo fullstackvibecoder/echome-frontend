@@ -20,6 +20,24 @@ export const CAPTION_FONT_SIZE: Record<CaptionStylePreset, number> = {
   word_by_word: 96,
 };
 
+/**
+ * Outline width and shadow depth per style, per 1920 px of frame height.
+ * Mirror of the outlineWidth and shadowDepth in CAPTION_PRESETS
+ * (echome-platform-v2 src/services/video/captioning.ts). The burn rounds
+ * round(value * videoHeight / 1920) with a 1 px floor; the preview scales
+ * the same value without rounding.
+ */
+export const CAPTION_OUTLINE: Record<CaptionStylePreset, { outline: number; shadow: number }> = {
+  modern: { outline: 4, shadow: 3 },
+  classic: { outline: 0, shadow: 0 },
+  bold: { outline: 5, shadow: 4 },
+  minimal: { outline: 2, shadow: 2 },
+  highlight: { outline: 5, shadow: 4 },
+  karaoke: { outline: 5, shadow: 4 },
+  underline: { outline: 4, shadow: 3 },
+  word_by_word: { outline: 5, shadow: 4 },
+};
+
 /** Bottom margin of portrait captions (baseline alignment 2), same for line and word level. */
 export const CAPTION_PORTRAIT_BOTTOM_MARGIN = 350;
 
@@ -36,6 +54,15 @@ export function captionPx(value: number, frameHeight: number, sizeScale = 1): nu
 
 export function captionFontPx(style: CaptionStylePreset, frameHeight: number, sizeScale = 1): number {
   return captionPx(CAPTION_FONT_SIZE[style], frameHeight, sizeScale);
+}
+
+/** Outline and shadow in px for a style on a frame of the given rendered height. */
+export function captionOutlinePx(style: CaptionStylePreset, frameHeight: number, sizeScale = 1): { outline: number; shadow: number } {
+  const { outline, shadow } = CAPTION_OUTLINE[style];
+  return {
+    outline: captionPx(outline, frameHeight, sizeScale),
+    shadow: captionPx(shadow, frameHeight, sizeScale),
+  };
 }
 
 /** Bottom margin as a fraction of the frame height. */
