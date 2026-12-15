@@ -1599,7 +1599,11 @@ export interface ComposeBRollReelInput {
   musicTrackId?: string;
   generateText?: boolean;
   topic?: string;
-  textOverlays?: Array<{ text: string; position: string }>;
+  textOverlays?: Array<{ text: string; position: string; duration?: number }>;
+  /** 0.25 to 0.75, backend default 0.5 */
+  textScale?: number;
+  /** Total length in seconds (3 to 90). Backend default 30 */
+  durationS?: number;
 }
 
 /** Response from POST /api/reels/compose-broll (not the full composition — just a project ID for polling) */

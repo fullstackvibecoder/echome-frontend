@@ -4218,6 +4218,8 @@ export const api = {
         generate_text: data.generateText,
         topic: data.topic,
         text_overlays: data.textOverlays,
+        text_scale: data.textScale,
+        duration_s: data.durationS,
       }, { timeout: GENERATION_TIMEOUT });
       const raw = response.data as ApiResponse<any>;
       return {

@@ -10,6 +10,7 @@ import { PostCaptionBlock } from '@/components/content-kit/PostCaptionBlock';
 import { VisualPostActions } from '@/components/content-kit/VisualPostActions';
 import { youtubeShortBlockReason } from '@/components/scheduling/youtube-short-eligibility';
 import type { TextOverlayStyleId } from '@/types';
+import { buildBRollComposeInput, clampSegmentDuration } from './broll-style-table';
 
 interface BRollClip {
   id: string;
@@ -145,6 +146,7 @@ export default function ReelEditorModal({
       // Project defaults
       let loadedMode: 'segments' | 'single' = 'segments';
       let loadedSegmentTexts: string[] = ['', '', ''];
+      let loadedSegmentDurations: number[] = [3, 3, 3];
       let loadedHookText = '';
       if (reelProject) {
         setProjectId(reelProject.id);
@@ -153,10 +155,11 @@ export default function ReelEditorModal({
         const overlays = reelProject.generatedContent?.segmentOverlays;
         if (overlays && overlays.length >= 2) {
           loadedMode = 'segments';
-          const next = overlays.map((o: any) => ({ text: o.text || '', duration: o.duration || 3 }));
+          const next = overlays.map((o: any) => ({ text: o.text || '', duration: clampSegmentDuration(o.duration || 3) }));
           setMode('segments');
           setSegments(next);
           loadedSegmentTexts = next.map(s => s.text);
+          loadedSegmentDurations = next.map(s => s.duration);
         } else if (reelProject.generatedContent?.hookText) {
           loadedMode = 'single';
           loadedHookText = reelProject.generatedContent.hookText;
@@ -173,6 +176,7 @@ export default function ReelEditorModal({
           setRenderedSettingsKey(JSON.stringify({
             selectedClipId: initialClipId,
             segments: loadedMode === 'segments' ? loadedSegmentTexts : null,
+            durations: loadedMode === 'segments' ? loadedSegmentDurations : null,
             singleBlockText: loadedMode === 'single' ? loadedHookText : null,
             mode: loadedMode,
             selectedStyle: 'bold_impact',
@@ -202,7 +206,12 @@ export default function ReelEditorModal({
             const draft = JSON.parse(raw);
             if (draft.projectId === reelProject.id) {
               if (typeof draft.selectedClipId === 'string') setSelectedClipId(draft.selectedClipId);
-              if (Array.isArray(draft.segments) && draft.segments.length >= 2) setSegments(draft.segments);
+              if (Array.isArray(draft.segments) && draft.segments.length >= 2) {
+                setSegments(draft.segments.map((s: { text?: string; duration?: number }) => ({
+                  text: s.text ?? '',
+                  duration: clampSegmentDuration(Number(s.duration ?? 3)),
+                })));
+              }
               if (typeof draft.singleBlockText === 'string') setSingleBlockText(draft.singleBlockText);
               if (draft.mode === 'segments' || draft.mode === 'single') setMode(draft.mode);
               if (typeof draft.selectedStyle === 'string') setSelectedStyle(draft.selectedStyle as TextOverlayStyleId);
@@ -275,22 +284,16 @@ export default function ReelEditorModal({
     setOutputUrl(null);
 
     try {
-      // Build text overlays from current mode
-      const textOverlays = mode === 'segments'
-        ? segments.filter(s => s.text.trim()).map((s) => ({
-            text: s.text,
-            position: 'center' as const,
-          }))
-        : [{ text: singleBlockText, position: 'center' as const }];
-
       // Compose a B-roll reel
-      const composeRes = await api.brollReels.compose({
-        brollClipIds: [selectedClipId],
-        templateStyle: selectedStyle,
+      const composeRes = await api.brollReels.compose(buildBRollComposeInput({
+        clipId: selectedClipId,
+        style: selectedStyle,
         contentKitId,
-        generateText: false,
-        textOverlays,
-      });
+        mode,
+        segments,
+        singleBlockText,
+        textScale,
+      }));
 
       const newProjectId = composeRes.data?.projectId;
       if (!newProjectId) throw new Error('No project ID returned');
@@ -329,6 +332,7 @@ export default function ReelEditorModal({
       setRenderedSettingsKey(JSON.stringify({
         selectedClipId,
         segments: mode === 'segments' ? segments.map(s => s.text) : null,
+        durations: mode === 'segments' ? segments.map(s => s.duration) : null,
         singleBlockText: mode === 'single' ? singleBlockText : null,
         mode,
         selectedStyle,
@@ -352,6 +356,7 @@ export default function ReelEditorModal({
   const currentSettingsKey = JSON.stringify({
     selectedClipId,
     segments: mode === 'segments' ? segments.map(s => s.text) : null,
+        durations: mode === 'segments' ? segments.map(s => s.duration) : null,
     singleBlockText: mode === 'single' ? singleBlockText : null,
     mode,
     selectedStyle,
