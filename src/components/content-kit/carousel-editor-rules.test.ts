@@ -7,6 +7,8 @@ import {
   canRebake,
   chooseDownloadStrategy,
   mergeEditsIntoSlides,
+  foldRenderedSlides,
+  type FoldableSlide,
 } from './carousel-editor-rules';
 
 describe('CANNOT_RECOMPOSE', () => {
@@ -170,5 +172,94 @@ describe('mergeEditsIntoSlides', () => {
     expect(slides).toEqual(copy);
     expect(out[0].publicUrl).toBe('u1');
     expect(out[0].slideNumber).toBe(1);
+  });
+});
+
+describe('mergeEditsIntoSlides keptPhotoUrl', () => {
+  it('round-trips a parked photo into the structural payload', () => {
+    const slides: Array<{ text: string; backgroundImageUrl?: string; keptPhotoUrl?: string }> = [
+      { text: 'a', keptPhotoUrl: 'k1' },
+      { text: 'b', keptPhotoUrl: 'k2' },
+    ];
+    const out = mergeEditsIntoSlides(slides, [{ text: 'a2' }, undefined]);
+    expect(out[0]).toMatchObject({ text: 'a2', keptPhotoUrl: 'k1' });
+    expect(out[1].keptPhotoUrl).toBe('k2');
+    expect(out[0].backgroundImageUrl).toBeUndefined();
+  });
+
+  it('a freshly picked photo replaces the parked one', () => {
+    const out = mergeEditsIntoSlides<{ text: string; backgroundImageUrl?: string; keptPhotoUrl?: string }>([{ text: 'a', keptPhotoUrl: 'k1' }], [{ backgroundImageUrl: 'new' }]);
+    expect(out[0].backgroundImageUrl).toBe('new');
+    expect('keptPhotoUrl' in out[0]).toBe(false);
+  });
+});
+
+describe('foldRenderedSlides', () => {
+  const prev: FoldableSlide[] = [
+    { slideNumber: 1, publicUrl: 'old1', text: 'a', template: 'quote-card', structured: { headline: 'A' }, keptPhotoUrl: 'k1' },
+    { slideNumber: 2, publicUrl: 'old2', text: 'b', template: 'quote-card', structured: { headline: 'B' }, keptPhotoUrl: 'k2' },
+  ];
+
+  it('parked photos survive a refresh response that echoes them', () => {
+    const out = foldRenderedSlides(prev, [
+      { slideNumber: 1, publicUrl: 'n1', text: 'a', slideType: 'quote-card', keptPhotoUrl: 'k1' },
+      { slideNumber: 2, publicUrl: 'n2', text: 'b', slideType: 'quote-card', keptPhotoUrl: 'k2' },
+    ]);
+    expect(out.map((s) => s.keptPhotoUrl)).toEqual(['k1', 'k2']);
+    expect(out.map((s) => s.publicUrl)).toEqual(['n1', 'n2']);
+    expect(out[0].template).toBe('quote-card');
+    expect(out[0].backgroundImageUrl).toBeUndefined();
+  });
+
+  it('a response that parks a drawn photo clears backgroundImageUrl', () => {
+    const drawn: FoldableSlide[] = [{ slideNumber: 1, publicUrl: 'o', text: 'a', backgroundImageUrl: 'p1' }];
+    const out = foldRenderedSlides(drawn, [
+      { slideNumber: 1, publicUrl: 'n', text: 'a', keptPhotoUrl: 'p1' },
+    ]);
+    expect('backgroundImageUrl' in out[0]).toBe(false);
+    expect(out[0].keptPhotoUrl).toBe('p1');
+  });
+
+  it('a response that draws a parked photo clears keptPhotoUrl', () => {
+    const out = foldRenderedSlides(prev.slice(0, 1), [
+      { slideNumber: 1, publicUrl: 'n', text: 'a', backgroundImageUrl: 'k1' },
+    ]);
+    expect(out[0].backgroundImageUrl).toBe('k1');
+    expect('keptPhotoUrl' in out[0]).toBe(false);
+  });
+
+  it('keeps previous photos when the response has no photo keys (older server)', () => {
+    const out = foldRenderedSlides(prev, [
+      { slideNumber: 1, publicUrl: 'n1', text: 'a' },
+      { slideNumber: 2, publicUrl: 'n2', text: 'b' },
+    ]);
+    expect(out[0].keptPhotoUrl).toBe('k1');
+    expect(out[1].keptPhotoUrl).toBe('k2');
+  });
+
+  it('falls back to the previous structured and reads background_url', () => {
+    const out = foldRenderedSlides(prev, [
+      { slideNumber: 1, publicUrl: 'n1', text: 'a', background_url: 'bg1' },
+      { slideNumber: 2, publicUrl: 'n2', text: 'b', backgroundUrl: 'bg2', structured: { headline: 'B2' } },
+    ]);
+    expect(out[0].structured).toEqual({ headline: 'A' });
+    expect(out[0].backgroundUrl).toBe('bg1');
+    expect(out[1].structured).toEqual({ headline: 'B2' });
+    expect(out[1].backgroundUrl).toBe('bg2');
+  });
+
+  it('handles a response longer than prev without throwing', () => {
+    const out = foldRenderedSlides(prev.slice(0, 1), [
+      { slideNumber: 1, publicUrl: 'n1', text: 'a' },
+      { slideNumber: 2, publicUrl: 'n2', text: 'b', keptPhotoUrl: 'x' },
+    ]);
+    expect(out[1].keptPhotoUrl).toBe('x');
+    expect(out[1].structured).toBeUndefined();
+  });
+
+  it('does not mutate prev', () => {
+    const copy = JSON.parse(JSON.stringify(prev));
+    foldRenderedSlides(prev, [{ slideNumber: 1, publicUrl: 'n', text: 'a', backgroundImageUrl: 'z' }]);
+    expect(prev).toEqual(copy);
   });
 });
