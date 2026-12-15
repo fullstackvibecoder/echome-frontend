@@ -28,7 +28,8 @@ import { OutputCard } from '@/components/content-kit/OutputCard';
 import { InlineWrittenContent } from '@/components/content-kit/InlineWrittenContent';
 import SubstackEditorModal from '@/components/content-kit/SubstackEditorModal';
 import ClipEditorModal from '@/components/content-kit/ClipEditorModal';
-import CarouselEditorModal from '@/components/content-kit/CarouselEditorModal';
+import CarouselEditorModal, { type CarouselSlide } from '@/components/content-kit/CarouselEditorModal';
+import { toEditorSlide } from '@/components/content-kit/carousel-editor-rules';
 import { EmptyStateCards } from '@/components/content-kit/EmptyStateCards';
 import { KitNextStepCard, useKitNextStep } from '@/components/content-kit/KitNextStepCard';
 import { useSubscription } from '@/hooks/useSubscription';
@@ -860,24 +861,7 @@ export default function ContentKitDetailContent() {
         <CarouselEditorModal
           open={carouselEditorOpen}
           onClose={() => setCarouselEditorOpen(false)}
-          slides={detail.carousel.slides.map((s: any) => ({
-            slideNumber: s.slideNumber,
-            publicUrl: s.publicUrl,
-            backgroundUrl: s.backgroundUrl || s.background_url,
-            // backgroundImageUrl is the SOURCE photo URL (separate from
-            // backgroundUrl which is the cached two-phase legacy background).
-            // Required by the client-side canvas renderer for branded-overlay
-            // templates — without it, the preview falls back to solid fill.
-            backgroundImageUrl: s.backgroundImageUrl,
-            text: s.text || '',
-            template: s.template || s.slideType,
-            // structured is what makes the modal render the field-based editor
-            // (Headline/Body/Subtitle/CTA) instead of the legacy local-only
-            // textarea. Dropping it here forced branded-overlay carousels onto
-            // the textarea path, where copy edits never PATCH — the root of the
-            // "carousel doesn't save my copy" report.
-            structured: s.structured,
-          }))}
+          slides={detail.carousel.slides.map((s: any) => toEditorSlide(s) as CarouselSlide)}
           contentKitId={contentKitId || id}
           designPreset={detail.carousel.designPreset}
           uploadId={detail?.clips?.[0]?.videoUploadId}

@@ -8,6 +8,7 @@ import {
   chooseDownloadStrategy,
   mergeEditsIntoSlides,
   foldRenderedSlides,
+  toEditorSlide,
   type FoldableSlide,
 } from './carousel-editor-rules';
 
@@ -261,5 +262,36 @@ describe('foldRenderedSlides', () => {
     const copy = JSON.parse(JSON.stringify(prev));
     foldRenderedSlides(prev, [{ slideNumber: 1, publicUrl: 'n', text: 'a', backgroundImageUrl: 'z' }]);
     expect(prev).toEqual(copy);
+  });
+
+  it('photo-awareness is decided once per response: a slide without the keys has no photo when a sibling carries one', () => {
+    const out = foldRenderedSlides(prev, [
+      { slideNumber: 1, publicUrl: 'n1', text: 'a', keptPhotoUrl: 'k1' },
+      { slideNumber: 2, publicUrl: 'n2', text: 'b' },
+    ]);
+    expect(out[0].keptPhotoUrl).toBe('k1');
+    expect('keptPhotoUrl' in out[1]).toBe(false);
+    expect('backgroundImageUrl' in out[1]).toBe(false);
+  });
+});
+
+describe('toEditorSlide', () => {
+  it('maps an API slide including the parked photo and the two-name fields', () => {
+    const out = toEditorSlide({
+      slideNumber: 2, publicUrl: 'u', background_url: 'bg', keptPhotoUrl: 'k', text: undefined,
+      slideType: 'quote', structured: { headline: 'H' },
+    });
+    expect(out).toEqual({
+      slideNumber: 2, publicUrl: 'u', backgroundUrl: 'bg', backgroundImageUrl: undefined,
+      keptPhotoUrl: 'k', text: '', template: 'quote', structured: { headline: 'H' },
+    });
+  });
+
+  it('prefers template and backgroundUrl, and keeps a drawn photo', () => {
+    const out = toEditorSlide({ slideNumber: 1, publicUrl: 'u', backgroundUrl: 'b1', background_url: 'b2', backgroundImageUrl: 'p', text: 't', template: 'x', slideType: 'y' });
+    expect(out.backgroundUrl).toBe('b1');
+    expect(out.template).toBe('x');
+    expect(out.backgroundImageUrl).toBe('p');
+    expect(out.keptPhotoUrl).toBeUndefined();
   });
 });
