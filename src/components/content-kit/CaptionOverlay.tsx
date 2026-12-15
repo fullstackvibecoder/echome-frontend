@@ -384,8 +384,9 @@ export function CaptionOverlay({
     };
     wrapperClasses = `absolute flex justify-center z-20 ${draggable ? 'pointer-events-auto' : 'pointer-events-none'}`;
   } else {
-    const effectivePosition = position || (viewMode === 'split' ? 'center' : 'bottom');
-    const placement = captionPlacement(style, effectivePosition, orientation);
+    // The burn defaults to bottom for every view mode; split only changes the margins.
+    const effectivePosition = position || 'bottom';
+    const placement = captionPlacement(style, effectivePosition, orientation, viewMode === 'split');
     // The margin is to the text; the classic box pads outside it.
     const marginPx = Math.max(0, captionPx(placement.margin, frameH) - boxPadY);
     const sidePx = (CAPTION_SIDE_MARGIN * frameH) / (orientation === 'portrait' ? 1920 : 1080);
@@ -518,6 +519,10 @@ export function CaptionOverlay({
  */
 function activePageWordIndex(page: CaptionPage, style: CaptionStylePreset, t: number): number {
   if (style === 'word_by_word') {
+    const words = page.lines.flat();
+    if (typeof page.activeIndex === 'number' && page.activeIndex >= 0 && page.activeIndex < words.length) {
+      return page.activeIndex;
+    }
     const i = page.lines.flat().findIndex((w) => w.start === page.start && w.end === page.end);
     if (i >= 0) return i;
   }

@@ -2469,8 +2469,8 @@ export const api = {
       isSelected?: boolean;
       captionStyle?: string;
       captionPosition?: 'bottom' | 'center' | 'top';
-      /** Free-form drag-to-position (0-1 normalized; references caption block CENTER). */
-      captionPositionXY?: { x: number; y: number };
+      /** Free-form drag-to-position (0-1 normalized; references caption block CENTER). null clears it. */
+      captionPositionXY?: { x: number; y: number } | null;
       /** Caption box scale factor (1.0 = default, 0.4–2.0 sane range). Scales font size + box. */
       captionSizeScale?: number;
       /** Per-segment text overrides for typo fixes. Index is into the clip-scoped segment array. */

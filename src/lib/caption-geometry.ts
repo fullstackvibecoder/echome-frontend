@@ -129,8 +129,18 @@ export function captionPlacement(
   style: CaptionStylePreset,
   position: CaptionPlacementPosition,
   orientation: CaptionOrientation,
+  split = false,
 ): { anchor: 'top' | 'middle' | 'bottom'; margin: number } {
   if (position === 'center') return { anchor: 'middle', margin: 0 };
+  if (split) {
+    // Mirror of resolvePlacement (captioning.ts) for split-screen clips: line-level
+    // top/bottom sit 200/150 px (portrait) or 80/60 px (landscape) from the edge;
+    // word-level styles stay on the seam between the two speakers.
+    if (isWordLevelStyle(style)) return { anchor: 'middle', margin: 0 };
+    const portrait = orientation === 'portrait';
+    if (position === 'top') return { anchor: 'top', margin: portrait ? 200 : 80 };
+    return { anchor: 'bottom', margin: portrait ? 150 : 60 };
+  }
   if (orientation === 'portrait') {
     if (position === 'top') return { anchor: 'top', margin: isWordLevelStyle(style) ? 350 : 100 };
     return { anchor: 'bottom', margin: CAPTION_PORTRAIT_BOTTOM_MARGIN };
@@ -168,6 +178,8 @@ export interface CaptionPage {
   start: number;
   end: number;
   lines: CaptionPageWord[][];
+  /** word_by_word only: reading-order index (across lines) of the active word. Preferred over a time match. */
+  activeIndex?: number;
 }
 export type CaptionPagesByStyle = Partial<Record<CaptionStylePreset, CaptionPage[]>>;
 

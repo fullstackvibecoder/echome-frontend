@@ -141,6 +141,20 @@ describe('captionPlacement', () => {
   });
 });
 
+describe('captionPlacement in split view', () => {
+  it('line-level: top 200 and bottom 150 in portrait, 80 and 60 in landscape', () => {
+    expect(captionPlacement('modern', 'top', 'portrait', true)).toEqual({ anchor: 'top', margin: 200 });
+    expect(captionPlacement('classic', 'bottom', 'portrait', true)).toEqual({ anchor: 'bottom', margin: 150 });
+    expect(captionPlacement('modern', 'top', 'landscape', true)).toEqual({ anchor: 'top', margin: 80 });
+    expect(captionPlacement('bold', 'bottom', 'landscape', true)).toEqual({ anchor: 'bottom', margin: 60 });
+  });
+  it('word-level styles sit on the seam, center is the middle', () => {
+    expect(captionPlacement('karaoke', 'top', 'portrait', true)).toEqual({ anchor: 'middle', margin: 0 });
+    expect(captionPlacement('word_by_word', 'bottom', 'portrait', true)).toEqual({ anchor: 'middle', margin: 0 });
+    expect(captionPlacement('modern', 'center', 'portrait', true)).toEqual({ anchor: 'middle', margin: 0 });
+  });
+});
+
 describe('containRect', () => {
   it('letterboxes a landscape video in a portrait box and fills a matching one', () => {
     expect(containRect(270, 480, 1920, 1080)).toEqual({ left: 0, top: (480 - 151.875) / 2, width: 270, height: 151.875 });
