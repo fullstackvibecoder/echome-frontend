@@ -112,18 +112,122 @@ export function chooseDownloadStrategy(
  * write (reorder / insert / delete) carries their text. `edits` is
  * index-aligned with `slides`. The server replaces the whole array with this
  * payload, so sending bare `slides` reverts every edited slide to its
- * original copy.
+ * original copy. A parked photo (`keptPhotoUrl`) rides along untouched; a
+ * newly picked photo replaces it (a slide holds at most one of the two).
  */
 export function mergeEditsIntoSlides<
-  S extends { text: string; structured?: unknown; backgroundImageUrl?: string },
+  S extends { text: string; structured?: unknown; backgroundImageUrl?: string; keptPhotoUrl?: string },
 >(
   slides: S[],
   edits: Array<{ text?: string; structured?: S['structured']; backgroundImageUrl?: string } | undefined>,
 ): S[] {
-  return slides.map((slide, i) => ({
-    ...slide,
-    structured: edits[i]?.structured ?? slide.structured,
-    text: edits[i]?.text ?? slide.text,
-    backgroundImageUrl: edits[i]?.backgroundImageUrl ?? slide.backgroundImageUrl,
-  }));
+  return slides.map((slide, i) => {
+    const pickedPhoto = edits[i]?.backgroundImageUrl;
+    const merged: S = {
+      ...slide,
+      structured: edits[i]?.structured ?? slide.structured,
+      text: edits[i]?.text ?? slide.text,
+      backgroundImageUrl: pickedPhoto ?? slide.backgroundImageUrl,
+    };
+    if (pickedPhoto) delete merged.keptPhotoUrl;
+    return merged;
+  });
+}
+
+/** Slide shape the server returns from regenerate (camel or snake keys). */
+export interface RenderedSlideInput {
+  slideNumber: number;
+  publicUrl: string;
+  backgroundUrl?: string;
+  background_url?: string;
+  backgroundImageUrl?: string;
+  keptPhotoUrl?: string;
+  text: string;
+  template?: string;
+  slideType?: string;
+  structured?: unknown;
+}
+
+/** Editor-side slide fields that foldRenderedSlides reads and writes. */
+export interface FoldableSlide {
+  slideNumber: number;
+  publicUrl: string;
+  backgroundUrl?: string;
+  backgroundImageUrl?: string;
+  keptPhotoUrl?: string;
+  text: string;
+  template?: string;
+  structured?: unknown;
+}
+
+/**
+ * Fold a regenerate / compose response into the editor's slide array.
+ * Starts from the previous slide at the same index so no field is dropped,
+ * then overlays what the server rendered. The photo pair is taken as one
+ * unit: a response that carries either key replaces both (an absent key
+ * means none), while a response with neither key (older server during a
+ * deploy) keeps the previous pair. `structured` falls back to the previous
+ * value so the dirty check keeps its baseline.
+ */
+export function foldRenderedSlides<S extends FoldableSlide>(
+  prev: S[],
+  rendered: RenderedSlideInput[],
+): S[] {
+  // Decided once per response: if any slide carries a photo key the server is
+  // photo-aware, so an absent key on a slide means "no photo". If none does
+  // (older server during a deploy), keep the previous photo fields.
+  const photoAware = rendered.some((r) => 'backgroundImageUrl' in r || 'keptPhotoUrl' in r);
+  return rendered.map((r, i) => {
+    const base = prev[i];
+    const next = {
+      ...base,
+      slideNumber: r.slideNumber,
+      publicUrl: r.publicUrl,
+      backgroundUrl: r.backgroundUrl ?? r.background_url,
+      text: r.text,
+      template: r.template || r.slideType,
+      structured: r.structured ?? base?.structured,
+    } as S;
+    if (photoAware) {
+      delete next.backgroundImageUrl;
+      delete next.keptPhotoUrl;
+      if (r.backgroundImageUrl) next.backgroundImageUrl = r.backgroundImageUrl;
+      if (r.keptPhotoUrl) next.keptPhotoUrl = r.keptPhotoUrl;
+    }
+    return next;
+  });
+}
+
+/**
+ * Map one API carousel slide (camel or snake keys) onto the editor's slide
+ * shape. Single place for every host that opens the editor, so a new server
+ * field (like keptPhotoUrl) cannot be dropped by one copy.
+ */
+export function toEditorSlide(s: {
+  slideNumber: number;
+  publicUrl: string;
+  backgroundUrl?: string;
+  background_url?: string;
+  backgroundImageUrl?: string;
+  keptPhotoUrl?: string;
+  text?: string;
+  template?: string;
+  slideType?: string;
+  structured?: unknown;
+}) {
+  return {
+    slideNumber: s.slideNumber,
+    publicUrl: s.publicUrl,
+    backgroundUrl: s.backgroundUrl || s.background_url,
+    // SOURCE photo the slide draws (not the cached two-phase background).
+    backgroundImageUrl: s.backgroundImageUrl,
+    // Photo parked while the template does not draw photos. Never seed edits
+    // from it: that would trigger the photo auto-restyle.
+    keptPhotoUrl: s.keptPhotoUrl,
+    text: s.text || '',
+    template: s.template || s.slideType,
+    // Without structured the modal falls back to the local-only textarea,
+    // where copy edits never PATCH.
+    structured: s.structured,
+  };
 }
