@@ -299,4 +299,98 @@ describe('CarouselEditorModal', () => {
     await flush();
     expect(updateSlide).toHaveBeenCalled();
   });
+
+  it('a compose response with a different count and unmoved version is dropped without re-arming', async () => {
+    updateCarouselSlides.mockReset().mockRejectedValue(new Error('500'));
+    renderModal(); // four slides on the server
+    fireEvent.click(screen.getByRole('button', { name: 'Add slide at end' }));
+    await flush();
+    // local has five, the structural write failed so the server still has four
+    expect(updateCarouselSlides).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Delete slide 5' })).toBeInTheDocument();
+
+    const serverFour = [1, 2, 3, 4].map((n) => ({
+      slideNumber: n,
+      text: `server ${n}`,
+      publicUrl: `https://x/server${n}.png`,
+      template: 'branded-overlay-body',
+    }));
+    regenerateCarousel.mockReset().mockResolvedValue({
+      success: true,
+      data: { carousel: { slides: serverFour } },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Main headline'), {
+      target: { value: 'Typed on the new slide' },
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20000);
+    });
+
+    const composeCalls = regenerateCarousel.mock.calls.filter(
+      (c) => (c[1] as { composeOnly?: boolean }).composeOnly,
+    );
+    expect(composeCalls).toHaveLength(1);
+    // local slides were not replaced by the four-slide response
+    expect(screen.getByRole('button', { name: 'Delete slide 5' })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Main headline')).toHaveValue('Typed on the new slide');
+  });
+
+  it('refresh preview waits its turn and does not overwrite a delete made while it was in flight', async () => {
+    const tweets = [1, 2, 3, 4, 5].map((n) => ({
+      slideNumber: n,
+      text: `text ${n}`,
+      publicUrl: `https://x/${n}.png`,
+      template: 'tweet-style',
+      structured: { headline: `Original ${n}`, body: `body ${n}` },
+    }));
+    renderModal(tweets);
+    fireEvent.change(screen.getByPlaceholderText('Main headline'), {
+      target: { value: 'Edited one' },
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(700);
+    });
+    expect(updateSlide).toHaveBeenCalledTimes(1);
+
+    let resolveRefresh!: (v: unknown) => void;
+    regenerateCarousel.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveRefresh = resolve; }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh preview' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(regenerateCarousel).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete slide 5' }));
+    await act(async () => {
+      resolveRefresh({
+        success: true,
+        data: {
+          carousel: {
+            slides: [1, 2, 3, 4, 5].map((n) => ({
+              slideNumber: n,
+              text: `old ${n}`,
+              publicUrl: `https://x/old${n}.png`,
+              template: 'tweet-style',
+              structured: { headline: `Old ${n}`, body: 'b' },
+            })),
+          },
+        },
+      });
+    });
+    await flush();
+
+    // the stale five-slide response did not replace local state
+    expect(screen.queryByRole('button', { name: 'Delete slide 5' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Delete slide 4' })).toBeInTheDocument();
+    // structural write carries the four slides, after the refresh finished
+    expect(updateCarouselSlides).toHaveBeenCalledTimes(1);
+    const payload = updateCarouselSlides.mock.calls[0][1] as Array<{
+      slideNumber: number;
+      structured: { headline: string };
+    }>;
+    expect(payload.map((p) => p.slideNumber)).toEqual([1, 2, 3, 4]);
+    expect(payload[0].structured.headline).toBe('Edited one');
+  });
 });
