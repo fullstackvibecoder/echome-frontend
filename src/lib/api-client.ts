@@ -2787,6 +2787,19 @@ export const api = {
               slideType?: string;
               template?: string;
               backgroundUrl?: string;
+              background_url?: string;
+              backgroundImageUrl?: string;
+              /** LLM-parsed per-field copy. Callers that rebuild editor
+               *  state from this response must keep it, or the editor
+               *  falls back to the unsaved single-textarea path. */
+              structured?: {
+                headline?: string;
+                body?: string;
+                subtitle?: string;
+                details?: string;
+                cta?: string;
+                redKeywords?: string[];
+              };
             }>;
           };
         };
