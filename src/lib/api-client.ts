@@ -3,6 +3,7 @@
  * Axios-based client for backend communication
  */
 
+import type { CaptionPageSettings, CaptionPagesByStyle } from '@/lib/caption-geometry';
 import axios, { AxiosInstance } from 'axios';
 import { supabase } from './supabase';
 import { uploadFileInParts } from './r2-multipart-upload';
@@ -2468,8 +2469,8 @@ export const api = {
       isSelected?: boolean;
       captionStyle?: string;
       captionPosition?: 'bottom' | 'center' | 'top';
-      /** Free-form drag-to-position (0-1 normalized; references caption block CENTER). */
-      captionPositionXY?: { x: number; y: number };
+      /** Free-form drag-to-position (0-1 normalized; references caption block CENTER). null clears it. */
+      captionPositionXY?: { x: number; y: number } | null;
       /** Caption box scale factor (1.0 = default, 0.4–2.0 sane range). Scales font size + box. */
       captionSizeScale?: number;
       /** Per-segment text overrides for typo fixes. Index is into the clip-scoped segment array. */
@@ -2514,6 +2515,29 @@ export const api = {
       return response.data as {
         success: boolean;
         data: ClipTrimStatus;
+      };
+    },
+
+    /**
+     * Caption text for a clip as the export burns it. `pages` (when the
+     * server sends it) are the exact screens per caption style; older
+     * servers omit it and the editor falls back to its own segments.
+     */
+    getCaptions: async (uploadId: string, clipId: string) => {
+      const response = await apiClient.get(`/clips/${uploadId}/clips/${clipId}/captions`);
+      return response.data as {
+        success: boolean;
+        data: {
+          segments: Array<{ text: string; start: number; end: number; words?: Array<{ word: string; start: number; end: number }> }>;
+          captionStyle?: string;
+          captionUrl?: string | null;
+          captionsBurnedIn?: boolean;
+          pages?: CaptionPagesByStyle;
+          /** The settings `pages` were built for (size, drag position, placement). */
+          pageSettings?: CaptionPageSettings;
+          /** The exact list saved typo overrides index into (original text), in index order. */
+          editSegments?: Array<{ start: number; end: number; text: string }>;
+        };
       };
     },
 
@@ -3637,7 +3661,10 @@ export const api = {
           segmentId: o.segment_id,
           text: o.text,
           position: o.position,
+          duration: typeof o.duration === 'number' ? o.duration : undefined,
         })),
+        textScale: typeof p.generated_content.text_scale === 'number' ? p.generated_content.text_scale : undefined,
+        durationS: typeof p.generated_content.duration_s === 'number' ? p.generated_content.duration_s : undefined,
         ctaText: p.generated_content.cta_text,
         captionScript: p.generated_content.caption_script,
         suggestedTemplate: p.generated_content.suggested_template,
@@ -4198,6 +4225,8 @@ export const api = {
         generate_text: data.generateText,
         topic: data.topic,
         text_overlays: data.textOverlays,
+        text_scale: data.textScale,
+        duration_s: data.durationS,
       }, { timeout: GENERATION_TIMEOUT });
       const raw = response.data as ApiResponse<any>;
       return {
