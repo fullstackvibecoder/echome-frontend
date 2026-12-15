@@ -535,13 +535,14 @@ export default function CarouselEditorModal({
         // flight: its slides are in the old order, so applying them would
         // corrupt local state (and the next structural payload). Drop it and
         // bake again from the current state.
-        if (
-          structVersionRef.current !== startVersion ||
-          composed.length !== slidesRef.current.length
-        ) {
+        if (structVersionRef.current !== startVersion) {
           rebakeDirty.current = true;
           return;
         }
+        // Same version but a different count: the server and this editor
+        // disagree (e.g. an insert whose write failed). Drop the response and
+        // do NOT re-arm, or every bake would loop on the same mismatch.
+        if (composed.length !== slidesRef.current.length) return;
         setSlides((prev) =>
           composed.map((s: any, i: number) => ({
             slideNumber: s.slideNumber,
@@ -796,16 +797,29 @@ export default function CarouselEditorModal({
     if (refreshingPreview) return;
     setRefreshingPreview(true);
     try {
-      const response = await api.contentKits.regenerateCarousel(contentKitId, {
-        designPreset: (currentPreset as any) || 'auto',
-        // structured must ride along — tweet-style edits come through the
-        // structured editor (headline/body), and a text-only override list
-        // re-rendered the OLD copy while the user's fields said "Saved"
-        // (founder repro 2026-07-05). Matches the download path's overrides.
-        slideOverrides: edits.map((e) => ({ text: e.text, structured: e.structured })),
+      // Queued behind pending saves and structural writes, and overrides are
+      // read at send time, so the rebuild uses what the server now holds.
+      let startVersion = structVersionRef.current;
+      const response = await enqueueWrite(() => {
+        startVersion = structVersionRef.current;
+        return api.contentKits.regenerateCarousel(contentKitId, {
+          designPreset: (currentPreset as any) || 'auto',
+          // structured must ride along — tweet-style edits come through the
+          // structured editor (headline/body), and a text-only override list
+          // re-rendered the OLD copy while the user's fields said "Saved"
+          // (founder repro 2026-07-05). Matches the download path's overrides.
+          slideOverrides: editsRef.current.map((e) => ({ text: e.text, structured: e.structured })),
+        });
       });
-      if (response.success && response.data?.carousel?.slides) {
+      if (response?.success && response.data?.carousel?.slides) {
         const composed = response.data.carousel.slides;
+        // A reorder/insert/delete/restyle landed during the rebuild: its
+        // queued write carries the user's order, so keep local state.
+        if (structVersionRef.current !== startVersion || composed.length !== slidesRef.current.length) {
+          scheduleRebakeRef.current();
+          onCarouselUpdate();
+          return;
+        }
         setSlides(composed.map((s: any) => ({
           slideNumber: s.slideNumber,
           publicUrl: s.publicUrl,
