@@ -1,6 +1,7 @@
 'use client';
 
-import CarouselEditorModal from '@/components/content-kit/CarouselEditorModal';
+import CarouselEditorModal, { type CarouselSlide } from '@/components/content-kit/CarouselEditorModal';
+import { toEditorSlide } from '@/components/content-kit/carousel-editor-rules';
 
 export interface PanelCarousel {
   designPreset?: string;
@@ -31,15 +32,7 @@ export function CarouselEditorHost({
     <CarouselEditorModal
       open={open}
       onClose={onClose}
-      slides={carousel.slides.map((s) => ({
-        slideNumber: s.slideNumber,
-        publicUrl: s.publicUrl,
-        backgroundUrl: s.backgroundUrl || s.background_url,
-        backgroundImageUrl: s.backgroundImageUrl,
-        text: s.text || '',
-        template: s.template || s.slideType,
-        structured: s.structured,
-      }))}
+      slides={carousel.slides.map((s) => toEditorSlide(s as Parameters<typeof toEditorSlide>[0]) as CarouselSlide)}
       contentKitId={kitId}
       designPreset={carousel.designPreset}
       uploadId={uploadId}
