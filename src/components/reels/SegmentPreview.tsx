@@ -1,6 +1,14 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import {
+  BROLL_BOX_STYLES,
+  brollFontSizeCqh,
+  brollMaxChars,
+  wrapBRollText,
+} from './broll-style-table';
+
+export type OverlayPosition = 'top' | 'center' | 'bottom';
 
 interface ReelSegment {
   text: string;
@@ -14,16 +22,15 @@ interface SegmentPreviewProps {
   segments: ReelSegment[];
   style: string;
   textScale?: number;
+  position?: OverlayPosition;
   singleBlockText?: string;
 }
 
 /**
- * Base font sizes per style (in rem). The scale multiplier is applied
- * to these values so text REFLOWS at different sizes instead of just
- * zooming in/out uniformly via transform.
+ * Look per style. Font size and wrapping come from broll-style-table so the
+ * preview matches the export; the scale reflows text instead of zooming it.
  */
 const STYLE_CONFIG: Record<string, {
-  baseSize: number;    // rem
   weight: string;
   uppercase: boolean;
   leading: string;
@@ -33,7 +40,6 @@ const STYLE_CONFIG: Record<string, {
   wrapperClass?: string;
 }> = {
   bold_impact: {
-    baseSize: 2.8,
     weight: '800',
     uppercase: true,
     leading: '0.95',
@@ -41,7 +47,6 @@ const STYLE_CONFIG: Record<string, {
     shadow: '0 2px 4px rgba(0,0,0,0.9), 0 4px 16px rgba(0,0,0,0.6)',
   },
   minimal_clean: {
-    baseSize: 1.4,
     weight: '300',
     uppercase: false,
     leading: '1.3',
@@ -49,7 +54,6 @@ const STYLE_CONFIG: Record<string, {
     shadow: '0 1px 3px rgba(0,0,0,0.8)',
   },
   brand_gradient: {
-    baseSize: 2.0,
     weight: '700',
     uppercase: false,
     leading: '1.1',
@@ -59,7 +63,6 @@ const STYLE_CONFIG: Record<string, {
     extras: { boxShadow: '0 8px 32px rgba(0,0,0,0.4)' },
   },
   story_cards: {
-    baseSize: 1.5,
     weight: '600',
     uppercase: false,
     leading: '1.2',
@@ -69,7 +72,6 @@ const STYLE_CONFIG: Record<string, {
     extras: { color: '#111827' }, // gray-900
   },
   outlined_stroke: {
-    baseSize: 2.8,
     weight: '800',
     uppercase: true,
     leading: '0.95',
@@ -77,8 +79,15 @@ const STYLE_CONFIG: Record<string, {
     shadow: '0 2px 8px rgba(0,0,0,0.6)',
     extras: { color: 'transparent', WebkitTextStroke: '2px white' },
   },
+  subtitle_bar: {
+    weight: '600',
+    uppercase: false,
+    leading: '1.25',
+    tracking: '0',
+    shadow: 'none',
+    wrapperClass: 'inline-block bg-black/70 rounded-md px-3 py-2',
+  },
   neon_glow: {
-    baseSize: 2.4,
     weight: '700',
     uppercase: true,
     leading: '0.95',
@@ -88,7 +97,6 @@ const STYLE_CONFIG: Record<string, {
 };
 
 const DEFAULT_CONFIG = {
-  baseSize: 2.2,
   weight: '700',
   uppercase: false,
   leading: '1.1',
@@ -98,7 +106,8 @@ const DEFAULT_CONFIG = {
 
 function renderStyledText(text: string, style: string, scale: number) {
   const config = STYLE_CONFIG[style] || DEFAULT_CONFIG;
-  const fontSize = `${config.baseSize * scale}rem`;
+  const fontSize = brollFontSizeCqh(style, scale);
+  const wrapped = wrapBRollText(text, brollMaxChars(style, scale));
 
   const textStyle: React.CSSProperties = {
     fontSize,
@@ -107,7 +116,7 @@ function renderStyledText(text: string, style: string, scale: number) {
     letterSpacing: config.tracking,
     textShadow: config.shadow !== 'none' ? config.shadow : undefined,
     textTransform: config.uppercase ? 'uppercase' : undefined,
-    wordBreak: 'break-word' as const,
+    whiteSpace: 'pre-line' as const,
     textAlign: 'center' as const,
     ...config.extras,
   };
@@ -118,7 +127,7 @@ function renderStyledText(text: string, style: string, scale: number) {
     return (
       <div className="px-4 text-center">
         <div className={config.wrapperClass} style={config.extras}>
-          <p className={textColorClass} style={textStyle}>{text}</p>
+          <p className={textColorClass} style={textStyle} data-font-size={fontSize}>{wrapped}</p>
         </div>
       </div>
     );
@@ -126,17 +135,24 @@ function renderStyledText(text: string, style: string, scale: number) {
 
   return (
     <div className="px-4 text-center">
-      <p className={textColorClass} style={textStyle}>{text}</p>
+      <p className={textColorClass} style={textStyle} data-font-size={fontSize}>{wrapped}</p>
     </div>
   );
 }
+
+const POSITION_CLASS: Record<OverlayPosition, string> = {
+  top: 'items-start pt-[12%]',
+  center: 'items-center',
+  bottom: 'items-end pb-[18%]',
+};
 
 export default function SegmentPreview({
   thumbnailUrl,
   videoUrl,
   segments,
   style,
-  textScale = 1.0,
+  textScale = 0.5,
+  position = 'center',
   singleBlockText,
 }: SegmentPreviewProps) {
   const [activeIndex, setActiveIndex] = useState(0);
@@ -163,7 +179,10 @@ export default function SegmentPreview({
 
   return (
     <div>
-      <div className="aspect-[9/16] bg-black rounded-2xl overflow-hidden relative border-2 border-border">
+      <div
+        className="aspect-[9/16] bg-black rounded-2xl overflow-hidden relative border-2 border-border"
+        style={{ containerType: 'size' }}
+      >
         {/* Background — video if available, otherwise thumbnail, otherwise gradient */}
         {videoUrl ? (
           <video
@@ -184,8 +203,13 @@ export default function SegmentPreview({
         <div className="absolute inset-0 bg-black/20" />
 
         {/* Text overlay — no transform:scale, font size drives reflow */}
-        <div className="absolute inset-0 flex items-center justify-center">
-          {singleBlockText ? (
+        <div
+          data-testid="overlay-area"
+          className={`absolute inset-0 flex justify-center ${POSITION_CLASS[position]}`}
+        >
+          {singleBlockText && BROLL_BOX_STYLES.has(style) ? (
+            renderStyledText(singleBlockText, style, textScale)
+          ) : singleBlockText ? (
             <div className="bg-black/40 backdrop-blur-[2px] rounded-xl px-4 py-3 mx-3 max-w-[90%]">
               {renderStyledText(singleBlockText, style, textScale)}
             </div>

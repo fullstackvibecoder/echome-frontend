@@ -1,7 +1,16 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { X, Plus } from 'lucide-react';
+import {
+  SEGMENT_DURATION_DEFAULT,
+  SEGMENT_DURATION_MAX,
+  SEGMENT_DURATION_MIN,
+  TOTAL_DURATION_MAX,
+  TOTAL_DURATION_MIN,
+  clampSegmentDuration,
+  totalDuration,
+} from './broll-style-table';
 
 interface ReelSegment {
   text: string;
@@ -17,8 +26,46 @@ interface SegmentEditorProps {
   onModeChange: (mode: 'segments' | 'single') => void;
 }
 
+function formatSeconds(n: number): string {
+  return Number.isInteger(n) ? String(n) : n.toFixed(1);
+}
+
 function wordCount(text: string): number {
   return text.trim() === '' ? 0 : text.trim().split(/\s+/).length;
+}
+
+function DurationInput({
+  value,
+  index,
+  onCommit,
+}: {
+  value: number;
+  index: number;
+  onCommit: (seconds: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      type="number"
+      inputMode="decimal"
+      min={SEGMENT_DURATION_MIN}
+      max={SEGMENT_DURATION_MAX}
+      step={0.5}
+      aria-label={`Seconds for segment ${index + 1}`}
+      value={draft ?? String(value)}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const n = parseFloat(e.target.value);
+        if (Number.isFinite(n) && n >= SEGMENT_DURATION_MIN && n <= SEGMENT_DURATION_MAX) onCommit(n);
+      }}
+      onBlur={(e) => {
+        const n = parseFloat(e.target.value);
+        onCommit(Number.isFinite(n) ? clampSegmentDuration(n) : SEGMENT_DURATION_DEFAULT);
+        setDraft(null);
+      }}
+      className="bg-background border border-border rounded-lg px-2 py-2 text-sm text-foreground w-16 shrink-0"
+    />
+  );
 }
 
 export default function SegmentEditor({
@@ -34,6 +81,10 @@ export default function SegmentEditor({
       i === index ? { ...seg, text } : seg
     );
     onSegmentsChange(updated);
+  };
+
+  const updateSegmentDuration = (index: number, duration: number) => {
+    onSegmentsChange(segments.map((seg, i) => (i === index ? { ...seg, duration } : seg)));
   };
 
   const deleteSegment = (index: number) => {
@@ -100,6 +151,12 @@ export default function SegmentEditor({
                       {wc} / 15
                     </span>
                   </div>
+                  <DurationInput
+                    value={seg.duration}
+                    index={i}
+                    onCommit={(n) => updateSegmentDuration(i, n)}
+                  />
+                  <span className="text-[11px] text-muted-foreground shrink-0">s</span>
                   {segments.length > 2 && (
                     <button
                       type="button"
@@ -114,6 +171,10 @@ export default function SegmentEditor({
               </div>
             );
           })}
+
+          <p className="text-[11px] text-muted-foreground" data-testid="total-length">
+            Total length: {formatSeconds(Math.min(TOTAL_DURATION_MAX, Math.max(TOTAL_DURATION_MIN, totalDuration(segments))))}s
+          </p>
 
           {segments.length < 4 && (
             <button
