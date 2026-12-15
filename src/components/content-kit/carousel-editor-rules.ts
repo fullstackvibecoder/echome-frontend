@@ -173,6 +173,10 @@ export function foldRenderedSlides<S extends FoldableSlide>(
   prev: S[],
   rendered: RenderedSlideInput[],
 ): S[] {
+  // Decided once per response: if any slide carries a photo key the server is
+  // photo-aware, so an absent key on a slide means "no photo". If none does
+  // (older server during a deploy), keep the previous photo fields.
+  const photoAware = rendered.some((r) => 'backgroundImageUrl' in r || 'keptPhotoUrl' in r);
   return rendered.map((r, i) => {
     const base = prev[i];
     const next = {
@@ -184,8 +188,7 @@ export function foldRenderedSlides<S extends FoldableSlide>(
       template: r.template || r.slideType,
       structured: r.structured ?? base?.structured,
     } as S;
-    const hasPhotoKey = 'backgroundImageUrl' in r || 'keptPhotoUrl' in r;
-    if (hasPhotoKey) {
+    if (photoAware) {
       delete next.backgroundImageUrl;
       delete next.keptPhotoUrl;
       if (r.backgroundImageUrl) next.backgroundImageUrl = r.backgroundImageUrl;
@@ -193,4 +196,38 @@ export function foldRenderedSlides<S extends FoldableSlide>(
     }
     return next;
   });
+}
+
+/**
+ * Map one API carousel slide (camel or snake keys) onto the editor's slide
+ * shape. Single place for every host that opens the editor, so a new server
+ * field (like keptPhotoUrl) cannot be dropped by one copy.
+ */
+export function toEditorSlide(s: {
+  slideNumber: number;
+  publicUrl: string;
+  backgroundUrl?: string;
+  background_url?: string;
+  backgroundImageUrl?: string;
+  keptPhotoUrl?: string;
+  text?: string;
+  template?: string;
+  slideType?: string;
+  structured?: unknown;
+}) {
+  return {
+    slideNumber: s.slideNumber,
+    publicUrl: s.publicUrl,
+    backgroundUrl: s.backgroundUrl || s.background_url,
+    // SOURCE photo the slide draws (not the cached two-phase background).
+    backgroundImageUrl: s.backgroundImageUrl,
+    // Photo parked while the template does not draw photos. Never seed edits
+    // from it: that would trigger the photo auto-restyle.
+    keptPhotoUrl: s.keptPhotoUrl,
+    text: s.text || '',
+    template: s.template || s.slideType,
+    // Without structured the modal falls back to the local-only textarea,
+    // where copy edits never PATCH.
+    structured: s.structured,
+  };
 }

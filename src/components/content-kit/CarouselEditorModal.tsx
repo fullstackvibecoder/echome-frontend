@@ -43,7 +43,7 @@ import {
 } from '@/lib/carousel-renderer';
 import { reorderSlides, insertBlankSlide, deleteSlide, isBlankSlide } from '@/lib/carousel-slide-ops';
 
-interface CarouselSlide {
+export interface CarouselSlide {
   slideNumber: number;
   publicUrl: string;
   backgroundUrl?: string;
