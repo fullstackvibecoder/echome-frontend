@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-vi.mock('@/lib/api-client', () => ({ api: { clips: {} } }));
+vi.mock('@/lib/api-client', () => ({ api: { clips: { getCaptions: () => Promise.reject(new Error('offline')) } } }));
 vi.mock('@/components/content-kit/ClipEditorModal', () => ({
   default: ({ clip }: { clip: { title: string } }) => <div data-testid="editor">{clip.title}</div>,
 }));
