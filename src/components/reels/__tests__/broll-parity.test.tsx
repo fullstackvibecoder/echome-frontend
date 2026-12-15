@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import React from 'react';
 import {
   BROLL_FONT_SIZE,
@@ -7,8 +7,13 @@ import {
   DEFAULT_TEXT_SCALE,
   brollFontSizePx,
   brollMaxChars,
+  brollLayout,
+  brollLook,
+  brollHasBox,
   wrapBRollText,
   buildBRollComposeInput,
+  exceedsMaxTotal,
+  MAX_TOTAL_MESSAGE,
 } from '../broll-style-table';
 import SegmentPreview from '../SegmentPreview';
 import SegmentEditor from '../SegmentEditor';
@@ -40,17 +45,85 @@ describe('b-roll style table parity', () => {
     expect(brollFontSizePx('unknown_style', 0.5, 1920)).toBe(56);
   });
 
-  it('computes chars per line from scale', () => {
+  it('computes chars per line from scale, floored at 4', () => {
     expect(brollMaxChars('bold_impact', 0.5)).toBe(16);
     expect(brollMaxChars('bold_impact', 0.25)).toBe(32);
     expect(brollMaxChars('bold_impact', 0.75)).toBe(11);
     expect(brollMaxChars('minimal_clean', 0.75)).toBe(17);
+    expect(brollMaxChars('bold_impact', 100)).toBe(4);
   });
 
-  it('wraps greedily and keeps long words whole', () => {
-    expect(wrapBRollText('one two three four', 8)).toBe('one two\nthree\nfour');
-    expect(wrapBRollText('extraordinarily big', 5)).toBe('extraordinarily\nbig');
-    expect(wrapBRollText('  ', 5)).toBe('');
+  it('floors the font size at 8 and rounds like the export', () => {
+    expect(brollFontSizePx('subtitle_bar', 0.25, 100)).toBe(8);
+    expect(brollFontSizePx('minimal_clean', 0.75, 1920)).toBe(72);
+    expect(brollFontSizePx('story_cards', 0.6, 1920)).toBe(67);
+  });
+});
+
+// Literal expectations copied from running the BE wrapBRollText
+// (echome-platform-v2 src/services/video/broll-composer.ts) on the same input.
+const BE_WRAP_CASES: Array<[string, number, string[]]> = [
+  ['one two three four', 8, ['one two', 'three', 'four']],
+  ['extraordinarily big', 5, ['extraordinarily', 'big']],
+  ['  ', 5, []],
+  ['', 4, []],
+  ['hello  world again', 8, ['hello', 'world', 'again']],
+  ['a b c d e f g h', 3, ['a b', 'c d', 'e f', 'g h']],
+  ['Stop scrolling and listen to this one thing', 16, ['Stop scrolling', 'and listen to', 'this one thing']],
+  ['Your first 90 seconds decide everything about the reel', 22, ['Your first 90 seconds', 'decide everything', 'about the reel']],
+  ['one two three four five six', 11, ['one two', 'three four', 'five six']],
+  ['abc def', 7, ['abc def']],
+  ['abc def', 6, ['abc', 'def']],
+];
+
+describe('wrapBRollText matches the export', () => {
+  it.each(BE_WRAP_CASES)('%j at %i', (text, max, lines) => {
+    expect(wrapBRollText(text, max)).toEqual(lines);
+  });
+});
+
+describe('box, look and layout match the export', () => {
+  it('draws a box for every style except outlined and neon', () => {
+    for (const s of ['bold_impact', 'minimal_clean', 'brand_gradient', 'story_cards', 'subtitle_bar', 'default']) {
+      expect(brollHasBox(s)).toBe(true);
+    }
+    expect(brollHasBox('outlined_stroke')).toBe(false);
+    expect(brollHasBox('neon_glow')).toBe(false);
+  });
+
+  it('mirrors BE colours, weights and stroke', () => {
+    expect(brollLook('subtitle_bar').boxColor).toBe('rgba(0,0,0,0.75)');
+    expect(brollLook('story_cards').boxColor).toBe('rgba(255,255,255,0.92)');
+    expect(brollLook('minimal_clean').boxColor).toBe('rgba(0,0,0,0.35)');
+    expect(brollLook('story_cards').fontColor).toBe('#1a1a1a');
+    expect(brollLook('bold_impact').fontWeight).toBe(800);
+    expect(brollLook('story_cards').fontWeight).toBe(500);
+    expect(brollLook('bold_impact').borderW).toBe(5);
+    expect(brollLook('outlined_stroke').borderW).toBe(5);
+    expect(brollLook('neon_glow').borderW).toBe(3);
+    expect(brollLook('minimal_clean').borderW).toBe(0);
+  });
+
+  it('places the first line like the export (1920 units)', () => {
+    const text = 'Stop scrolling and listen to this one thing'; // 3 lines at 16 chars
+    const top = brollLayout(text, 'bold_impact', 0.5, 'top');
+    expect(top.lines.length).toBe(3);
+    expect(top.lineHeight).toBe(118); // round(84 * 1.4)
+    expect(top.firstTop).toBe(288);
+    expect(top.boxTop).toBe(272);
+    expect(brollLayout(text, 'bold_impact', 0.5, 'bottom').firstTop).toBe(1440);
+    // round(960 - 3 * 118 / 2 + 118 / 2) = 842
+    expect(brollLayout(text, 'bold_impact', 0.5, 'center').firstTop).toBe(842);
+    // one line: round(960 - 118 / 2 + 118 / 2) = 960
+    expect(brollLayout('hi', 'bold_impact', 0.5, 'center').firstTop).toBe(960);
+  });
+
+  it('uses 14 padding for the subtitle bar and none without a box', () => {
+    expect(brollLayout('hi', 'subtitle_bar', 0.5, 'top').pad).toBe(14);
+    expect(brollLayout('hi', 'subtitle_bar', 0.5, 'top').boxTop).toBe(288 - 14);
+    const o = brollLayout('hi', 'outlined_stroke', 0.5, 'top');
+    expect(o.hasBox).toBe(false);
+    expect(o.boxTop).toBe(288);
   });
 });
 
@@ -81,11 +154,18 @@ describe('compose payload', () => {
     expect(input.durationS).toBe(6.5);
   });
 
-  it('keeps the total inside 3 to 90', () => {
+  it('floors the total at 3 and never sends less than the sum', () => {
     const short = buildBRollComposeInput({ ...base, mode: 'segments', segments: [{ text: 'a', duration: 0.5 }, { text: 'b', duration: 0.5 }] });
     expect(short.durationS).toBe(3);
     const long = buildBRollComposeInput({ ...base, mode: 'segments', segments: [1, 2, 3, 4].map((i) => ({ text: `t${i}`, duration: 30 })) });
-    expect(long.durationS).toBe(90);
+    expect(long.durationS).toBe(120);
+  });
+
+  it('flags a total over 90 seconds', () => {
+    const seg = (d: number) => ({ text: 'x', duration: d });
+    expect(exceedsMaxTotal([seg(30), seg(30), seg(30)])).toBe(false);
+    expect(exceedsMaxTotal([seg(30), seg(30), seg(30), seg(0.5)])).toBe(true);
+    expect(exceedsMaxTotal([seg(30), seg(30), seg(30), { text: ' ', duration: 30 }])).toBe(false);
   });
 
   it('single block sends no durations', () => {
@@ -128,26 +208,64 @@ describe('api compose mapping', () => {
 });
 
 describe('SegmentPreview', () => {
-  it('sizes and wraps text from the table', () => {
+  it('sizes and wraps text from the table, with explicit lines', () => {
     render(<SegmentPreview segments={[{ text: 'one two three four five six', duration: 3 }]} style="bold_impact" textScale={0.75} />);
-    const p = screen.getByText(/one two/);
-    expect(p.getAttribute('data-font-size')).toBe('6.5625cqh'); // 84 * 1.5 / 1920 * 100 (jsdom drops cqh)
-    expect(p.style.whiteSpace).toBe('pre-line');
-    expect(p.textContent).toBe('one two\nthree four\nfive six'); // 11 chars per line
+    const block = screen.getByTestId('broll-block');
+    expect(block.getAttribute('data-font-size')).toBe('126'); // round(84 * 1.5)
+    const lines = Array.from(block.querySelectorAll('[data-line]'));
+    expect(lines.map((l) => l.textContent)).toEqual(['one two', 'three four', 'five six']); // 11 chars per line
+    expect((lines[0] as HTMLElement).style.whiteSpace).toBe('pre');
   });
 
-  it('draws the subtitle bar at the requested position', () => {
+  it('places the block by frame position, not flex', () => {
     const { rerender } = render(<SegmentPreview segments={[{ text: 'hello there', duration: 3 }]} style="subtitle_bar" position="bottom" />);
-    expect(screen.getByTestId('overlay-area').className).toContain('items-end');
-    expect(screen.getByText('hello there').parentElement?.className).toContain('bg-black');
+    let block = screen.getByTestId('broll-block');
+    expect(block.style.position).toBe('absolute');
+    expect(block.getAttribute('data-first-top')).toBe('1440');
+    expect(block.getAttribute('data-box-top')).toBe(String(1440 - 14));
+    expect(parseFloat(block.style.top)).toBeCloseTo(((1440 - 14) / 1920) * 100, 3);
     rerender(<SegmentPreview segments={[{ text: 'hello there', duration: 3 }]} style="subtitle_bar" position="top" />);
-    expect(screen.getByTestId('overlay-area').className).toContain('items-start');
+    block = screen.getByTestId('broll-block');
+    expect(block.getAttribute('data-first-top')).toBe('288');
   });
 
-  it('draws one box for a single block in a box style', () => {
-    const { container } = render(<SegmentPreview segments={[]} singleBlockText="hello" style="story_cards" />);
-    expect(container.querySelectorAll('.bg-white\\/95').length).toBe(1);
-    expect(container.querySelectorAll('.bg-black\\/40').length).toBe(0);
+  it('draws one box behind the block for box styles and none for outlined', () => {
+    const { rerender } = render(<SegmentPreview segments={[]} singleBlockText="hello there friend" style="story_cards" />);
+    let block = screen.getByTestId('broll-block');
+    expect(block.getAttribute('data-box')).toBe('true');
+    expect(block.style.backgroundColor).toBe('rgba(255, 255, 255, 0.92)');
+    expect(document.querySelectorAll('[data-testid="broll-block"]').length).toBe(1);
+    rerender(<SegmentPreview segments={[]} singleBlockText="hello there friend" style="outlined_stroke" />);
+    block = screen.getByTestId('broll-block');
+    expect(block.getAttribute('data-box')).toBe('false');
+    expect(block.style.backgroundColor).toBe('');
+  });
+
+  it('adds no wrapper blur or extra box', () => {
+    const { container } = render(<SegmentPreview segments={[{ text: 'hi there', duration: 3 }]} style="bold_impact" />);
+    expect(container.querySelector('[class*="backdrop-blur"]')).toBeNull();
+    expect(container.querySelector('[class*="rounded-md"]')).toBeNull();
+  });
+
+  it('cycles segments by their durations', () => {
+    vi.useFakeTimers();
+    try {
+      render(<SegmentPreview segments={[{ text: 'first', duration: 2 }, { text: 'second', duration: 5 }, { text: 'third', duration: 1 }]} style="bold_impact" />);
+      const shown = () => screen.getByTestId('broll-block').textContent;
+      expect(shown()).toBe('first');
+      act(() => { vi.advanceTimersByTime(1900); });
+      expect(shown()).toBe('first');
+      act(() => { vi.advanceTimersByTime(200); }); // t = 2.1
+      expect(shown()).toBe('second');
+      act(() => { vi.advanceTimersByTime(4800); }); // t = 6.9
+      expect(shown()).toBe('second');
+      act(() => { vi.advanceTimersByTime(300); }); // t = 7.2
+      expect(shown()).toBe('third');
+      act(() => { vi.advanceTimersByTime(1000); }); // t = 8.2 loops back
+      expect(shown()).toBe('first');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -164,6 +282,16 @@ describe('SegmentEditor durations', () => {
   it('shows the total length', () => {
     setup();
     expect(screen.getByTestId('total-length').textContent).toBe('Total length: 6s');
+  });
+
+  it('shows a message and the real total when over 90 seconds', () => {
+    const long = [1, 2, 3, 4].map((i) => ({ text: `t${i}`, duration: 30 }));
+    render(
+      <SegmentEditor segments={long} onSegmentsChange={() => {}} singleBlockText="" onSingleBlockTextChange={() => {}} mode="segments" onModeChange={() => {}} />,
+    );
+    expect(screen.getByTestId('total-length').textContent).toBe('Total length: 120s');
+    expect(screen.getByTestId('total-too-long').textContent).toBe(MAX_TOTAL_MESSAGE);
+    expect(MAX_TOTAL_MESSAGE).toBe('Reels can be up to 90 seconds. Shorten a segment.');
   });
 
   it('has step 0.5 and bounds', () => {

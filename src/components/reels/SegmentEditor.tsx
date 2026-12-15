@@ -6,9 +6,10 @@ import {
   SEGMENT_DURATION_DEFAULT,
   SEGMENT_DURATION_MAX,
   SEGMENT_DURATION_MIN,
-  TOTAL_DURATION_MAX,
+  MAX_TOTAL_MESSAGE,
   TOTAL_DURATION_MIN,
   clampSegmentDuration,
+  exceedsMaxTotal,
   totalDuration,
 } from './broll-style-table';
 
@@ -173,8 +174,13 @@ export default function SegmentEditor({
           })}
 
           <p className="text-[11px] text-muted-foreground" data-testid="total-length">
-            Total length: {formatSeconds(Math.min(TOTAL_DURATION_MAX, Math.max(TOTAL_DURATION_MIN, totalDuration(segments))))}s
+            Total length: {formatSeconds(Math.max(TOTAL_DURATION_MIN, totalDuration(segments)))}s
           </p>
+          {exceedsMaxTotal(segments) && (
+            <p className="text-[12px] text-red-400" role="alert" data-testid="total-too-long">
+              {MAX_TOTAL_MESSAGE}
+            </p>
+          )}
 
           {segments.length < 4 && (
             <button

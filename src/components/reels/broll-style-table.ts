@@ -28,8 +28,44 @@ export const BROLL_MAX_CHARS_PER_LINE: Record<string, number> = {
   default: 22,
 };
 
-/** Styles that draw one box behind the whole text block. */
-export const BROLL_BOX_STYLES = new Set(['brand_gradient', 'story_cards', 'subtitle_bar']);
+/** BE draws a box behind the text block for every style except these two. */
+export const BROLL_NO_BOX_STYLES = new Set(['outlined_stroke', 'neon_glow']);
+export function brollHasBox(style: string): boolean {
+  return !BROLL_NO_BOX_STYLES.has(style);
+}
+
+export interface BRollLook {
+  /** CSS font-family using the app's loaded fonts */
+  fontFamily: string;
+  fontWeight: number;
+  fontColor: string;
+  /** rgba() box colour, from the BE boxColor */
+  boxColor: string;
+  /** Stroke width per 1920 px frame (BE borderW) */
+  borderW: number;
+}
+
+const MONTSERRAT = "var(--font-montserrat), 'Montserrat', sans-serif";
+const INTER = "var(--font-inter), 'Inter', sans-serif";
+const BEBAS = "var(--font-bebas-neue), 'Bebas Neue', sans-serif";
+
+/** Mirror of the BE fontKey, fontColor, boxColor and borderW per style. */
+export const BROLL_LOOK: Record<string, BRollLook> = {
+  bold_impact: { fontFamily: MONTSERRAT, fontWeight: 800, fontColor: '#ffffff', boxColor: 'rgba(0,0,0,0.65)', borderW: 5 },
+  minimal_clean: { fontFamily: INTER, fontWeight: 400, fontColor: '#ffffff', boxColor: 'rgba(0,0,0,0.35)', borderW: 0 },
+  brand_gradient: { fontFamily: MONTSERRAT, fontWeight: 700, fontColor: '#ffffff', boxColor: 'rgba(0,0,0,0.55)', borderW: 0 },
+  story_cards: { fontFamily: MONTSERRAT, fontWeight: 500, fontColor: '#1a1a1a', boxColor: 'rgba(255,255,255,0.92)', borderW: 0 },
+  outlined_stroke: { fontFamily: BEBAS, fontWeight: 400, fontColor: '#ffffff', boxColor: 'rgba(0,0,0,0.6)', borderW: 5 },
+  subtitle_bar: { fontFamily: INTER, fontWeight: 400, fontColor: '#ffffff', boxColor: 'rgba(0,0,0,0.75)', borderW: 0 },
+  neon_glow: { fontFamily: MONTSERRAT, fontWeight: 700, fontColor: '#ffffff', boxColor: 'rgba(0,0,0,0.6)', borderW: 3 },
+  default: { fontFamily: MONTSERRAT, fontWeight: 700, fontColor: '#ffffff', boxColor: 'rgba(0,0,0,0.6)', borderW: 0 },
+};
+
+export function brollLook(style: string): BRollLook {
+  return BROLL_LOOK[style] ?? BROLL_LOOK.default;
+}
+
+export type BRollPosition = 'top' | 'center' | 'bottom';
 
 export const SEGMENT_DURATION_MIN = 0.5;
 export const SEGMENT_DURATION_MAX = 30;
@@ -37,37 +73,78 @@ export const SEGMENT_DURATION_DEFAULT = 3;
 export const TOTAL_DURATION_MIN = 3;
 export const TOTAL_DURATION_MAX = 90;
 
-/** Font size in px for a frame of the given rendered height. */
+/** Font size in px for a frame of the given rendered height (BE: max(8, round(...))). */
 export function brollFontSizePx(style: string, textScale: number, renderedHeight: number): number {
   const base = BROLL_FONT_SIZE[style] ?? BROLL_FONT_SIZE.default;
-  return base * (textScale / DEFAULT_TEXT_SCALE) * (renderedHeight / BROLL_FRAME_HEIGHT);
+  return Math.max(8, Math.round(base * (textScale / DEFAULT_TEXT_SCALE) * (renderedHeight / BROLL_FRAME_HEIGHT)));
 }
 
-/** Font size as a CSS length relative to the preview frame height (cqh). */
-export function brollFontSizeCqh(style: string, textScale: number): string {
-  return `${Math.round(brollFontSizePx(style, textScale, 100) * 10000) / 10000}cqh`;
-}
-
+/** Chars per line (BE: max(4, round(table * 0.5 / textScale))). */
 export function brollMaxChars(style: string, textScale: number): number {
   const base = BROLL_MAX_CHARS_PER_LINE[style] ?? BROLL_MAX_CHARS_PER_LINE.default;
-  return Math.max(1, Math.round((base * DEFAULT_TEXT_SCALE) / textScale));
+  return Math.max(4, Math.round((base * DEFAULT_TEXT_SCALE) / textScale));
 }
 
-/** Greedy word wrap with explicit line breaks. Long words stay whole. */
-export function wrapBRollText(text: string, maxChars: number): string {
-  const words = text.trim().split(/\s+/).filter(Boolean);
+/** Greedy word wrap, same as the BE wrapBRollText: split on single spaces, trim each line. */
+export function wrapBRollText(text: string, maxChars: number): string[] {
+  const words = text.split(' ');
   const lines: string[] = [];
-  let line = '';
+  let current = '';
   for (const word of words) {
-    if (!line) line = word;
-    else if (line.length + 1 + word.length <= maxChars) line += ` ${word}`;
-    else {
-      lines.push(line);
-      line = word;
+    if (current.length + word.length + 1 > maxChars && current.length > 0) {
+      lines.push(current.trim());
+      current = word;
+    } else {
+      current += (current ? ' ' : '') + word;
     }
   }
-  if (line) lines.push(line);
-  return lines.join('\n');
+  if (current.trim()) lines.push(current.trim());
+  return lines;
+}
+
+export const BROLL_LINE_HEIGHT_RATIO = 1.4;
+/** BE text box height for one line is round(fontSize * 1.22). */
+export const BROLL_TEXT_HEIGHT_RATIO = 1.22;
+
+export interface BRollLayout {
+  lines: string[];
+  /** All values below are in 1920 px frame units. */
+  fontSize: number;
+  lineHeight: number;
+  textHeight: number;
+  pad: number;
+  /** Top of the first line */
+  firstTop: number;
+  boxTop: number;
+  boxHeight: number;
+  hasBox: boolean;
+}
+
+/** Where the BE draws the block, in 1920 px frame units. */
+export function brollLayout(text: string, style: string, textScale: number, position: BRollPosition): BRollLayout {
+  const fontSize = brollFontSizePx(style, textScale, BROLL_FRAME_HEIGHT);
+  const lineHeight = Math.round(fontSize * BROLL_LINE_HEIGHT_RATIO);
+  const textHeight = Math.round(fontSize * BROLL_TEXT_HEIGHT_RATIO);
+  const lines = wrapBRollText(text.trim(), brollMaxChars(style, textScale));
+  const n = lines.length;
+  const hasBox = brollHasBox(style);
+  const pad = style === 'subtitle_bar' ? 14 : 16;
+  let firstTop: number;
+  if (position === 'top') firstTop = Math.round(BROLL_FRAME_HEIGHT * 0.15);
+  else if (position === 'bottom') firstTop = Math.round(BROLL_FRAME_HEIGHT * 0.75);
+  else firstTop = Math.round(BROLL_FRAME_HEIGHT / 2 - (n * lineHeight) / 2 + lineHeight / 2);
+  const blockHeight = (n - 1) * lineHeight + textHeight;
+  return {
+    lines,
+    fontSize,
+    lineHeight,
+    textHeight,
+    pad,
+    firstTop,
+    boxTop: hasBox ? firstTop - pad : firstTop,
+    boxHeight: hasBox ? Math.round(blockHeight + pad * 2) : blockHeight,
+    hasBox,
+  };
 }
 
 export function clampSegmentDuration(value: number): number {
@@ -80,6 +157,13 @@ export function totalDuration(segments: Array<{ text: string; duration: number }
     .filter((s) => s.text.trim())
     .reduce((sum, s) => sum + clampSegmentDuration(s.duration), 0);
 }
+
+/** True when the segments add up to more than the 90 s the server accepts. */
+export function exceedsMaxTotal(segments: Array<{ text: string; duration: number }>): boolean {
+  return totalDuration(segments) > TOTAL_DURATION_MAX;
+}
+
+export const MAX_TOTAL_MESSAGE = 'Reels can be up to 90 seconds. Shorten a segment.';
 
 export interface BRollComposeEditorState {
   clipId: string;
@@ -112,6 +196,7 @@ export function buildBRollComposeInput(s: BRollComposeEditorState): ComposeBRoll
       position: 'center',
       duration: clampSegmentDuration(x.duration),
     })),
-    durationS: Math.min(TOTAL_DURATION_MAX, Math.max(TOTAL_DURATION_MIN, total)),
+    // Never smaller than the sum: a shorter total would cut later segments.
+    durationS: Math.max(TOTAL_DURATION_MIN, total),
   };
 }
