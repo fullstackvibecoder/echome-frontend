@@ -125,4 +125,15 @@ describe('ClipEditorModal caption pages', () => {
     await waitFor(() => expect(updateClip).toHaveBeenCalled(), { timeout: 3000 });
     expect(updateClip.mock.calls[0][2].segmentOverrides).toEqual([{ index: 1, text: 'second won' }]);
   });
+  it('persists a position reset as an explicit null, like a drag persists its position', async () => {
+    getCaptions.mockResolvedValue({
+      data: { segments: [], pages: pagesA, pageSettings: settings({ positionXY: { x: 0.3, y: 0.5 } }), editSegments },
+    });
+    open(makeClip({ captionConfig: { positionXY: { x: 0.3, y: 0.5 } } }));
+    fireEvent.click(await screen.findByText('Reset position'));
+    await waitFor(() => expect(updateClip).toHaveBeenCalled(), { timeout: 3000 });
+    expect(updateClip.mock.calls[0][2].captionPositionXY).toBeNull();
+    // The preview and the saved settings agree: no drag position is passed on.
+    expect(playerProps.last?.captionPositionXY).toBeUndefined();
+  });
 });

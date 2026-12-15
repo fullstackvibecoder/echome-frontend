@@ -314,7 +314,7 @@ export default function ClipEditorModal({
   const persistEdits = useCallback(
     (
       overrides: Array<{ index: number; text: string }>,
-      posXY: { x: number; y: number } | undefined,
+      posXY: { x: number; y: number } | null | undefined,
       scale: number | undefined,
     ) => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
@@ -323,7 +323,7 @@ export default function ClipEditorModal({
         try {
           const payload: Parameters<typeof api.clips.updateClip>[2] = {};
           payload.segmentOverrides = overrides;
-          if (posXY) payload.captionPositionXY = posXY;
+          if (posXY !== undefined) payload.captionPositionXY = posXY;
           if (scale !== undefined) payload.captionSizeScale = scale;
           await api.clips.updateClip(uploadId, clip.id, payload);
           setSavedOverrides(overrides);
@@ -407,11 +407,9 @@ export default function ClipEditorModal({
   const handleResetPosition = useCallback(() => {
     setCaptionPositionXY(undefined);
     const overrides = Array.from(segmentEdits.entries()).map(([index, text]) => ({ index, text }));
-    // Persist a clear by sending undefined positionXY — backend will leave
-    // caption_config.positionXY untouched on undefined; if we want to clear
-    // it explicitly we'd need a separate endpoint. For v1, leaving the prior
-    // position in caption_config is fine — the editor state shows the reset.
-    persistEdits(overrides, undefined, captionSizeScale);
+    // A reset persists like a drag does, with an explicit null, so the saved
+    // settings and the preview agree.
+    persistEdits(overrides, null, captionSizeScale);
   }, [segmentEdits, captionSizeScale, persistEdits]);
 
   const handleResetSize = useCallback(() => {

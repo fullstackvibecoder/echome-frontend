@@ -222,6 +222,19 @@ describe('CaptionOverlay word-level looks mirror the burn', () => {
     expect(get('one').style.fontSize).toBe('');
   });
 
+  it('word_by_word uses the page activeIndex, so two words with equal timings cannot swap', () => {
+    const page: CaptionPage = {
+      start: 1,
+      end: 2,
+      activeIndex: 1,
+      lines: [[{ text: 'one', start: 1, end: 2 }, { text: 'two', start: 1, end: 2 }, { text: 'three', start: 1, end: 2 }]],
+    };
+    const { get } = wordsOf('word_by_word', 1.5, page);
+    expect(get('two').style.fontSize).toBe('120%');
+    expect(get('one').style.fontSize).toBe('');
+    expect(get('three').style.fontSize).toBe('');
+  });
+
   it('adds the burn letter spacing to word-level styles only', () => {
     const word = wordsOf('highlight', 0.1).block;
     expect(parseFloat(word.style.letterSpacing)).toBeCloseTo(2);
@@ -295,5 +308,34 @@ describe('CaptionOverlay frame', () => {
     expect(frame.style.top).toBe('164px');
     expect(frame.style.height).toBe('152px');
     expect(frame.contains(wrapperOf(container))).toBe(true);
+  });
+});
+
+describe('CaptionOverlay split view placement mirrors the burn', () => {
+  const placeSplit = (style: Parameters<typeof CaptionOverlay>[0]['style'], position: 'top' | 'center' | 'bottom' | undefined, w: number, h: number) =>
+    wrapperOf(
+      render(
+        <CaptionOverlay segments={segs} pages={pages} currentTime={0.1} isVisible style={style} viewMode="split" position={position} frameHeight={h} frameWidth={w} />,
+      ).container,
+    );
+
+  it('portrait line-level: top 200 and bottom 150 per 1920', () => {
+    expect(parseFloat(placeSplit('modern', 'top', 1080, 1920).style.top)).toBeCloseTo(200);
+    expect(parseFloat(placeSplit('modern', 'bottom', 1080, 1920).style.bottom)).toBeCloseTo(150);
+    expect(parseFloat(placeSplit('modern', 'bottom', 540, 960).style.bottom)).toBeCloseTo(75);
+  });
+
+  it('with no saved position it defaults to bottom like the burn, not the middle', () => {
+    expect(parseFloat(placeSplit('modern', undefined, 1080, 1920).style.bottom)).toBeCloseTo(150);
+  });
+
+  it('word-level styles stay on the seam in the middle', () => {
+    const w = placeSplit('highlight', 'bottom', 1080, 1920);
+    expect(w.style.top).toBe('50%');
+    expect(w.style.bottom).toBe('');
+  });
+
+  it('center is the middle for line-level too', () => {
+    expect(placeSplit('modern', 'center', 1080, 1920).style.top).toBe('50%');
   });
 });
