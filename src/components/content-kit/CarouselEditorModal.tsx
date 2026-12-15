@@ -13,7 +13,7 @@ import {
 import { downloadImage } from '@/lib/download';
 import { showErrorToast } from '@/lib/toast';
 import CarouselFilmstrip from './CarouselFilmstrip';
-import { CarouselStyleEditor } from './CarouselStyleEditor';
+import { CarouselStyleEditor, type RestyledSlide } from './CarouselStyleEditor';
 import { DraggableTextOverlay } from './DraggableTextOverlay';
 import { PhotoPicker } from './PhotoPicker';
 import {
@@ -23,12 +23,14 @@ import {
   canShowPhotoPicker,
   shouldOfferApplyToAll,
   isPhotoRestyleTemplate,
+  mergeEditsIntoSlides,
 } from './carousel-editor-rules';
 import { RedWordPicker } from './RedWordPicker';
 import { PostCaptionBlock } from './PostCaptionBlock';
 import { VisualPostActions } from './VisualPostActions';
 import { CarouselEditorTour } from '@/components/tour/tours/carousel-editor';
 import { api } from '@/lib/api-client';
+import { markBusy } from '@/lib/deploy-version';
 import { toast } from 'sonner';
 import {
   renderSlide,
@@ -119,6 +121,34 @@ const TEMPLATE_TEXT_STYLES: Record<string, {
 // carousel-editor-rules.ts so they're unit-testable without mounting
 // this modal.
 
+/** Seed one slide's edit from a server slide. Used on open and after any
+ *  server rebuild (restyle, enable-drag) so structured copy stays editable. */
+function seedEditFromSlide(s: CarouselSlide): SlideEdit {
+  // Seed redKeyword from any existing **word** marker in the slide text
+  // so AI-chosen emphasis doesn't silently disappear the moment a user
+  // edits anything else. Only applies to cover and last templates per
+  // the design rule. Body slides ignore red emphasis.
+  const isCoverOrLast =
+    s.template === 'branded-overlay-cover' || s.template === 'branded-overlay-last';
+  const markerMatch = isCoverOrLast ? s.text.match(/\*\*(.+?)\*\*/) : null;
+  return {
+    text: s.text,
+    position: { x: 0.5, y: 0.5 },
+    backgroundImageUrl: s.backgroundImageUrl,
+    redKeyword: markerMatch?.[1],
+    structured: s.structured,
+  };
+}
+
+/** Keep every server field; normalize the two that arrive under two names. */
+function normalizeServerSlide(s: RestyledSlide): CarouselSlide {
+  return {
+    ...s,
+    template: s.template || s.slideType,
+    backgroundUrl: s.backgroundUrl || s.background_url,
+  } as CarouselSlide;
+}
+
 export default function CarouselEditorModal({
   open,
   onClose,
@@ -147,8 +177,6 @@ export default function CarouselEditorModal({
   const backdropRef = useRef<HTMLDivElement>(null);
   const previewContainerRef = useRef<HTMLDivElement>(null);
 
-  const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
   // Debounced server re-bake of the displayed/exported PNG (slide.publicUrl).
   // Client canvas preview updates instantly, but the filmstrip thumbnails and
   // the asset that Download/Post/Schedule export are the server-composed
@@ -166,26 +194,94 @@ export default function CarouselEditorModal({
   const rebakeDirty = useRef(false);
   const [rebaking, setRebaking] = useState(false);
 
-  function persistSlides(next: CarouselSlide[]) {
-    if (persistTimer.current) clearTimeout(persistTimer.current);
-    persistTimer.current = setTimeout(() => {
-      api.contentKits
-        .updateCarouselSlides(contentKitId, next as Parameters<typeof api.contentKits.updateCarouselSlides>[1])
-        .catch((err) => console.error('[carousel] failed to persist slide order', err));
-    }, 600);
+  // Latest slides/edits for code that runs later than the render that
+  // created it (queued writes, debounce timers). Structural ops assign these
+  // eagerly so a write built right after an op already sees its result.
+  const slidesRef = useRef<CarouselSlide[]>(initialSlides);
+  const slideSaveTimersRef = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
+
+  // Every carousel write from this modal goes through ONE promise chain so
+  // the server sees them in the order the user made them. Field saves are
+  // keyed by slideNumber and the server renumbers 1..N on a structural
+  // write, so an out-of-order write lands on the wrong slide.
+  const queueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const inFlightWrites = useRef(0);
+  // True while the last thing in the queue is a structural write that has not
+  // started yet; further structural ops then ride along in it (it reads the
+  // latest slides + edits when it starts).
+  const structuralTailRef = useRef(false);
+  const releaseBusyRef = useRef<(() => void) | null>(null);
+
+  // Keep the stale-deploy banner from reloading the page while a save is
+  // waiting on its debounce or on the network.
+  const syncBusy = useCallback(() => {
+    const busy =
+      inFlightWrites.current > 0 || Object.keys(slideSaveTimersRef.current).length > 0;
+    if (busy && !releaseBusyRef.current) {
+      releaseBusyRef.current = markBusy();
+    } else if (!busy && releaseBusyRef.current) {
+      releaseBusyRef.current();
+      releaseBusyRef.current = null;
+    }
+  }, []);
+
+  const cancelPendingFieldSaves = useCallback(() => {
+    for (const t of Object.values(slideSaveTimersRef.current)) clearTimeout(t);
+    slideSaveTimersRef.current = {};
+    syncBusy();
+  }, [syncBusy]);
+
+  const enqueueWrite = useCallback(
+    <T,>(task: () => Promise<T>): Promise<T> => {
+      structuralTailRef.current = false;
+      inFlightWrites.current += 1;
+      syncBusy();
+      const run = queueRef.current.then(task);
+      queueRef.current = run
+        .catch(() => undefined)
+        .finally(() => {
+          inFlightWrites.current -= 1;
+          syncBusy();
+        });
+      return run;
+    },
+    [syncBusy],
+  );
+
+  function enqueueStructuralPersist() {
+    if (structuralTailRef.current) return;
+    enqueueWrite(async () => {
+      // Short wait so a burst of drags/inserts becomes one request. It sits
+      // inside the queue, so no later field save can overtake it.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      structuralTailRef.current = false;
+      const payload = mergeEditsIntoSlides(slidesRef.current, editsRef.current);
+      await api.contentKits.updateCarouselSlides(
+        contentKitId,
+        payload as unknown as Parameters<typeof api.contentKits.updateCarouselSlides>[1],
+      );
+    }).catch((err) => console.error('[carousel] failed to persist slide order', err));
+    structuralTailRef.current = true;
+  }
+
+  function applyStructuralChange(nextSlides: CarouselSlide[], nextEdits: SlideEdit[], nextActive: number) {
+    slidesRef.current = nextSlides;
+    editsRef.current = nextEdits;
+    setSlides(nextSlides);
+    setEdits(nextEdits);
+    setActiveIndex(nextActive);
+    // Unfired field saves are keyed by the old slideNumbers. Their content
+    // rides in the merged payload below, so drop them.
+    cancelPendingFieldSaves();
+    enqueueStructuralPersist();
   }
 
   function handleReorder(from: number, to: number) {
-    const next = reorderSlides(slides, from, to, currentPreset) as CarouselSlide[];
-    setSlides(next);
-    setEdits((prev) => {
-      const copy = [...prev];
-      const [moved] = copy.splice(from, 1);
-      copy.splice(to, 0, moved);
-      return copy;
-    });
-    setActiveIndex(to);
-    persistSlides(next);
+    const next = reorderSlides(slidesRef.current, from, to, currentPreset) as CarouselSlide[];
+    const nextEdits = [...editsRef.current];
+    const [moved] = nextEdits.splice(from, 1);
+    nextEdits.splice(to, 0, moved);
+    applyStructuralChange(next, nextEdits, to);
   }
 
   function handleInsert(index: number) {
@@ -199,39 +295,31 @@ export default function CarouselEditorModal({
         backgroundUrl: '',
         structured: { headline: '', body: '' },
       } as unknown as CarouselSlide);
-    const next = insertBlankSlide(slides, index, makeBlank, currentPreset) as CarouselSlide[];
-    setSlides(next);
-    setEdits((prev) => {
-      const blankEdit: SlideEdit = {
-        text: '',
-        position: { x: 0.5, y: 0.5 },
-        backgroundImageUrl: undefined,
-        redKeyword: undefined,
-        structured: { headline: '', body: '' },
-      };
-      const copy = [...prev];
-      copy.splice(index, 0, blankEdit);
-      return copy;
-    });
-    setActiveIndex(index);
-    persistSlides(next);
+    const next = insertBlankSlide(slidesRef.current, index, makeBlank, currentPreset) as CarouselSlide[];
+    const blankEdit: SlideEdit = {
+      text: '',
+      position: { x: 0.5, y: 0.5 },
+      backgroundImageUrl: undefined,
+      redKeyword: undefined,
+      structured: { headline: '', body: '' },
+    };
+    const nextEdits = [...editsRef.current];
+    nextEdits.splice(index, 0, blankEdit);
+    applyStructuralChange(next, nextEdits, index);
   }
 
   function handleDelete(index: number) {
-    const target = slides[index];
-    if (!isBlankSlide(target)) {
+    const target = slidesRef.current[index];
+    const targetEdit = editsRef.current[index];
+    // Judge "blank" on what the user sees (their edit), not the server copy.
+    if (!isBlankSlide({ ...target, text: targetEdit?.text ?? target.text, structured: targetEdit?.structured ?? target.structured })) {
       const ok = window.confirm('Delete this slide? Its text will be lost.');
       if (!ok) return;
     }
-    const next = deleteSlide(slides, index, currentPreset) as CarouselSlide[];
-    setSlides(next);
-    setEdits((prev) => {
-      const copy = [...prev];
-      copy.splice(index, 1);
-      return copy;
-    });
-    setActiveIndex(Math.min(index, next.length - 1));
-    persistSlides(next);
+    const next = deleteSlide(slidesRef.current, index, currentPreset) as CarouselSlide[];
+    const nextEdits = [...editsRef.current];
+    nextEdits.splice(index, 1);
+    applyStructuralChange(next, nextEdits, Math.min(index, next.length - 1));
   }
 
   const hasBackground = slides.some(s => !!s.backgroundUrl);
@@ -255,22 +343,7 @@ export default function CarouselEditorModal({
 
   useEffect(() => {
     setSlides(initialSlides);
-    setEdits(initialSlides.map((s) => {
-      // Seed redKeyword from any existing **word** marker in the slide text
-      // so AI-chosen emphasis doesn't silently disappear the moment a user
-      // edits anything else. Only applies to cover and last templates per
-      // the design rule. Body slides ignore red emphasis.
-      const isCoverOrLast =
-        s.template === 'branded-overlay-cover' || s.template === 'branded-overlay-last';
-      const markerMatch = isCoverOrLast ? s.text.match(/\*\*(.+?)\*\*/) : null;
-      return {
-        text: s.text,
-        position: { x: 0.5, y: 0.5 },
-        backgroundImageUrl: s.backgroundImageUrl,
-        redKeyword: markerMatch?.[1],
-        structured: s.structured,
-      };
-    }));
+    setEdits(initialSlides.map(seedEditFromSlide));
     // Clamp activeIndex when slides shrink (e.g., post-restyle: original 10
     // branded-overlay → user picks Tweet Card → regenerate returns 5 slides
     // via text-parsing fallback). Without this, activeIndex stays out of
@@ -314,13 +387,37 @@ export default function CarouselEditorModal({
     setEdits((prev) => prev.map((e, i) => (i === index ? { ...e, ...patch } : e)));
   };
 
-  // Debounced PATCH for per-slide structured field edits. 600ms cadence
-  // matches the post-caption pattern; long enough for a fast typist to
-  // finish a thought, short enough that "Saving…" feedback feels real.
-  // Slides keyed by slideNumber since timers are per-slide.
-  const slideSaveTimersRef = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
+  // Debounced PATCH for per-slide edits (structured fields, or the legacy
+  // text box). 600ms cadence matches the post-caption pattern; long enough
+  // for a fast typist to finish a thought, short enough that "Saving…"
+  // feedback feels real. Timers are keyed by slideNumber. A timer that fires
+  // hands its write to the shared queue; structural ops cancel unfired ones.
   const [savingSlide, setSavingSlide] = useState<number | null>(null);
   const [slideSaveError, setSlideSaveError] = useState<string | null>(null);
+
+  const scheduleSlideSave = useCallback(
+    (slideNumber: number, patch: { structured?: StructuredFields; text?: string }) => {
+      const existing = slideSaveTimersRef.current[slideNumber];
+      if (existing) clearTimeout(existing);
+      slideSaveTimersRef.current[slideNumber] = setTimeout(() => {
+        delete slideSaveTimersRef.current[slideNumber];
+        void enqueueWrite(async () => {
+          setSavingSlide(slideNumber);
+          setSlideSaveError(null);
+          try {
+            await api.contentKits.updateSlide(contentKitId, slideNumber, patch);
+          } catch (err) {
+            console.error('Failed to save slide edit', err);
+            setSlideSaveError('Could not save edits. Try again.');
+          } finally {
+            setSavingSlide((curr) => (curr === slideNumber ? null : curr));
+          }
+        });
+      }, 600);
+      syncBusy();
+    },
+    [contentKitId, enqueueWrite, syncBusy],
+  );
 
   const handleStructuredFieldChange = useCallback(
     (slideIndex: number, field: keyof StructuredFields, value: string) => {
@@ -335,35 +432,32 @@ export default function CarouselEditorModal({
       // Re-bake the displayed/exported PNG after the jsonb PATCH settles so
       // the filmstrip + export reflect the copy edit instead of going stale.
       scheduleRebakeRef.current();
-
-      const existing = slideSaveTimersRef.current[slide.slideNumber];
-      if (existing) clearTimeout(existing);
-      slideSaveTimersRef.current[slide.slideNumber] = setTimeout(async () => {
-        setSavingSlide(slide.slideNumber);
-        setSlideSaveError(null);
-        try {
-          await api.contentKits.updateSlide(contentKitId, slide.slideNumber, {
-            structured: merged,
-          });
-        } catch (err) {
-          console.error('Failed to save slide edit', err);
-          setSlideSaveError('Could not save edits. Try again.');
-        } finally {
-          setSavingSlide((curr) => (curr === slide.slideNumber ? null : curr));
-        }
-      }, 600);
+      scheduleSlideSave(slide.slideNumber, { structured: merged });
     },
-    [slides, edits, contentKitId],
+    [slides, edits, scheduleSlideSave],
   );
 
-  // Flush + clear all slide save timers and the persist debounce on unmount
-  // so slow last edits don't leak network calls after the modal closes.
+  // Legacy (non-structured) slides edit one text box. It used to be local
+  // state only, so the edit vanished on refresh.
+  const handleLegacyTextChange = useCallback(
+    (slideIndex: number, value: string) => {
+      const slide = slides[slideIndex];
+      if (!slide) return;
+      updateEdit(slideIndex, { text: value });
+      scheduleSlideSave(slide.slideNumber, { text: value });
+    },
+    [slides, scheduleSlideSave],
+  );
+
+  // Clear all slide save timers on unmount so slow last edits don't leak
+  // network calls after the modal closes, and release the reload guard.
   useEffect(() => {
-    const timers = slideSaveTimersRef.current;
     return () => {
-      for (const t of Object.values(timers)) clearTimeout(t);
-      if (persistTimer.current) clearTimeout(persistTimer.current);
+      for (const t of Object.values(slideSaveTimersRef.current)) clearTimeout(t);
+      slideSaveTimersRef.current = {};
       if (rebakeTimer.current) clearTimeout(rebakeTimer.current);
+      releaseBusyRef.current?.();
+      releaseBusyRef.current = null;
     };
   }, []);
 
@@ -433,6 +527,9 @@ export default function CarouselEditorModal({
   useEffect(() => {
     editsRef.current = edits;
   }, [edits]);
+  useEffect(() => {
+    slidesRef.current = slides;
+  }, [slides]);
 
   // Build the canonical slideOverrides payload from the current edits.
   // Mirrors the handleDownload override shape so the on-edit re-bake and the
@@ -470,7 +567,9 @@ export default function CarouselEditorModal({
     rebakeInFlight.current = true;
     setRebaking(true);
     try {
-      await runComposeOnlyRefresh(overrides);
+      // Queued so it never reads the server before a pending save or
+      // structural write has landed; overrides are rebuilt at send time.
+      await enqueueWrite(() => runComposeOnlyRefresh(buildOverrides()));
     } catch (err) {
       console.error('Failed to refresh carousel preview', err);
     } finally {
@@ -481,7 +580,7 @@ export default function CarouselEditorModal({
         scheduleRebakeRef.current();
       }
     }
-  }, [slides, buildOverrides, runComposeOnlyRefresh]);
+  }, [slides, buildOverrides, runComposeOnlyRefresh, enqueueWrite]);
 
   // Debounced trigger for the server re-bake of slide.publicUrl. Always
   // schedules; runRebake decides eligibility at fire time (canRebake in
@@ -621,18 +720,19 @@ export default function CarouselEditorModal({
     try {
       const response = await api.contentKits.regenerateCarousel(contentKitId, {
         designPreset: (currentPreset as any) || 'auto',
+        // Without overrides the server rebuilds from stored content and the
+        // user's edits are lost.
+        slideOverrides: edits.map((e) => ({ text: e.text, structured: e.structured })),
       });
       if (controller.signal.aborted) return;
       if (response.success && response.data?.carousel?.slides) {
-        const newSlides = response.data.carousel.slides.map((s: any) => ({
-          slideNumber: s.slideNumber,
-          publicUrl: s.publicUrl,
-          backgroundUrl: s.backgroundUrl || s.background_url,
-          text: s.text,
-          template: s.template || s.slideType,
-        }));
+        const newSlides = response.data.carousel.slides.map(normalizeServerSlide);
+        cancelPendingFieldSaves();
+        slidesRef.current = newSlides;
         setSlides(newSlides);
-        setEdits(newSlides.map((s: CarouselSlide) => ({ text: s.text, position: { x: 0.5, y: 0.5 } })));
+        const newEdits = newSlides.map(seedEditFromSlide);
+        editsRef.current = newEdits;
+        setEdits(newEdits);
         onCarouselUpdate();
         if (newSlides.some((s: CarouselSlide) => s.backgroundUrl)) {
           toast.success('Drag text to reposition');
@@ -643,7 +743,7 @@ export default function CarouselEditorModal({
     } finally {
       if (!controller.signal.aborted) setPreparing(false);
     }
-  }, [preparing, hasBackground, contentKitId, currentPreset, onCarouselUpdate]);
+  }, [preparing, hasBackground, contentKitId, currentPreset, onCarouselUpdate, edits, cancelPendingFieldSaves]);
 
   /**
    * Refresh preview for single-pass templates (tweet-style). Calls the
@@ -771,19 +871,16 @@ export default function CarouselEditorModal({
   };
 
   const handleRestyleComplete = (carousel: {
-    slides: Array<{ slideNumber: number; text: string; publicUrl: string; template?: string; backgroundUrl?: string; backgroundImageUrl?: string }>;
+    slides: RestyledSlide[];
     designPreset?: string;
   }) => {
-    const newSlides = carousel.slides.map((s) => ({
-      slideNumber: s.slideNumber, publicUrl: s.publicUrl,
-      backgroundUrl: s.backgroundUrl,
-      backgroundImageUrl: s.backgroundImageUrl,
-      text: s.text, template: s.template,
-    }));
+    const newSlides = carousel.slides.map(normalizeServerSlide);
+    cancelPendingFieldSaves();
+    slidesRef.current = newSlides;
     setSlides(newSlides);
-    setEdits(newSlides.map((s) => ({
-      text: s.text, position: { x: 0.5, y: 0.5 }, backgroundImageUrl: s.backgroundImageUrl,
-    })));
+    const newEdits = newSlides.map(seedEditFromSlide);
+    editsRef.current = newEdits;
+    setEdits(newEdits);
     // Clamp activeIndex so we don't end up out of bounds when the new
     // carousel has fewer slides than the old one (Tweet Card text-parsing
     // gives ~5 slides; original branded-overlay was 10).
@@ -909,9 +1006,8 @@ export default function CarouselEditorModal({
                 When slide.structured exists (branded-overlay templates with
                 LLM-parsed grammar), show per-field inputs that map 1:1 to the
                 renderer's drawing logic. Otherwise fall back to a single
-                textarea for legacy templates. The structured path saves via
-                PATCH on a 600ms debounce; the legacy textarea is local-only
-                until the user triggers a regenerate. */}
+                textarea for legacy templates. Both save via PATCH on a 600ms
+                debounce through the shared write queue. */}
             {activeEdit.structured ? (
               <div data-tour="carousel-editor-text" className="space-y-3">
                 <div className="flex items-center justify-between">
@@ -1018,10 +1114,19 @@ export default function CarouselEditorModal({
               </div>
             ) : (
               <div className="space-y-2">
-                <label className="text-sm font-medium text-foreground">Slide {activeSlide.slideNumber} Text</label>
+                <div className="flex items-center justify-between">
+                  <label className="text-sm font-medium text-foreground">Slide {activeSlide.slideNumber} Text</label>
+                  <span className="text-[11px] text-muted-foreground tabular-nums">
+                    {savingSlide === activeSlide.slideNumber
+                      ? 'Saving…'
+                      : slideSaveError
+                      ? <span className="text-red-500">{slideSaveError}</span>
+                      : 'Saved'}
+                  </span>
+                </div>
                 <textarea
                   value={activeEdit.text}
-                  onChange={(e) => updateEdit(activeIndex, { text: e.target.value })}
+                  onChange={(e) => handleLegacyTextChange(activeIndex, e.target.value)}
                   className="w-full bg-background border border-border rounded-lg px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary-interactive/50 resize-none"
                   rows={3}
                   placeholder="Slide text..."
@@ -1185,7 +1290,10 @@ export default function CarouselEditorModal({
               caption={postCaptionDraft || fallbackCaption || ''}
               mediaUrls={slides.map((s) => s.publicUrl).filter(Boolean)}
               outputKind="carousel"
-              disabledReasons={{ youtube: 'YouTube posting supports vertical video clips, not carousels.' }}
+              disabledReasons={{
+                youtube: 'YouTube posting supports vertical video clips, not carousels.',
+                tiktok: 'TikTok only takes video. Schedule a clip to TikTok instead.',
+              }}
               finalizationRecipe={{
                 kind: 'carousel',
                 kit_id: contentKitId,

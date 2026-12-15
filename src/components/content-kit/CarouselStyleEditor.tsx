@@ -23,10 +23,16 @@ interface CarouselStyleEditorProps {
    *  body slides keep the template look. */
   slideCount: number;
   onRestyleComplete: (carousel: {
-    slides: Array<{ slideNumber: number; text: string; publicUrl: string; template?: string }>;
+    slides: RestyledSlide[];
     designPreset?: string;
   }) => void;
 }
+
+/** A slide as returned by the regenerate endpoint. Carries every server
+ *  field (structured copy, photo URLs) so the editor can keep them. */
+export type RestyledSlide = Awaited<
+  ReturnType<typeof api.contentKits.regenerateCarousel>
+>['data']['carousel']['slides'][number];
 
 const STYLE_OPTIONS: Array<{
   value: CarouselBackgroundMode;
