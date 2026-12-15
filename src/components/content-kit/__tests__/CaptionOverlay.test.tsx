@@ -222,6 +222,13 @@ describe('CaptionOverlay word-level looks mirror the burn', () => {
     expect(get('one').style.fontSize).toBe('');
   });
 
+  it('word_by_word grows the active word line box with the word, like libass grows the line', () => {
+    const { get } = wordsOf('word_by_word', 1.5);
+    // wordsOf renders at frame height 1920: pitch 96 px, active word 120 percent of it.
+    expect(parseFloat(get('beta').style.lineHeight)).toBeCloseTo(96 * 1.2);
+    expect(get('alpha').style.lineHeight).toBe('');
+  });
+
   it('word_by_word uses the page activeIndex, so two words with equal timings cannot swap', () => {
     const page: CaptionPage = {
       start: 1,
