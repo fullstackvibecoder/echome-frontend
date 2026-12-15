@@ -2,13 +2,14 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  BROLL_BOX_STYLES,
-  brollFontSizeCqh,
-  brollMaxChars,
-  wrapBRollText,
+  BROLL_FRAME_HEIGHT,
+  brollLayout,
+  brollLook,
+  clampSegmentDuration,
+  type BRollPosition,
 } from './broll-style-table';
 
-export type OverlayPosition = 'top' | 'center' | 'bottom';
+export type OverlayPosition = BRollPosition;
 
 interface ReelSegment {
   text: string;
@@ -26,125 +27,71 @@ interface SegmentPreviewProps {
   singleBlockText?: string;
 }
 
+/** 1920 px frame units to cqh (the preview frame is the size container). */
+const cqh = (units: number) => `${units / (BROLL_FRAME_HEIGHT / 100)}cqh`;
+
 /**
- * Look per style. Font size and wrapping come from broll-style-table so the
- * preview matches the export; the scale reflows text instead of zooming it.
+ * Draws one overlay the way the export does: one box behind the whole block
+ * (except outlined and neon), explicit lines from the wrap function, and
+ * every length scaled with the frame height. No CSS wrapping, no flex.
  */
-const STYLE_CONFIG: Record<string, {
-  weight: string;
-  uppercase: boolean;
-  leading: string;
-  tracking: string;
-  shadow: string;
-  extras?: React.CSSProperties;
-  wrapperClass?: string;
-}> = {
-  bold_impact: {
-    weight: '800',
-    uppercase: true,
-    leading: '0.95',
-    tracking: '-0.02em',
-    shadow: '0 2px 4px rgba(0,0,0,0.9), 0 4px 16px rgba(0,0,0,0.6)',
-  },
-  minimal_clean: {
-    weight: '300',
-    uppercase: false,
-    leading: '1.3',
-    tracking: '0',
-    shadow: '0 1px 3px rgba(0,0,0,0.8)',
-  },
-  brand_gradient: {
-    weight: '700',
-    uppercase: false,
-    leading: '1.1',
-    tracking: '0',
-    shadow: 'none',
-    wrapperClass: 'inline-block px-5 py-3 rounded-xl bg-gradient-to-r from-[var(--accent)] to-[var(--accent-purple)]',
-    extras: { boxShadow: '0 8px 32px rgba(0,0,0,0.4)' },
-  },
-  story_cards: {
-    weight: '600',
-    uppercase: false,
-    leading: '1.2',
-    tracking: '0',
-    shadow: 'none',
-    wrapperClass: 'bg-white/95 backdrop-blur-md rounded-xl px-4 py-3 shadow-xl mx-3',
-    extras: { color: '#111827' }, // gray-900
-  },
-  outlined_stroke: {
-    weight: '800',
-    uppercase: true,
-    leading: '0.95',
-    tracking: '-0.02em',
-    shadow: '0 2px 8px rgba(0,0,0,0.6)',
-    extras: { color: 'transparent', WebkitTextStroke: '2px white' },
-  },
-  subtitle_bar: {
-    weight: '600',
-    uppercase: false,
-    leading: '1.25',
-    tracking: '0',
-    shadow: 'none',
-    wrapperClass: 'inline-block bg-black/70 rounded-md px-3 py-2',
-  },
-  neon_glow: {
-    weight: '700',
-    uppercase: true,
-    leading: '0.95',
-    tracking: '0.05em',
-    shadow: '0 0 10px #00D4FF, 0 0 20px #00D4FF, 0 0 40px #00D4FF, 0 0 80px #0077AA',
-  },
-};
-
-const DEFAULT_CONFIG = {
-  weight: '700',
-  uppercase: false,
-  leading: '1.1',
-  tracking: '0',
-  shadow: '0 2px 8px rgba(0,0,0,0.8)',
-};
-
-function renderStyledText(text: string, style: string, scale: number) {
-  const config = STYLE_CONFIG[style] || DEFAULT_CONFIG;
-  const fontSize = brollFontSizeCqh(style, scale);
-  const wrapped = wrapBRollText(text, brollMaxChars(style, scale));
+function renderBlock(text: string, style: string, scale: number, position: OverlayPosition) {
+  const look = brollLook(style);
+  const layout = brollLayout(text, style, scale, position);
+  const neon = style === 'neon_glow';
 
   const textStyle: React.CSSProperties = {
-    fontSize,
-    fontWeight: config.weight,
-    lineHeight: config.leading,
-    letterSpacing: config.tracking,
-    textShadow: config.shadow !== 'none' ? config.shadow : undefined,
-    textTransform: config.uppercase ? 'uppercase' : undefined,
-    whiteSpace: 'pre-line' as const,
-    textAlign: 'center' as const,
-    ...config.extras,
+    fontFamily: look.fontFamily,
+    fontWeight: look.fontWeight,
+    fontSize: cqh(layout.fontSize),
+    color: look.fontColor,
+    lineHeight: cqh(layout.textHeight),
+    textAlign: 'center',
+    whiteSpace: 'pre',
   };
+  if (look.borderW > 0) {
+    // The export draws borderW outside the glyph; a centred stroke needs twice that.
+    textStyle.WebkitTextStroke = `${cqh(look.borderW * 2)} ${neon ? 'rgba(167,139,250,0.7)' : '#000'}`;
+    textStyle.paintOrder = 'stroke fill';
+  }
+  if (neon) textStyle.textShadow = `${cqh(2)} ${cqh(2)} 0 rgba(167,139,250,0.9)`;
 
-  const textColorClass = config.extras?.color ? '' : 'text-white';
-
-  if (config.wrapperClass) {
-    return (
-      <div className="px-4 text-center">
-        <div className={config.wrapperClass} style={config.extras}>
-          <p className={textColorClass} style={textStyle} data-font-size={fontSize}>{wrapped}</p>
-        </div>
-      </div>
-    );
+  const blockStyle: React.CSSProperties = {
+    position: 'absolute',
+    left: '50%',
+    top: `${(layout.boxTop / BROLL_FRAME_HEIGHT) * 100}%`,
+    transform: 'translateX(-50%)',
+    width: 'max-content',
+    maxWidth: cqh(1080),
+    boxSizing: 'border-box',
+  };
+  if (layout.hasBox) {
+    blockStyle.padding = cqh(layout.pad);
+    blockStyle.height = cqh(layout.boxHeight);
+    blockStyle.backgroundColor = look.boxColor;
   }
 
   return (
-    <div className="px-4 text-center">
-      <p className={textColorClass} style={textStyle} data-font-size={fontSize}>{wrapped}</p>
+    <div
+      data-testid="broll-block"
+      data-font-size={layout.fontSize}
+      data-box-top={layout.boxTop}
+      data-first-top={layout.firstTop}
+      data-box={layout.hasBox ? 'true' : 'false'}
+      style={blockStyle}
+    >
+      {layout.lines.map((line, i) => (
+        <div
+          key={i}
+          data-line=""
+          style={{ ...textStyle, height: cqh(i === layout.lines.length - 1 ? layout.textHeight : layout.lineHeight) }}
+        >
+          {line}
+        </div>
+      ))}
     </div>
   );
 }
-
-const POSITION_CLASS: Record<OverlayPosition, string> = {
-  top: 'items-start pt-[12%]',
-  center: 'items-center',
-  bottom: 'items-end pb-[18%]',
-};
 
 export default function SegmentPreview({
   thumbnailUrl,
@@ -166,7 +113,7 @@ export default function SegmentPreview({
     if (singleBlockText || segments.length === 0) return;
 
     const safeIdx = activeIndex < segments.length ? activeIndex : 0;
-    const durationMs = (segments[safeIdx]?.duration || 3) * 1000;
+    const durationMs = clampSegmentDuration(segments[safeIdx]?.duration ?? 3) * 1000;
 
     const timer = setInterval(() => {
       setActiveIndex((prev) => (prev + 1) % segments.length);
@@ -199,35 +146,25 @@ export default function SegmentPreview({
           <div className="absolute inset-0 bg-gradient-to-b from-gray-800 to-gray-950" />
         )}
 
-        {/* Dark overlay */}
-        <div className="absolute inset-0 bg-black/20" />
-
-        {/* Text overlay — no transform:scale, font size drives reflow */}
-        <div
-          data-testid="overlay-area"
-          className={`absolute inset-0 flex justify-center ${POSITION_CLASS[position]}`}
-        >
-          {singleBlockText && BROLL_BOX_STYLES.has(style) ? (
-            renderStyledText(singleBlockText, style, textScale)
-          ) : singleBlockText ? (
-            <div className="bg-black/40 backdrop-blur-[2px] rounded-xl px-4 py-3 mx-3 max-w-[90%]">
-              {renderStyledText(singleBlockText, style, textScale)}
-            </div>
+        {/* Text overlay: absolutely placed in frame units, like the export */}
+        <div data-testid="overlay-area" className="absolute inset-0">
+          {singleBlockText ? (
+            renderBlock(singleBlockText, style, textScale, position)
           ) : segments.length > 0 ? (
             <div
               key={`${safeIndex}-${segments[safeIndex]?.text}`}
-              className="w-full"
+              className="absolute inset-0"
               style={{ animation: 'segFadeIn 300ms ease-in' }}
             >
-              {renderStyledText(segments[safeIndex].text, style, textScale)}
+              {renderBlock(segments[safeIndex].text, style, textScale, position)}
             </div>
           ) : null}
         </div>
 
         <style>{`
           @keyframes segFadeIn {
-            from { opacity: 0; transform: translateY(4px); }
-            to { opacity: 1; transform: translateY(0); }
+            from { opacity: 0; }
+            to { opacity: 1; }
           }
         `}</style>
       </div>

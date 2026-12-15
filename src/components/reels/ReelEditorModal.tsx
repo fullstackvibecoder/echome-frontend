@@ -10,7 +10,7 @@ import { PostCaptionBlock } from '@/components/content-kit/PostCaptionBlock';
 import { VisualPostActions } from '@/components/content-kit/VisualPostActions';
 import { youtubeShortBlockReason } from '@/components/scheduling/youtube-short-eligibility';
 import type { TextOverlayStyleId } from '@/types';
-import { buildBRollComposeInput, clampSegmentDuration } from './broll-style-table';
+import { buildBRollComposeInput, clampSegmentDuration, exceedsMaxTotal } from './broll-style-table';
 
 interface BRollClip {
   id: string;
@@ -277,8 +277,10 @@ export default function ReelEditorModal({
   };
 
   // ---- Generate / render ----
+  const tooLong = mode === 'segments' && exceedsMaxTotal(segments);
+
   const handleGenerate = async () => {
-    if (!selectedClipId) return;
+    if (!selectedClipId || tooLong) return;
     setRendering(true);
     setError(null);
     setOutputUrl(null);
@@ -562,6 +564,7 @@ export default function ReelEditorModal({
                           setOutputUrl(null);
                           handleGenerate();
                         }}
+                        disabled={tooLong}
                         className="flex items-center justify-center gap-2 rounded-lg border border-border bg-background px-4 py-2.5 text-sm font-medium text-foreground hover:bg-card transition-colors"
                       >
                         <RefreshCw className="h-4 w-4" />
@@ -587,7 +590,7 @@ export default function ReelEditorModal({
                         setOutputUrl(null);
                         handleGenerate();
                       }}
-                      disabled={rendering || !selectedClipId}
+                      disabled={rendering || !selectedClipId || tooLong}
                       className="w-full flex items-center justify-center gap-2 rounded-lg bg-primary-interactive px-4 py-2.5 text-sm font-medium text-white hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {rendering ? (
