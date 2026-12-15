@@ -19,6 +19,7 @@ import { VideoPlayer, type VideoPlayerHandle } from './VideoPlayer';
 import { CaptionStylePopover } from './CaptionStylePopover';
 import type { CaptionStylePreset } from '@/lib/caption-parser';
 import type { CaptionSegment } from '@/lib/caption-parser';
+import type { CaptionPagesByStyle } from '@/lib/caption-geometry';
 import { PostCaptionBlock } from './PostCaptionBlock';
 import { VisualPostActions } from './VisualPostActions';
 import { youtubeShortBlockReason } from '@/components/scheduling/youtube-short-eligibility';
@@ -225,6 +226,32 @@ export default function ClipEditorModal({
   // own on-screen captions (FUL-49: double captions). Drives the preview,
   // the main download, and the posting recipe.
   const [addCaptions, setAddCaptions] = useState(true);
+  // The exact screens the export burns, per style. Absent on an old server.
+  const [pagesFor, setPagesFor] = useState<{ clipId: string; pages: CaptionPagesByStyle | null } | null>(null);
+  const serverPages = pagesFor?.clipId === clip.id ? pagesFor.pages : null;
+  useEffect(() => {
+    if (!open || clip.captionsBurnedIn) return;
+    let live = true;
+    api.clips
+      .getCaptions(uploadId, clip.id)
+      .then((r) => {
+        if (live) setPagesFor({ clipId: clip.id, pages: r?.data?.pages ?? null });
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [open, uploadId, clip.id, clip.captionsBurnedIn]);
+  // Pages describe the saved export. Use them only when the preview shows the
+  // same thing: no unsaved typo edits, no local trim, and the cleaned timeline
+  // when the clip was auto-cleaned.
+  const savedOverrides = clip.captionConfig?.segmentOverrides ?? [];
+  const hasUnsavedEdits =
+    segmentEdits.size !== savedOverrides.length ||
+    savedOverrides.some((o) => segmentEdits.get(o.index) !== o.text);
+  const pagesMatchPreview =
+    !trimOverride && !hasUnsavedEdits && (!clip.autoCleanApplied || useCleanedCaptions);
+  const captionPages = pagesMatchPreview ? serverPages?.[captionStyle] : undefined;
   const canBurnCaptions = !clip.captionsBurnedIn && captionSegments.length > 0;
   const showCaptionOverlay = canBurnCaptions && addCaptions;
 
@@ -390,6 +417,7 @@ export default function ClipEditorModal({
                   showControls
                   duration={effectiveDuration}
                   captionSegments={showCaptionOverlay ? captionSegments : undefined}
+                  captionPages={showCaptionOverlay ? captionPages : undefined}
                   captionStyle={captionStyle}
                   captionsEnabled={showCaptionOverlay}
                   captionPositionXY={captionPositionXY}

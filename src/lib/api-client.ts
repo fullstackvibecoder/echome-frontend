@@ -3,6 +3,7 @@
  * Axios-based client for backend communication
  */
 
+import type { CaptionPagesByStyle } from '@/lib/caption-geometry';
 import axios, { AxiosInstance } from 'axios';
 import { supabase } from './supabase';
 import { uploadFileInParts } from './r2-multipart-upload';
@@ -2514,6 +2515,25 @@ export const api = {
       return response.data as {
         success: boolean;
         data: ClipTrimStatus;
+      };
+    },
+
+    /**
+     * Caption text for a clip as the export burns it. `pages` (when the
+     * server sends it) are the exact screens per caption style; older
+     * servers omit it and the editor falls back to its own segments.
+     */
+    getCaptions: async (uploadId: string, clipId: string) => {
+      const response = await apiClient.get(`/clips/${uploadId}/clips/${clipId}/captions`);
+      return response.data as {
+        success: boolean;
+        data: {
+          segments: Array<{ text: string; start: number; end: number; words?: Array<{ word: string; start: number; end: number }> }>;
+          captionStyle?: string;
+          captionUrl?: string | null;
+          captionsBurnedIn?: boolean;
+          pages?: CaptionPagesByStyle;
+        };
       };
     },
 
