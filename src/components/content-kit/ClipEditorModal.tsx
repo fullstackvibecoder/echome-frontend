@@ -14,6 +14,7 @@ import { selectClipVideoSrc } from './clip-video-src';
 import { clipPlayDuration } from './clip-duration';
 import { ClipCleanBanner } from './ClipCleanBanner';
 import { ClipTrimControls } from './ClipTrimControls';
+import { originalIndexFor, segmentsFromOriginal } from './original-timeline';
 import { formatDuration } from '@/lib/content-kit-utils';
 import { VideoPlayer, type VideoPlayerHandle } from './VideoPlayer';
 import { CaptionStylePopover } from './CaptionStylePopover';
@@ -222,11 +223,22 @@ export default function ClipEditorModal({
   const [capsFor, setCapsFor] = useState<{
     clipId: string;
     saveCount: number;
+    /** Which trim the lists were fetched for (counts applied trims). */
+    trimCount: number;
+    /** GET `segments`: the original video's timeline. */
+    segments: Array<{ text: string; start: number; end: number; words?: Array<{ word: string; start: number; end: number }> }> | null;
     pages: CaptionPagesByStyle | null;
     pageSettings: CaptionPageSettings | null;
     editSegments: Array<{ start: number; end: number; text: string }> | null;
   } | null>(null);
-  const serverEdit = capsFor?.clipId === clip.id && !trimOverride ? capsFor.editSegments : null;
+  // Counts applied trims. The lists are fetched again after each one; only
+  // lists fetched after the latest trim describe the trimmed clip.
+  const [trimCount, setTrimCount] = useState(0);
+  const capsFresh = capsFor?.clipId === clip.id && capsFor.trimCount === trimCount;
+  const serverEdit = capsFresh ? capsFor.editSegments : null;
+  // The typo list is the one saved fixes index into: no fix is saved while a
+  // trim has changed it and the new list has not arrived.
+  const typoListStale = trimCount > 0 && !capsFresh;
   const baseSegments = useMemo(
     () =>
       serverEdit && serverEdit.length > 0
@@ -242,6 +254,32 @@ export default function ClipEditorModal({
     });
   }, [baseSegments, segmentEdits]);
 
+  // "Show original" plays the uncleaned video: the overlay and the line seeks
+  // use the original timeline (GET `segments`). The typo list keeps baseSegments.
+  const originalView = !!clip.autoCleanApplied && !!clip.cleanedUrl && showOriginal && !trimOverride && !playingSplit;
+  const originalSegments = useMemo(
+    () => (originalView && capsFresh && capsFor?.segments?.length ? segmentsFromOriginal(capsFor.segments) : null),
+    [originalView, capsFresh, capsFor],
+  );
+  // For each typo line, the original segment it matches (null outside the original view).
+  const originalIdx = useMemo(
+    () => (originalSegments ? baseSegments.map((_, i) => originalIndexFor(i, baseSegments, originalSegments)) : null),
+    [originalSegments, baseSegments],
+  );
+  const overlaySegments = useMemo(() => {
+    if (!originalSegments || !originalIdx) return captionSegments;
+    const out = originalSegments.map((seg) => ({ ...seg }));
+    segmentEdits.forEach((text, i) => {
+      const j = originalIdx[i];
+      if (j !== undefined && j >= 0 && out[j]) out[j] = { ...out[j], text };
+    });
+    return out;
+  }, [originalSegments, originalIdx, captionSegments, segmentEdits]);
+  /** Where a typo line seeks the player: its own start, or on the original timeline in that view. */
+  const seekTimeFor = (i: number, fallback: number) => {
+    const j = originalIdx?.[i];
+    return originalSegments && j !== undefined && j >= 0 ? originalSegments[j].start : fallback;
+  };
   // Determine video source: split view, then cleaned-vs-original (see selectClipVideoSrc),
   // then an applied trim (which replaces whichever of those was showing).
   const hasSplitScreen = !!(clip as unknown as Record<string, unknown>).splitScreenUrl;
@@ -274,16 +312,26 @@ export default function ClipEditorModal({
         setCapsFor({
           clipId: clip.id,
           saveCount,
+          trimCount,
+          segments: r?.data?.segments ?? null,
           pages: r?.data?.pages ?? null,
           pageSettings: r?.data?.pageSettings ?? null,
           editSegments: r?.data?.editSegments ?? null,
         });
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!live) return;
+        // A failed refetch after a trim leaves no list for the trimmed clip.
+        setCapsFor((prev) =>
+          prev && prev.clipId === clip.id && prev.trimCount === trimCount
+            ? prev
+            : { clipId: clip.id, saveCount, trimCount, segments: null, pages: null, pageSettings: null, editSegments: null },
+        );
+      });
     return () => {
       live = false;
     };
-  }, [open, uploadId, clip.id, clip.captionsBurnedIn, saveCount]);
+  }, [open, uploadId, clip.id, clip.captionsBurnedIn, saveCount, trimCount]);
   // Pages describe the saved export. Use them only when the preview shows the
   // same thing: the settings they were built for equal the current ones, no
   // unsaved typo edits, no local trim, the cleaned timeline when the clip was
@@ -294,9 +342,9 @@ export default function ClipEditorModal({
   const pagesFresh = capsFor?.clipId === clip.id && capsFor.saveCount === saveCount;
   const pagesMatchPreview =
     pagesFresh &&
-    !trimOverride &&
+    capsFresh &&
     !hasUnsavedEdits &&
-    (!clip.autoCleanApplied || useCleanedCaptions) &&
+    (!clip.autoCleanApplied || useCleanedCaptions || !!trimOverride) &&
     pageSettingsMatch(capsFor?.pageSettings, {
       sizeScale: captionSizeScale,
       positionXY: captionPositionXY,
@@ -311,24 +359,37 @@ export default function ClipEditorModal({
   // text/position/size fire many state updates; debounce so we PATCH once
   // after the user pauses.
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Fields waiting for the debounce. Edits made inside the window merge here
+  // instead of replacing each other, so a reset is never dropped by the next
+  // edit. A reset position is an explicit null.
+  const pendingRef = useRef<{
+    overrides?: Array<{ index: number; text: string }>;
+    posXY?: { x: number; y: number } | null;
+    scale?: number;
+  }>({});
   const persistEdits = useCallback(
-    (
-      overrides: Array<{ index: number; text: string }>,
-      posXY: { x: number; y: number } | null | undefined,
-      scale: number | undefined,
-    ) => {
+    (patch: {
+      overrides?: Array<{ index: number; text: string }>;
+      posXY?: { x: number; y: number } | null;
+      scale?: number;
+    }) => {
+      pendingRef.current = { ...pendingRef.current, ...patch };
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(async () => {
+        const pending = pendingRef.current;
+        pendingRef.current = {};
         setSaving(true);
         try {
           const payload: Parameters<typeof api.clips.updateClip>[2] = {};
-          payload.segmentOverrides = overrides;
-          if (posXY !== undefined) payload.captionPositionXY = posXY;
-          if (scale !== undefined) payload.captionSizeScale = scale;
+          if (pending.overrides !== undefined) payload.segmentOverrides = pending.overrides;
+          if (pending.posXY !== undefined) payload.captionPositionXY = pending.posXY;
+          if (pending.scale !== undefined) payload.captionSizeScale = pending.scale;
           await api.clips.updateClip(uploadId, clip.id, payload);
-          setSavedOverrides(overrides);
+          if (pending.overrides !== undefined) setSavedOverrides(pending.overrides);
           setSaveCount((n) => n + 1);
         } catch (err) {
+          // Keep what failed to save, unless a newer edit already replaced it.
+          pendingRef.current = { ...pending, ...pendingRef.current };
           console.error('Failed to save caption edits', err);
         } finally {
           setSaving(false);
@@ -376,9 +437,8 @@ export default function ClipEditorModal({
 
   const handlePositionDragChange = useCallback((pos: { x: number; y: number }) => {
     setCaptionPositionXY(pos);
-    const overrides = Array.from(segmentEdits.entries()).map(([index, text]) => ({ index, text }));
-    persistEdits(overrides, pos, captionSizeScale);
-  }, [segmentEdits, persistEdits, captionSizeScale]);
+    persistEdits({ posXY: pos });
+  }, [persistEdits]);
 
   // Resize is independent from drag — never touches positionXY. Movement of
   // the corner handle in CaptionOverlay calls this with the new clamped
@@ -386,11 +446,11 @@ export default function ClipEditorModal({
   // caption_config JSONB merge.
   const handleSizeChange = useCallback((scale: number) => {
     setCaptionSizeScale(scale);
-    const overrides = Array.from(segmentEdits.entries()).map(([index, text]) => ({ index, text }));
-    persistEdits(overrides, captionPositionXY, scale);
-  }, [segmentEdits, persistEdits, captionPositionXY]);
+    persistEdits({ scale });
+  }, [persistEdits]);
 
   const handleSegmentTextChange = useCallback((index: number, text: string) => {
+    if (typoListStale) return;
     setSegmentEdits(prev => {
       const next = new Map(prev);
       const original = baseSegments[index]?.text ?? '';
@@ -399,26 +459,45 @@ export default function ClipEditorModal({
       if (text === original) next.delete(index);
       else next.set(index, text);
       const overrides = Array.from(next.entries()).map(([i, t]) => ({ index: i, text: t }));
-      persistEdits(overrides, captionPositionXY, captionSizeScale);
+      persistEdits({ overrides });
       return next;
     });
-  }, [baseSegments, captionPositionXY, captionSizeScale, persistEdits]);
+  }, [baseSegments, persistEdits, typoListStale]);
 
   const handleResetPosition = useCallback(() => {
     setCaptionPositionXY(undefined);
-    const overrides = Array.from(segmentEdits.entries()).map(([index, text]) => ({ index, text }));
     // A reset persists like a drag does, with an explicit null, so the saved
     // settings and the preview agree.
-    persistEdits(overrides, null, captionSizeScale);
-  }, [segmentEdits, captionSizeScale, persistEdits]);
+    persistEdits({ posXY: null });
+  }, [persistEdits]);
 
   const handleResetSize = useCallback(() => {
     setCaptionSizeScale(undefined);
-    const overrides = Array.from(segmentEdits.entries()).map(([index, text]) => ({ index, text }));
     // Sending sizeScale=1 explicitly clears the override at burn time —
     // buildPositionPrefix omits \fscx when sizeScale is 1.
-    persistEdits(overrides, captionPositionXY, 1);
-  }, [segmentEdits, captionPositionXY, persistEdits]);
+    persistEdits({ scale: 1 });
+  }, [persistEdits]);
+
+  // A trim changes the list saved typo fixes index into. The server remaps the
+  // saved fixes, so take them back from it (an empty PATCH returns the clip) and
+  // drop any fix still waiting to be saved against the old list. The captions
+  // are fetched again through trimCount.
+  const handleTrimApplied = useCallback(
+    (media: { url: string; thumbnailUrl: string | null }, bounds: { startTime: number; endTime: number }) => {
+      setTrimOverride({ media, startTime: bounds.startTime, endTime: bounds.endTime });
+      pendingRef.current = { ...pendingRef.current, overrides: undefined };
+      setTrimCount((n) => n + 1);
+      api.clips
+        .updateClip(uploadId, clip.id, {})
+        .then((r) => {
+          const saved = r?.data?.clip?.captionConfig?.segmentOverrides ?? [];
+          setSavedOverrides(saved);
+          setSegmentEdits(new Map(saved.map((o) => [o.index, o.text])));
+        })
+        .catch(() => {});
+    },
+    [uploadId, clip.id],
+  );
 
   // Flush pending debounced saves on unmount so a quick close doesn't lose edits.
   useEffect(() => {
@@ -468,7 +547,7 @@ export default function ClipEditorModal({
                   aspectRatio={aspectRatio}
                   showControls
                   duration={effectiveDuration}
-                  captionSegments={showCaptionOverlay ? captionSegments : undefined}
+                  captionSegments={showCaptionOverlay ? overlaySegments : undefined}
                   captionPages={showCaptionOverlay ? captionPages : undefined}
                   captionStyle={captionStyle}
                   captionPosition={clip.captionPosition}
@@ -501,9 +580,7 @@ export default function ClipEditorModal({
                 isTrimmed={trimOverride ? true : !!clip.isTrimmed}
                 trimStatus={clip.trimStatus ?? 'idle'}
                 videoRef={trimVideoElRef}
-                onTrimApplied={(media, bounds) => {
-                  setTrimOverride({ media, startTime: bounds.startTime, endTime: bounds.endTime });
-                }}
+                onTrimApplied={handleTrimApplied}
               />
               )}
             </div>
@@ -673,11 +750,11 @@ export default function ClipEditorModal({
                       <div key={i} className="flex gap-2 text-xs items-center">
                         <button
                           type="button"
-                          onClick={() => playerRef.current?.seekTo(seg.start, { play: true })}
+                          onClick={() => playerRef.current?.seekTo(seekTimeFor(i, seg.start), { play: true })}
                           className="text-muted-foreground hover:text-foreground font-mono shrink-0 w-12 text-right tabular-nums cursor-pointer transition-colors"
                           title="Jump to this moment in the preview"
                         >
-                          {formatDuration(seg.start)}
+                          {formatDuration(seekTimeFor(i, seg.start))}
                         </button>
                         {clip.captionsBurnedIn ? (
                           <span className="text-foreground/80 flex-1">{seg.text}</span>
@@ -686,8 +763,9 @@ export default function ClipEditorModal({
                             type="text"
                             value={seg.text}
                             onChange={(e) => handleSegmentTextChange(i, e.target.value)}
-                            onFocus={() => playerRef.current?.seekTo(seg.start)}
-                            onClick={() => playerRef.current?.seekTo(seg.start)}
+                            disabled={typoListStale}
+                            onFocus={() => playerRef.current?.seekTo(seekTimeFor(i, seg.start))}
+                            onClick={() => playerRef.current?.seekTo(seekTimeFor(i, seg.start))}
                             className={`flex-1 bg-transparent border-b border-transparent hover:border-border focus:border-primary-interactive focus:outline-none text-foreground/90 transition-colors px-1 py-0.5 ${
                               isEdited ? 'text-accent' : ''
                             }`}
