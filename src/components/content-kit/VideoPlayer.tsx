@@ -10,7 +10,7 @@
 import { useState, useRef, useEffect, useCallback, forwardRef, useImperativeHandle } from 'react';
 import { formatDuration } from '@/lib/content-kit-utils';
 import { CaptionOverlay } from './CaptionOverlay';
-import type { CaptionPage } from '@/lib/caption-geometry';
+import { containRect, type CaptionPage } from '@/lib/caption-geometry';
 import { CaptionSegment, CaptionStylePreset } from '@/lib/caption-parser';
 
 type AspectRatio = '16:9' | '9:16' | '1:1';
@@ -92,6 +92,22 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const [currentTime, setCurrentTime] = useState(0);
   const [videoDuration, setVideoDuration] = useState(duration || 0);
   const [showOverlay, setShowOverlay] = useState(true);
+  // Where the video content really sits (object-fit contain) so captions are
+  // placed against the picture, not the box around it.
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  const [natural, setNatural] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = playerContainerRef.current;
+    if (!el) return;
+    const read = () => setBox({ w: el.clientWidth, h: el.clientHeight });
+    read();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const frameRect =
+    box.w > 0 && natural.w > 0 ? containRect(box.w, box.h, natural.w, natural.h) : undefined;
 
   // High-precision time tracking for caption sync
   // Updates at ~30fps (every other rAF frame) to balance smoothness with performance.
@@ -143,6 +159,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     setShowOverlay(true);
     setCurrentTime(0);
     setVideoDuration(duration || 0);
+    setNatural({ w: 0, h: 0 });
 
     const video = videoRef.current;
     if (video) {
@@ -155,7 +172,10 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     if (!video) return;
 
     const handleTimeUpdate = () => setCurrentTime(video.currentTime);
-    const handleLoadedMetadata = () => setVideoDuration(video.duration);
+    const handleLoadedMetadata = () => {
+      setVideoDuration(video.duration);
+      setNatural({ w: video.videoWidth, h: video.videoHeight });
+    };
     const handlePlay = () => {
       setIsPlaying(true);
       setShowOverlay(false);
@@ -270,6 +290,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
           onPositionChange={onCaptionPositionChange}
           onSizeChange={onCaptionSizeChange}
           containerRef={playerContainerRef}
+          frameRect={frameRect}
         />
       )}
 

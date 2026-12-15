@@ -35,8 +35,10 @@ describe('ClipCaptionLayer', () => {
     const spy = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(1280);
     const { container } = render(<ClipCaptionLayer clip={{ captions: segs }} currentTime={1} />);
     const block = container.querySelector('[data-tour="clip-editor-caption"] > div') as HTMLElement;
-    // modern is 72 per 1920: at 1280 tall that is exactly 48, whatever the width
-    expect(parseFloat(block.style.fontSize)).toBeCloseTo(48);
+    // modern is 72 per 1920: at 1280 tall the burn's line is exactly 48 px, whatever the
+    // width, and the CSS em is that times the Montserrat ratio
+    expect(parseFloat(block.style.lineHeight)).toBeCloseTo(48);
+    expect(parseFloat(block.style.fontSize)).toBeCloseTo(48 * 0.6402);
     spy.mockRestore();
   });
 
