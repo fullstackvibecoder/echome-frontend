@@ -9,6 +9,8 @@
 export interface FanoutFailure {
   platform: string;
   error: string;
+  /** Set by the backend when the platform was refused before any row was made. */
+  refused?: boolean;
 }
 
 const PLATFORM_LABELS: Record<string, string> = {
@@ -38,6 +40,8 @@ const NON_REFUSAL_PREFIXES = ['Failed to', 'The post was sent'];
 export function isRefusal(f: FanoutFailure): boolean {
   const msg = (f.error ?? '').trim();
   if (!msg) return false;
+  if (f.refused === true) return true;
+  // Fallback for backends that predate the `refused` flag.
   return !NON_REFUSAL_PREFIXES.some((p) => msg.startsWith(p));
 }
 

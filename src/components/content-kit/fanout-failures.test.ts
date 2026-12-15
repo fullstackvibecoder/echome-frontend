@@ -37,4 +37,12 @@ describe('buildFanoutFailureMessage', () => {
     expect(msg).toContain('TikTok: TikTok only takes video.');
     expect(msg).toContain('Failed: x. See the calendar to retry.');
   });
+
+  it('trusts the refused flag even when the text starts with "Failed to"', () => {
+    const msg = buildFanoutFailureMessage('Scheduled', 2, [
+      { platform: 'youtube', error: 'Failed to fit: YouTube Shorts must be 3 minutes or less', refused: true },
+    ]);
+    expect(msg).toBe('Scheduled 1 of 2 platforms. YouTube: Failed to fit: YouTube Shorts must be 3 minutes or less.');
+    expect(msg).not.toContain('calendar');
+  });
 });
