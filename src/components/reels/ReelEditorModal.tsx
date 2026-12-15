@@ -176,8 +176,14 @@ export default function ReelEditorModal({
         if (overlays && overlays.length >= 2) {
           loadedMode = 'segments';
           // No per-segment length saved (older project): the export split the total equally.
-          const savedTotal = reelProject.generatedContent?.durationS;
-          const equalShare = typeof savedTotal === 'number' && savedTotal > 0 ? savedTotal / overlays.length : 3;
+          // Projects saved before durationS existed only have the rendered length.
+          const savedDuration = reelProject.generatedContent?.durationS;
+          const savedTotal = typeof savedDuration === 'number' && savedDuration > 0
+            ? savedDuration
+            : typeof reelProject.outputDurationMs === 'number' ? reelProject.outputDurationMs / 1000 : undefined;
+          const equalShare = clampSegmentDuration(
+            typeof savedTotal === 'number' && savedTotal > 0 ? savedTotal / overlays.length : 3,
+          );
           const next = overlays.map((o: any) => ({
             text: o.text || '',
             duration: clampSegmentDuration(typeof o.duration === 'number' ? o.duration : equalShare),

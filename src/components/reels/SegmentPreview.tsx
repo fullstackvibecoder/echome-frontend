@@ -6,6 +6,7 @@ import {
   BROLL_GLYPH_TOP_OFFSET_EM,
   brollLayout,
   brollLook,
+  defaultBRollPosition,
   previewDurations,
   type BRollPosition,
 } from './broll-style-table';
@@ -102,9 +103,10 @@ export default function SegmentPreview({
   segments,
   style,
   textScale = 0.5,
-  position = 'center',
+  position: positionProp,
   singleBlockText,
 }: SegmentPreviewProps) {
+  const position = positionProp ?? defaultBRollPosition(style);
   const [activeIndex, setActiveIndex] = useState(0);
 
   const jumpToSegment = useCallback((index: number) => {
