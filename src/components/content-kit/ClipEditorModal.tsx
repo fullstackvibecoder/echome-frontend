@@ -19,7 +19,7 @@ import { VideoPlayer, type VideoPlayerHandle } from './VideoPlayer';
 import { CaptionStylePopover } from './CaptionStylePopover';
 import type { CaptionStylePreset } from '@/lib/caption-parser';
 import type { CaptionSegment } from '@/lib/caption-parser';
-import type { CaptionPagesByStyle } from '@/lib/caption-geometry';
+import { pageSettingsMatch, type CaptionPageSettings, type CaptionPagesByStyle } from '@/lib/caption-geometry';
 import { PostCaptionBlock } from './PostCaptionBlock';
 import { VisualPostActions } from './VisualPostActions';
 import { youtubeShortBlockReason } from '@/components/scheduling/youtube-short-eligibility';
@@ -97,6 +97,23 @@ function buildCaptionSegments(clip: VideoClip, useCleaned = false): CaptionSegme
 
     return { text: trimmed, start, end, words };
   }).filter(Boolean) as CaptionSegment[];
+}
+
+/**
+ * Segments from the server's editSegments: the exact list saved typo fixes
+ * index into. Words are spread evenly, the same as the transcript fallback.
+ */
+function segmentsFromEdit(list: Array<{ start: number; end: number; text: string }>): CaptionSegment[] {
+  return list.map((e) => {
+    const texts = e.text.trim().split(/\s+/).filter(Boolean);
+    const step = texts.length > 0 ? (e.end - e.start) / texts.length : 0;
+    return {
+      text: e.text,
+      start: e.start,
+      end: e.end,
+      words: texts.map((word, i) => ({ word, start: e.start + i * step, end: e.start + (i + 1) * step })),
+    };
+  });
 }
 
 const FORMAT_LABELS: Record<string, string> = {
@@ -200,9 +217,22 @@ export default function ClipEditorModal({
   // (see selectClipVideoSrc) unless split view, the original, or a trim is shown.
   const playingSplit = viewMode === 'split' && !!(clip as unknown as Record<string, unknown>).splitScreenUrl;
   const useCleanedCaptions = !!clip.autoCleanApplied && !!clip.cleanedUrl && !showOriginal && !trimOverride && !playingSplit;
+  // The server says which list a saved typo fix lands on; use it when present
+  // so the fix hits the segment the export changes. Old servers: our own split.
+  const [capsFor, setCapsFor] = useState<{
+    clipId: string;
+    saveCount: number;
+    pages: CaptionPagesByStyle | null;
+    pageSettings: CaptionPageSettings | null;
+    editSegments: Array<{ start: number; end: number; text: string }> | null;
+  } | null>(null);
+  const serverEdit = capsFor?.clipId === clip.id && !trimOverride ? capsFor.editSegments : null;
   const baseSegments = useMemo(
-    () => buildCaptionSegments(trimOverride ? { ...clip, duration: effectiveDuration } : clip, useCleanedCaptions),
-    [clip, trimOverride, effectiveDuration, useCleanedCaptions],
+    () =>
+      serverEdit && serverEdit.length > 0
+        ? segmentsFromEdit(serverEdit)
+        : buildCaptionSegments(trimOverride ? { ...clip, duration: effectiveDuration } : clip, useCleanedCaptions),
+    [clip, trimOverride, effectiveDuration, useCleanedCaptions, serverEdit],
   );
   const captionSegments = useMemo(() => {
     if (segmentEdits.size === 0) return baseSegments;
@@ -217,6 +247,7 @@ export default function ClipEditorModal({
   const hasSplitScreen = !!(clip as unknown as Record<string, unknown>).splitScreenUrl;
   const cleanedAvailable = !!clip.autoCleanApplied && !!clip.cleanedUrl;
   const videoSrc = trimOverride?.media.url ?? selectClipVideoSrc(clip, viewMode, showOriginal);
+  // The player frame follows the clip's real shape, not a fixed 9:16 box.
   const aspectRatio = FORMAT_TO_ASPECT[clip.format] || '9:16';
   const youtubeDisabledReasons = (() => {
     const reason = youtubeShortBlockReason(effectiveDuration, aspectRatio);
@@ -226,32 +257,52 @@ export default function ClipEditorModal({
   // own on-screen captions (FUL-49: double captions). Drives the preview,
   // the main download, and the posting recipe.
   const [addCaptions, setAddCaptions] = useState(true);
-  // The exact screens the export burns, per style. Absent on an old server.
-  const [pagesFor, setPagesFor] = useState<{ clipId: string; pages: CaptionPagesByStyle | null } | null>(null);
-  const serverPages = pagesFor?.clipId === clip.id ? pagesFor.pages : null;
+  // Counts successful saves. The pages are fetched again after each one, and
+  // only pages fetched after the latest save are shown.
+  const [saveCount, setSaveCount] = useState(0);
+  // What the server last accepted as typo fixes (props go stale after a save).
+  const [savedOverrides, setSavedOverrides] = useState<Array<{ index: number; text: string }>>(
+    clip.captionConfig?.segmentOverrides ?? [],
+  );
   useEffect(() => {
     if (!open || clip.captionsBurnedIn) return;
     let live = true;
     api.clips
       .getCaptions(uploadId, clip.id)
       .then((r) => {
-        if (live) setPagesFor({ clipId: clip.id, pages: r?.data?.pages ?? null });
+        if (!live) return;
+        setCapsFor({
+          clipId: clip.id,
+          saveCount,
+          pages: r?.data?.pages ?? null,
+          pageSettings: r?.data?.pageSettings ?? null,
+          editSegments: r?.data?.editSegments ?? null,
+        });
       })
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [open, uploadId, clip.id, clip.captionsBurnedIn]);
+  }, [open, uploadId, clip.id, clip.captionsBurnedIn, saveCount]);
   // Pages describe the saved export. Use them only when the preview shows the
-  // same thing: no unsaved typo edits, no local trim, and the cleaned timeline
-  // when the clip was auto-cleaned.
-  const savedOverrides = clip.captionConfig?.segmentOverrides ?? [];
+  // same thing: the settings they were built for equal the current ones, no
+  // unsaved typo edits, no local trim, the cleaned timeline when the clip was
+  // auto-cleaned, and they were fetched after the latest save.
   const hasUnsavedEdits =
     segmentEdits.size !== savedOverrides.length ||
     savedOverrides.some((o) => segmentEdits.get(o.index) !== o.text);
+  const pagesFresh = capsFor?.clipId === clip.id && capsFor.saveCount === saveCount;
   const pagesMatchPreview =
-    !trimOverride && !hasUnsavedEdits && (!clip.autoCleanApplied || useCleanedCaptions);
-  const captionPages = pagesMatchPreview ? serverPages?.[captionStyle] : undefined;
+    pagesFresh &&
+    !trimOverride &&
+    !hasUnsavedEdits &&
+    (!clip.autoCleanApplied || useCleanedCaptions) &&
+    pageSettingsMatch(capsFor?.pageSettings, {
+      sizeScale: captionSizeScale,
+      positionXY: captionPositionXY,
+      captionPosition: clip.captionPosition,
+    });
+  const captionPages = pagesMatchPreview ? capsFor?.pages?.[captionStyle] : undefined;
   const canBurnCaptions = !clip.captionsBurnedIn && captionSegments.length > 0;
   const showCaptionOverlay = canBurnCaptions && addCaptions;
 
@@ -275,6 +326,8 @@ export default function ClipEditorModal({
           if (posXY) payload.captionPositionXY = posXY;
           if (scale !== undefined) payload.captionSizeScale = scale;
           await api.clips.updateClip(uploadId, clip.id, payload);
+          setSavedOverrides(overrides);
+          setSaveCount((n) => n + 1);
         } catch (err) {
           console.error('Failed to save caption edits', err);
         } finally {
@@ -308,6 +361,7 @@ export default function ClipEditorModal({
     setSaving(true);
     try {
       await api.clips.updateClip(uploadId, clip.id, { captionStyle: style });
+      setSaveCount((n) => n + 1);
     } catch (err) {
       console.error('Failed to save caption style', err);
     } finally {
@@ -413,12 +467,14 @@ export default function ClipEditorModal({
                   key={`${viewMode}-${videoSrc}`}
                   src={videoSrc}
                   poster={viewMode === 'split' ? undefined : effectiveThumbnailUrl}
-                  aspectRatio="9:16"
+                  aspectRatio={aspectRatio}
                   showControls
                   duration={effectiveDuration}
                   captionSegments={showCaptionOverlay ? captionSegments : undefined}
                   captionPages={showCaptionOverlay ? captionPages : undefined}
                   captionStyle={captionStyle}
+                  captionPosition={clip.captionPosition}
+                  viewMode={viewMode}
                   captionsEnabled={showCaptionOverlay}
                   captionPositionXY={captionPositionXY}
                   captionSizeScale={captionSizeScale}

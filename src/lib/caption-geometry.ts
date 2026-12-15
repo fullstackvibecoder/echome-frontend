@@ -1,4 +1,4 @@
-import type { CaptionStylePreset } from '@/lib/caption-parser';
+import { isWordLevelStyle, type CaptionStylePreset } from '@/lib/caption-parser';
 
 /**
  * Caption geometry, mirrored from the backend burn table
@@ -65,6 +65,93 @@ export function captionOutlinePx(style: CaptionStylePreset, frameHeight: number,
   };
 }
 
+/**
+ * libass sets the ASS Fontsize to the font's ascent + descent height, CSS
+ * sets the em. Preview em = captionPx(size) * ratio; the line pitch stays
+ * captionPx(size). Ratios are em / (ascent + descent) of the bundled fonts.
+ */
+export type CaptionFontFamily = 'inter' | 'montserrat' | 'bebas';
+
+export const FONT_EM_RATIO: Record<CaptionFontFamily, number> = {
+  inter: 0.8265,
+  montserrat: 0.6402,
+  bebas: 0.7692,
+};
+
+export const CAPTION_FONT_FAMILY: Record<CaptionStylePreset, CaptionFontFamily> = {
+  modern: 'montserrat',
+  classic: 'inter',
+  bold: 'bebas',
+  minimal: 'inter',
+  highlight: 'montserrat',
+  karaoke: 'montserrat',
+  underline: 'montserrat',
+  word_by_word: 'montserrat',
+};
+
+/** CSS font size (em) in px for a style: the burn's line height times the family ratio. */
+export function captionEmPx(style: CaptionStylePreset, frameHeight: number, sizeScale = 1): number {
+  return captionFontPx(style, frameHeight, sizeScale) * FONT_EM_RATIO[CAPTION_FONT_FAMILY[style]];
+}
+
+/** Word-level styles burn with 2 px of letter spacing per 1920 px of frame height. */
+export const CAPTION_WORD_SPACING = 2;
+
+/** Side margins of the burn (ASS MarginL/R 20) on a 1080 px wide portrait frame or a 1920 px wide landscape one. */
+export const CAPTION_SIDE_MARGIN = 20;
+
+export type CaptionOrientation = 'portrait' | 'landscape';
+export type CaptionPlacementPosition = 'top' | 'center' | 'bottom';
+
+/** Portrait when taller than wide; square and landscape share the landscape rules like the burn. */
+export function captionOrientation(frameWidth: number, frameHeight: number): CaptionOrientation {
+  return frameHeight > frameWidth ? 'portrait' : 'landscape';
+}
+
+/** Landscape margin per style (the preset marginV in the burn), per 1920 px of frame height. */
+export const CAPTION_LANDSCAPE_MARGIN: Record<CaptionStylePreset, number> = {
+  modern: 350,
+  classic: 120,
+  bold: 400,
+  minimal: 120,
+  highlight: 350,
+  karaoke: 350,
+  underline: 350,
+  word_by_word: 350,
+};
+
+/**
+ * Where the burn puts the caption block. `center` is the vertical middle of
+ * the frame for every style and orientation. `margin` is per 1920 px of frame
+ * height, measured from the frame edge named by `anchor`.
+ */
+export function captionPlacement(
+  style: CaptionStylePreset,
+  position: CaptionPlacementPosition,
+  orientation: CaptionOrientation,
+): { anchor: 'top' | 'middle' | 'bottom'; margin: number } {
+  if (position === 'center') return { anchor: 'middle', margin: 0 };
+  if (orientation === 'portrait') {
+    if (position === 'top') return { anchor: 'top', margin: isWordLevelStyle(style) ? 350 : 100 };
+    return { anchor: 'bottom', margin: CAPTION_PORTRAIT_BOTTOM_MARGIN };
+  }
+  return { anchor: position === 'top' ? 'top' : 'bottom', margin: CAPTION_LANDSCAPE_MARGIN[style] };
+}
+
+/** The rectangle a video fills inside its box with object-fit: contain. */
+export function containRect(
+  boxW: number,
+  boxH: number,
+  videoW: number,
+  videoH: number,
+): { left: number; top: number; width: number; height: number } {
+  if (!(boxW > 0 && boxH > 0 && videoW > 0 && videoH > 0)) return { left: 0, top: 0, width: boxW, height: boxH };
+  const scale = Math.min(boxW / videoW, boxH / videoH);
+  const width = videoW * scale;
+  const height = videoH * scale;
+  return { left: (boxW - width) / 2, top: (boxH - height) / 2, width, height };
+}
+
 /** Bottom margin as a fraction of the frame height. */
 export const CAPTION_BOTTOM_MARGIN_RATIO = CAPTION_PORTRAIT_BOTTOM_MARGIN / CAPTION_FRAME_HEIGHT;
 
@@ -83,6 +170,35 @@ export interface CaptionPage {
   lines: CaptionPageWord[][];
 }
 export type CaptionPagesByStyle = Partial<Record<CaptionStylePreset, CaptionPage[]>>;
+
+/** The caption settings the server built `pages` for (GET captions `pageSettings`). */
+export interface CaptionPageSettings {
+  sizeScale: number;
+  positionXY: { x: number; y: number } | null;
+  captionPosition: CaptionPlacementPosition;
+}
+
+/**
+ * True when the saved pages describe what the editor is showing: same size,
+ * same drag position, same placement. No settings from the server (an old
+ * server) only matches the defaults.
+ */
+export function pageSettingsMatch(
+  saved: CaptionPageSettings | null | undefined,
+  current: { sizeScale?: number; positionXY?: { x: number; y: number } | null; captionPosition?: CaptionPlacementPosition | null },
+): boolean {
+  const cur = {
+    sizeScale: current.sizeScale ?? 1,
+    positionXY: current.positionXY ?? null,
+    captionPosition: current.captionPosition ?? 'bottom',
+  };
+  const base: CaptionPageSettings = saved ?? { sizeScale: 1, positionXY: null, captionPosition: 'bottom' };
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.005;
+  if (!near(base.sizeScale, cur.sizeScale)) return false;
+  if (base.captionPosition !== cur.captionPosition) return false;
+  if (!base.positionXY || !cur.positionXY) return !base.positionXY && !cur.positionXY;
+  return near(base.positionXY.x, cur.positionXY.x) && near(base.positionXY.y, cur.positionXY.y);
+}
 
 /** The page on screen at time t: start <= t < end. Gaps and the time after the last page show nothing. */
 export function getActivePage(pages: CaptionPage[], t: number): CaptionPage | null {

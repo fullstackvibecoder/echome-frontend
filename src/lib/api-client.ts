@@ -3,7 +3,7 @@
  * Axios-based client for backend communication
  */
 
-import type { CaptionPagesByStyle } from '@/lib/caption-geometry';
+import type { CaptionPageSettings, CaptionPagesByStyle } from '@/lib/caption-geometry';
 import axios, { AxiosInstance } from 'axios';
 import { supabase } from './supabase';
 import { uploadFileInParts } from './r2-multipart-upload';
@@ -2533,6 +2533,10 @@ export const api = {
           captionUrl?: string | null;
           captionsBurnedIn?: boolean;
           pages?: CaptionPagesByStyle;
+          /** The settings `pages` were built for (size, drag position, placement). */
+          pageSettings?: CaptionPageSettings;
+          /** The exact list saved typo overrides index into (original text), in index order. */
+          editSegments?: Array<{ start: number; end: number; text: string }>;
         };
       };
     },

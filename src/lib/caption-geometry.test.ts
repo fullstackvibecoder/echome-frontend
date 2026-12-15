@@ -6,8 +6,13 @@ import {
   captionOutlinePx,
   CAPTION_FRAME_HEIGHT,
   CAPTION_PORTRAIT_BOTTOM_MARGIN,
+  captionEmPx,
   captionFontPx,
+  captionPlacement,
   captionPx,
+  containRect,
+  pageSettingsMatch,
+  FONT_EM_RATIO,
   getActivePage,
   getActivePageWordIndex,
   type CaptionPage,
@@ -104,5 +109,62 @@ describe('getActivePageWordIndex', () => {
     expect(getActivePageWordIndex(gap, 0.1)).toBe(0);
     expect(getActivePageWordIndex(gap, 1.5)).toBe(0);
     expect(getActivePageWordIndex(gap, 2.2)).toBe(1);
+  });
+});
+
+describe('font em ratio', () => {
+  it('turns the burn line height into a CSS em per family', () => {
+    expect(FONT_EM_RATIO).toEqual({ inter: 0.8265, montserrat: 0.6402, bebas: 0.7692 });
+    expect(captionEmPx('classic', 1920)).toBeCloseTo(56 * 0.8265);
+    expect(captionEmPx('bold', 1920)).toBeCloseTo(88 * 0.7692);
+    expect(captionEmPx('word_by_word', 960, 2)).toBeCloseTo(96 * 0.6402);
+  });
+});
+
+describe('captionPlacement', () => {
+  it('portrait: bottom 350, top 100 for line-level and 350 for word-level', () => {
+    expect(captionPlacement('modern', 'bottom', 'portrait')).toEqual({ anchor: 'bottom', margin: 350 });
+    expect(captionPlacement('classic', 'bottom', 'portrait')).toEqual({ anchor: 'bottom', margin: 350 });
+    expect(captionPlacement('modern', 'top', 'portrait')).toEqual({ anchor: 'top', margin: 100 });
+    expect(captionPlacement('karaoke', 'top', 'portrait')).toEqual({ anchor: 'top', margin: 350 });
+  });
+  it('landscape: the per-style margin for top and bottom', () => {
+    expect(captionPlacement('classic', 'bottom', 'landscape')).toEqual({ anchor: 'bottom', margin: 120 });
+    expect(captionPlacement('bold', 'top', 'landscape')).toEqual({ anchor: 'top', margin: 400 });
+  });
+  it('center is the middle with no margin, everywhere', () => {
+    for (const style of Object.keys(FIXTURE.fontSize) as Array<keyof typeof FIXTURE.fontSize>) {
+      for (const o of ['portrait', 'landscape'] as const) {
+        expect(captionPlacement(style, 'center', o)).toEqual({ anchor: 'middle', margin: 0 });
+      }
+    }
+  });
+});
+
+describe('containRect', () => {
+  it('letterboxes a landscape video in a portrait box and fills a matching one', () => {
+    expect(containRect(270, 480, 1920, 1080)).toEqual({ left: 0, top: (480 - 151.875) / 2, width: 270, height: 151.875 });
+    expect(containRect(270, 480, 1080, 1920)).toEqual({ left: 0, top: 0, width: 270, height: 480 });
+  });
+  it('uses the whole box until the video size is known', () => {
+    expect(containRect(270, 480, 0, 0)).toEqual({ left: 0, top: 0, width: 270, height: 480 });
+  });
+});
+
+describe('pageSettingsMatch', () => {
+  const saved = { sizeScale: 1.3, positionXY: { x: 0.3, y: 0.6 }, captionPosition: 'bottom' as const };
+  it('matches the same size, position and placement', () => {
+    expect(pageSettingsMatch(saved, { sizeScale: 1.3, positionXY: { x: 0.3, y: 0.6 }, captionPosition: 'bottom' })).toBe(true);
+  });
+  it('rejects a different size, a moved caption, or a different placement', () => {
+    expect(pageSettingsMatch(saved, { sizeScale: 1, positionXY: { x: 0.3, y: 0.6 } })).toBe(false);
+    expect(pageSettingsMatch(saved, { sizeScale: 1.3, positionXY: { x: 0.5, y: 0.6 } })).toBe(false);
+    expect(pageSettingsMatch(saved, { sizeScale: 1.3, positionXY: null })).toBe(false);
+    expect(pageSettingsMatch({ ...saved, positionXY: null }, { sizeScale: 1.3, captionPosition: 'top' })).toBe(false);
+  });
+  it('treats missing values as the defaults, and an old server as defaults', () => {
+    expect(pageSettingsMatch({ sizeScale: 1, positionXY: null, captionPosition: 'bottom' }, {})).toBe(true);
+    expect(pageSettingsMatch(null, {})).toBe(true);
+    expect(pageSettingsMatch(null, { sizeScale: 1.5 })).toBe(false);
   });
 });

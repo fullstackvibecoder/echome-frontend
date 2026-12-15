@@ -13,29 +13,44 @@ function wrapperOf(container: HTMLElement) {
 }
 
 describe('CaptionOverlay geometry', () => {
+  // libass sizes the line by ascent + descent, CSS sizes the em: em = line pitch * family ratio.
   it.each([
     [1920, 72],
     [1280, 48],
     [640, 24],
-  ])('modern font at frame height %i is %i px', (h, px) => {
+  ])('modern at frame height %i keeps a %i px line pitch and a Montserrat-sized em', (h, pitch) => {
     const { container } = render(
       <CaptionOverlay segments={segs} currentTime={1} isVisible style="modern" viewMode="single" frameHeight={h} />,
     );
-    expect(parseFloat(blockOf(container).style.fontSize)).toBeCloseTo(px);
+    expect(parseFloat(blockOf(container).style.lineHeight)).toBeCloseTo(pitch);
+    expect(parseFloat(blockOf(container).style.fontSize)).toBeCloseTo(pitch * 0.6402);
+  });
+
+  it.each([
+    ['classic', 56, 0.8265],
+    ['minimal', 52, 0.8265],
+    ['bold', 88, 0.7692],
+    ['highlight', 96, 0.6402],
+  ] as const)('%s em is the burn size times its family ratio', (style, size, ratio) => {
+    const { container } = render(
+      <CaptionOverlay segments={segs} currentTime={1} isVisible style={style} viewMode="single" frameHeight={1920} />,
+    );
+    expect(parseFloat(blockOf(container).style.fontSize)).toBeCloseTo(size * ratio);
+    expect(parseFloat(blockOf(container).style.lineHeight)).toBeCloseTo(size);
   });
 
   it('multiplies sizeScale on top of the frame scale', () => {
     const { container } = render(
       <CaptionOverlay segments={segs} currentTime={1} isVisible style="modern" viewMode="single" frameHeight={1280} sizeScale={1.5} />,
     );
-    expect(parseFloat(blockOf(container).style.fontSize)).toBeCloseTo(72);
+    expect(parseFloat(blockOf(container).style.lineHeight)).toBeCloseTo(72);
   });
 
-  it('sits at the fixture bottom margin ratio', () => {
+  it('sits at the fixture bottom margin ratio of the frame', () => {
     const { container } = render(
       <CaptionOverlay segments={segs} currentTime={1} isVisible style="modern" viewMode="single" frameHeight={640} />,
     );
-    expect(parseFloat(wrapperOf(container).style.bottom)).toBeCloseTo((350 / 1920) * 100);
+    expect(parseFloat(wrapperOf(container).style.bottom)).toBeCloseTo((350 * 640) / 1920);
   });
 
   it('draws classic as one square box with the fixture padding and opacity', () => {
@@ -46,7 +61,7 @@ describe('CaptionOverlay geometry', () => {
     expect(b.style.backgroundColor).toBe('rgba(0, 0, 0, 0.75)');
     expect(b.style.padding).toBe('11px 37px');
     expect(b.style.borderRadius).toBe('');
-    expect(b.style.fontSize).toBe('56px');
+    expect(parseFloat(b.style.lineHeight)).toBe(56);
   });
 });
 
@@ -77,18 +92,6 @@ describe('CaptionOverlay pages', () => {
     expect(lineTexts(at(2))).toEqual(['delta']);
     expect(at(4).querySelector('[data-tour="clip-editor-caption"]')).toBeNull();
     expect(at(9).querySelector('[data-tour="clip-editor-caption"]')).toBeNull();
-  });
-
-  it('word-level styles the active word within the page', () => {
-    const { container } = render(
-      <CaptionOverlay segments={segs} pages={pages} currentTime={0.6} isVisible style="word_by_word" viewMode="single" frameHeight={640} />,
-    );
-    const words = Array.from(blockOf(container).querySelectorAll('span')) as HTMLElement[];
-    const byText = (t: string) => words.find((w) => w.textContent === t)!;
-    expect(byText('beta').style.color).toBe('rgb(255, 255, 0)');
-    expect(byText('alpha').style.color).toBe('rgb(255, 255, 255)');
-    expect(byText('gamma').style.opacity).toBe('0');
-    expect(lineTexts(container)).toEqual(['alphabeta', 'gamma']);
   });
 
   it('falls back to the segment text when pages are absent', () => {
@@ -132,5 +135,165 @@ describe('CaptionOverlay outline, shadow and line breaks', () => {
       />,
     );
     expect(blockOf(container).style.whiteSpace).toBe('pre');
+  });
+});
+
+const wordPage: CaptionPage = {
+  start: 0,
+  end: 3,
+  lines: [
+    [{ text: 'alpha', start: 0, end: 1 }, { text: 'beta', start: 1, end: 2 }],
+    [{ text: 'gamma', start: 2, end: 3 }],
+  ],
+};
+
+function wordsOf(style: 'highlight' | 'karaoke' | 'underline' | 'word_by_word', t: number, page: CaptionPage = wordPage) {
+  const { container } = render(
+    <CaptionOverlay segments={segs} pages={[page]} currentTime={t} isVisible style={style} viewMode="single" frameHeight={1920} />,
+  );
+  const spans = Array.from(blockOf(container).querySelectorAll('[data-word]')) as HTMLElement[];
+  const get = (text: string) => spans.find((w) => w.getAttribute('data-word') === text)!;
+  return { container, get, block: blockOf(container) };
+}
+
+describe('CaptionOverlay word-level looks mirror the burn', () => {
+  it.each(['highlight', 'karaoke', 'underline', 'word_by_word'] as const)(
+    '%s shows the whole page from the first instant, no hidden words',
+    (style) => {
+      const { get, block } = wordsOf(style, 0.1);
+      for (const w of ['alpha', 'beta', 'gamma']) {
+        expect(Number(get(w).style.opacity || '1')).toBeGreaterThan(0.5);
+      }
+      expect(block.textContent?.replace(/\s+/g, ' ')).toContain('alpha beta');
+    },
+  );
+
+  it('keeps burn line breaks and real spaces between words', () => {
+    const { block } = wordsOf('highlight', 0.1);
+    const lines = Array.from(block.querySelectorAll(':scope > div > div')).map((d) => d.textContent);
+    expect(lines).toEqual(['alpha beta', 'gamma']);
+  });
+
+  it('highlight: only a colour swap on the active word, nothing scaled or dimmed', () => {
+    const { get, block } = wordsOf('highlight', 1.5);
+    expect(get('beta').style.color).toBe('rgb(255, 255, 0)');
+    // The other words keep the page's white.
+    expect(block.style.color).toBe('rgb(255, 255, 255)');
+    expect(get('alpha').style.color).toBe('');
+    expect(get('gamma').style.color).toBe('');
+    for (const w of ['alpha', 'beta', 'gamma']) {
+      expect(get(w).style.transform).toBe('');
+      expect(get(w).style.fontSize).toBe('');
+    }
+  });
+
+  it('underline: the active word is underlined in the text colour, not yellow', () => {
+    const { get } = wordsOf('underline', 1.5);
+    expect(get('beta').style.textDecoration).toContain('underline');
+    expect(get('beta').style.color).not.toBe('rgb(255, 255, 0)');
+    expect(get('alpha').style.textDecoration).not.toContain('underline');
+  });
+
+  it('karaoke: spoken words are filled, upcoming words are not, the active one is part filled', () => {
+    const { get } = wordsOf('karaoke', 1.5);
+    const fill = (w: string) => (get(w).querySelector('[data-fill]') as HTMLElement | null)?.style.width ?? '0%';
+    expect(fill('alpha')).toBe('100%');
+    expect(parseFloat(fill('beta'))).toBeCloseTo(50);
+    expect(parseFloat(fill('gamma'))).toBe(0);
+  });
+
+  it('word_by_word: inactive words dim, the active word is yellow and 120 percent', () => {
+    const { get } = wordsOf('word_by_word', 1.5);
+    expect(get('beta').style.color).toBe('rgb(255, 255, 0)');
+    expect(get('beta').style.fontSize).toBe('120%');
+    expect(parseFloat(get('alpha').style.opacity)).toBeCloseTo(0.69, 1);
+    expect(parseFloat(get('gamma').style.opacity)).toBeCloseTo(0.69, 1);
+    expect(get('alpha').style.fontSize).toBe('');
+  });
+
+  it('word_by_word picks the word the page was built for, even when timing is off', () => {
+    const page: CaptionPage = {
+      start: 1,
+      end: 2,
+      lines: [[{ text: 'one', start: 0, end: 1 }, { text: 'two', start: 1, end: 2 }, { text: 'three', start: 2, end: 3 }]],
+    };
+    const { get } = wordsOf('word_by_word', 1.4, page);
+    expect(get('two').style.fontSize).toBe('120%');
+    expect(get('one').style.fontSize).toBe('');
+  });
+
+  it('adds the burn letter spacing to word-level styles only', () => {
+    const word = wordsOf('highlight', 0.1).block;
+    expect(parseFloat(word.style.letterSpacing)).toBeCloseTo(2);
+    const line = render(
+      <CaptionOverlay segments={segs} pages={pages} currentTime={0.1} isVisible style="modern" viewMode="single" frameHeight={1920} />,
+    ).container;
+    expect(blockOf(line).style.letterSpacing).toBe('');
+  });
+});
+
+describe('CaptionOverlay vertical placement mirrors the burn', () => {
+  const place = (style: Parameters<typeof CaptionOverlay>[0]['style'], position: 'top' | 'center' | 'bottom', w: number, h: number, pg = pages) =>
+    wrapperOf(
+      render(
+        <CaptionOverlay segments={segs} pages={pg} currentTime={0.1} isVisible style={style} viewMode="single" position={position} frameHeight={h} frameWidth={w} />,
+      ).container,
+    );
+
+  it('portrait bottom is 350/1920 for every style', () => {
+    expect(parseFloat(place('modern', 'bottom', 1080, 1920).style.bottom)).toBeCloseTo(350);
+    expect(parseFloat(place('highlight', 'bottom', 1080, 1920).style.bottom)).toBeCloseTo(350);
+  });
+
+  it('portrait top is 100/1920 for line-level and 350/1920 for word-level', () => {
+    expect(parseFloat(place('modern', 'top', 540, 960).style.top)).toBeCloseTo(50);
+    expect(parseFloat(place('highlight', 'top', 540, 960).style.top)).toBeCloseTo(175);
+  });
+
+  it('landscape uses the per-style margin of the burn', () => {
+    expect(parseFloat(place('modern', 'bottom', 1920, 1080).style.bottom)).toBeCloseTo((350 * 1080) / 1920);
+    expect(parseFloat(place('bold', 'bottom', 1920, 1080).style.bottom)).toBeCloseTo((400 * 1080) / 1920);
+    expect(parseFloat(place('minimal', 'top', 1920, 1080).style.top)).toBeCloseTo((120 * 1080) / 1920);
+  });
+
+  it('square follows the landscape rules', () => {
+    expect(parseFloat(place('modern', 'bottom', 1080, 1080).style.bottom)).toBeCloseTo((350 * 1080) / 1920);
+  });
+
+  it.each(['modern', 'classic', 'highlight'] as const)('center is the vertical middle of the frame for %s', (style) => {
+    for (const [w, h] of [[1080, 1920], [1920, 1080]]) {
+      const el = place(style, 'center', w, h);
+      expect(el.style.top).toBe('50%');
+      expect(el.style.transform).toContain('translateY(-50%)');
+      expect(el.style.bottom).toBe('');
+    }
+  });
+
+  it('side padding scales with the frame instead of a fixed 16px', () => {
+    const small = place('modern', 'bottom', 270, 480);
+    const big = place('modern', 'bottom', 1080, 1920);
+    expect(parseFloat(big.style.paddingLeft)).toBeCloseTo(20);
+    expect(parseFloat(small.style.paddingLeft)).toBeCloseTo(5);
+    expect(small.className).not.toContain('px-4');
+  });
+});
+
+describe('CaptionOverlay frame', () => {
+  it('places captions against the video rectangle, not the whole box', () => {
+    const { container } = render(
+      <CaptionOverlay
+        segments={segs}
+        currentTime={1}
+        isVisible
+        style="modern"
+        viewMode="single"
+        position="center"
+        frameRect={{ left: 0, top: 164, width: 270, height: 152 }}
+      />,
+    );
+    const frame = container.querySelector('[data-caption-frame]') as HTMLElement;
+    expect(frame.style.top).toBe('164px');
+    expect(frame.style.height).toBe('152px');
+    expect(frame.contains(wrapperOf(container))).toBe(true);
   });
 });
