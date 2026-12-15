@@ -6,6 +6,7 @@ import {
   isPhotoRestyleTemplate,
   canRebake,
   chooseDownloadStrategy,
+  mergeEditsIntoSlides,
 } from './carousel-editor-rules';
 
 describe('CANNOT_RECOMPOSE', () => {
@@ -131,5 +132,43 @@ describe('chooseDownloadStrategy', () => {
 
   it('composes tweet-style once a photo override promotes it server-side', () => {
     expect(chooseDownloadStrategy(tweet, [{ backgroundImageUrl: 'p.jpg' }, {}], true)).toBe('compose-only');
+  });
+});
+
+describe('mergeEditsIntoSlides', () => {
+  const slides = [
+    { slideNumber: 1, text: 'a', publicUrl: 'u1', structured: { headline: 'A' }, backgroundImageUrl: 'p1' },
+    { slideNumber: 2, text: 'b', publicUrl: 'u2', structured: { headline: 'B' } },
+    { slideNumber: 3, text: 'c', publicUrl: 'u3' },
+  ];
+
+  it('prefers edits for structured, text and backgroundImageUrl', () => {
+    const out = mergeEditsIntoSlides(slides, [
+      undefined,
+      { text: 'b2', structured: { headline: 'B2' }, backgroundImageUrl: 'p2' },
+      { text: 'c' },
+    ]);
+    expect(out[1]).toMatchObject({
+      slideNumber: 2,
+      publicUrl: 'u2',
+      text: 'b2',
+      structured: { headline: 'B2' },
+      backgroundImageUrl: 'p2',
+    });
+  });
+
+  it('falls back to the slide when the edit is missing or has no value', () => {
+    const out = mergeEditsIntoSlides(slides, [undefined, { text: 'b' }]);
+    expect(out[0]).toEqual(slides[0]);
+    expect(out[1].structured).toEqual({ headline: 'B' });
+    expect(out[2]).toEqual(slides[2]);
+  });
+
+  it('does not mutate its inputs and keeps every other slide field', () => {
+    const copy = JSON.parse(JSON.stringify(slides));
+    const out = mergeEditsIntoSlides(slides, [{ text: 'x' }]);
+    expect(slides).toEqual(copy);
+    expect(out[0].publicUrl).toBe('u1');
+    expect(out[0].slideNumber).toBe(1);
   });
 });
