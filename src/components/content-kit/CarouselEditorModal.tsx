@@ -140,6 +140,8 @@ function seedEditFromSlide(s: CarouselSlide): SlideEdit {
   };
 }
 
+const SAVE_ERROR_MESSAGE = 'Could not save changes. Try again.';
+
 /** Keep every server field; normalize the two that arrive under two names. */
 function normalizeServerSlide(s: RestyledSlide): CarouselSlide {
   return {
@@ -198,7 +200,15 @@ export default function CarouselEditorModal({
   // created it (queued writes, debounce timers). Structural ops assign these
   // eagerly so a write built right after an op already sees its result.
   const slidesRef = useRef<CarouselSlide[]>(initialSlides);
-  const slideSaveTimersRef = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
+  // Unfired field saves, keyed by slideNumber. `fire` hands the write to the
+  // queue; unmount calls it instead of dropping the edit.
+  const slideSaveTimersRef = useRef<
+    Record<number, { timer: ReturnType<typeof setTimeout>; fire: () => void }>
+  >({});
+  // Bumped on every reorder/insert/delete/restyle. A compose response is
+  // only trusted to replace `slides` when this has not moved since the
+  // request was sent: compose never decides slide order.
+  const structVersionRef = useRef(0);
 
   // Every carousel write from this modal goes through ONE promise chain so
   // the server sees them in the order the user made them. Field saves are
@@ -226,7 +236,7 @@ export default function CarouselEditorModal({
   }, []);
 
   const cancelPendingFieldSaves = useCallback(() => {
-    for (const t of Object.values(slideSaveTimersRef.current)) clearTimeout(t);
+    for (const t of Object.values(slideSaveTimersRef.current)) clearTimeout(t.timer);
     slideSaveTimersRef.current = {};
     syncBusy();
   }, [syncBusy]);
@@ -260,11 +270,19 @@ export default function CarouselEditorModal({
         contentKitId,
         payload as unknown as Parameters<typeof api.contentKits.updateCarouselSlides>[1],
       );
-    }).catch((err) => console.error('[carousel] failed to persist slide order', err));
+    }).catch((err) => {
+      // The queue already moved on (enqueueWrite swallows rejections for the
+      // next task); tell the user so the UI and the server do not silently
+      // disagree.
+      console.error('[carousel] failed to persist slide order', err);
+      setSlideSaveError(SAVE_ERROR_MESSAGE);
+      showErrorToast(SAVE_ERROR_MESSAGE);
+    });
     structuralTailRef.current = true;
   }
 
   function applyStructuralChange(nextSlides: CarouselSlide[], nextEdits: SlideEdit[], nextActive: number) {
+    structVersionRef.current += 1;
     slidesRef.current = nextSlides;
     editsRef.current = nextEdits;
     setSlides(nextSlides);
@@ -398,9 +416,8 @@ export default function CarouselEditorModal({
   const scheduleSlideSave = useCallback(
     (slideNumber: number, patch: { structured?: StructuredFields; text?: string }) => {
       const existing = slideSaveTimersRef.current[slideNumber];
-      if (existing) clearTimeout(existing);
-      slideSaveTimersRef.current[slideNumber] = setTimeout(() => {
-        delete slideSaveTimersRef.current[slideNumber];
+      if (existing) clearTimeout(existing.timer);
+      const fire = () => {
         void enqueueWrite(async () => {
           setSavingSlide(slideNumber);
           setSlideSaveError(null);
@@ -408,12 +425,17 @@ export default function CarouselEditorModal({
             await api.contentKits.updateSlide(contentKitId, slideNumber, patch);
           } catch (err) {
             console.error('Failed to save slide edit', err);
-            setSlideSaveError('Could not save edits. Try again.');
+            setSlideSaveError(SAVE_ERROR_MESSAGE);
           } finally {
             setSavingSlide((curr) => (curr === slideNumber ? null : curr));
           }
         });
+      };
+      const timer = setTimeout(() => {
+        delete slideSaveTimersRef.current[slideNumber];
+        fire();
       }, 600);
+      slideSaveTimersRef.current[slideNumber] = { timer, fire };
       syncBusy();
     },
     [contentKitId, enqueueWrite, syncBusy],
@@ -449,17 +471,22 @@ export default function CarouselEditorModal({
     [slides, scheduleSlideSave],
   );
 
-  // Clear all slide save timers on unmount so slow last edits don't leak
-  // network calls after the modal closes, and release the reload guard.
+  // On unmount, send every unfired field save into the queue instead of
+  // dropping it (closing the editor within the debounce window used to lose
+  // the last edit). The reload guard is released by the queue draining
+  // (syncBusy in enqueueWrite), not here, so queued writes stay protected.
   useEffect(() => {
     return () => {
-      for (const t of Object.values(slideSaveTimersRef.current)) clearTimeout(t);
+      const pending = Object.values(slideSaveTimersRef.current);
       slideSaveTimersRef.current = {};
+      for (const t of pending) {
+        clearTimeout(t.timer);
+        t.fire();
+      }
       if (rebakeTimer.current) clearTimeout(rebakeTimer.current);
-      releaseBusyRef.current?.();
-      releaseBusyRef.current = null;
+      syncBusy();
     };
-  }, []);
+  }, [syncBusy]);
 
   // Debounced PATCH for the per-carousel post caption. Mirrors the clip
   // editor's pattern (ClipEditorModal:195-208). 600ms cadence lets a fast
@@ -496,6 +523,7 @@ export default function CarouselEditorModal({
    */
   const runComposeOnlyRefresh = useCallback(
     async (overrides: Array<{ text: string; textPosition: { x: number; y: number }; structured?: StructuredFields; backgroundImageUrl?: string; redKeyword?: string }>) => {
+      const startVersion = structVersionRef.current;
       const response = await api.contentKits.regenerateCarousel(contentKitId, {
         designPreset: (currentPreset as 'auto' | 'tweet-style' | 'text-box' | 'branded-overlay' | 'quote-card' | 'stats-card') || 'auto',
         composeOnly: true,
@@ -503,6 +531,17 @@ export default function CarouselEditorModal({
       });
       if (response.success && response.data?.carousel?.slides) {
         const composed = response.data.carousel.slides;
+        // A reorder/insert/delete/restyle happened while this request was in
+        // flight: its slides are in the old order, so applying them would
+        // corrupt local state (and the next structural payload). Drop it and
+        // bake again from the current state.
+        if (
+          structVersionRef.current !== startVersion ||
+          composed.length !== slidesRef.current.length
+        ) {
+          rebakeDirty.current = true;
+          return;
+        }
         setSlides((prev) =>
           composed.map((s: any, i: number) => ({
             slideNumber: s.slideNumber,
@@ -727,6 +766,7 @@ export default function CarouselEditorModal({
       if (controller.signal.aborted) return;
       if (response.success && response.data?.carousel?.slides) {
         const newSlides = response.data.carousel.slides.map(normalizeServerSlide);
+        structVersionRef.current += 1;
         cancelPendingFieldSaves();
         slidesRef.current = newSlides;
         setSlides(newSlides);
@@ -795,6 +835,11 @@ export default function CarouselEditorModal({
   // the persisted slide.structured at render time.
   const handleDownload = async (slideIndex?: number) => {
     const strategy = chooseDownloadStrategy(slides, buildOverrides(), hasEdits);
+    const startVersion = structVersionRef.current;
+    // Still download what was rendered, but never let a response from before a
+    // structural change overwrite the current slide order.
+    const structureMoved = (renderedCount: number) =>
+      structVersionRef.current !== startVersion || renderedCount !== slidesRef.current.length;
     setDownloading(true);
     try {
       if (strategy === 'compose-only') {
@@ -819,13 +864,15 @@ export default function CarouselEditorModal({
           } else {
             for (const s of composed) await downloadImage(s.publicUrl, `carousel-slide-${s.slideNumber}.png`);
           }
-          setSlides((prev) => composed.map((s: any, i: number) => ({
-            slideNumber: s.slideNumber, publicUrl: s.publicUrl,
-            backgroundUrl: s.backgroundUrl ?? s.background_url,
-            backgroundImageUrl: s.backgroundImageUrl,
-            text: s.text, template: s.template || s.slideType,
-            structured: s.structured ?? prev[i]?.structured,
-          })));
+          if (!structureMoved(composed.length)) {
+            setSlides((prev) => composed.map((s: any, i: number) => ({
+              slideNumber: s.slideNumber, publicUrl: s.publicUrl,
+              backgroundUrl: s.backgroundUrl ?? s.background_url,
+              backgroundImageUrl: s.backgroundImageUrl,
+              text: s.text, template: s.template || s.slideType,
+              structured: s.structured ?? prev[i]?.structured,
+            })));
+          }
         }
       } else if (strategy === 'full-regenerate') {
         // Single-pass tweet-style that compose-only can't render: full regenerate with text + structured overrides
@@ -846,12 +893,14 @@ export default function CarouselEditorModal({
           }
           // Update slides with new renders (structured included so the
           // refresh-banner dirty check clears — same as handleRefreshPreview)
-          setSlides(composed.map((s: any) => ({
-            slideNumber: s.slideNumber, publicUrl: s.publicUrl,
-            backgroundUrl: s.backgroundUrl, text: s.text,
-            template: s.template || s.slideType,
-            structured: s.structured,
-          })));
+          if (!structureMoved(composed.length)) {
+            setSlides(composed.map((s: any) => ({
+              slideNumber: s.slideNumber, publicUrl: s.publicUrl,
+              backgroundUrl: s.backgroundUrl, text: s.text,
+              template: s.template || s.slideType,
+              structured: s.structured,
+            })));
+          }
         }
       } else {
         // No edits: download existing composites
@@ -874,7 +923,16 @@ export default function CarouselEditorModal({
     slides: RestyledSlide[];
     designPreset?: string;
   }) => {
-    const newSlides = carousel.slides.map(normalizeServerSlide);
+    const previous = slidesRef.current;
+    const sameCount = carousel.slides.length === previous.length;
+    // Photo-upload restyle goes through compose-only, whose slides carry no
+    // `structured`. Keep what we had, or the editor falls back to the
+    // textarea and its `text` saves are ignored by the renderer.
+    const newSlides = carousel.slides.map((raw, i) => {
+      const s = normalizeServerSlide(raw);
+      return { ...s, structured: s.structured ?? (sameCount ? previous[i]?.structured : undefined) };
+    });
+    structVersionRef.current += 1;
     cancelPendingFieldSaves();
     slidesRef.current = newSlides;
     setSlides(newSlides);
