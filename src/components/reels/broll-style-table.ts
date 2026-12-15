@@ -157,9 +157,18 @@ export const BROLL_GLYPH_TOP_OFFSET_EM = 0.2;
 /** Where the export puts the first line of a bottom caption, as a share of the frame height. */
 export const BROLL_BOTTOM_TOP_RATIO = 0.75;
 
+/**
+ * Where a style's text sits unless the user picked a place: the subtitle bar
+ * is a lower third everywhere (editor, wizard, preview, export), the rest are
+ * centred. The one place that decides it.
+ */
+export function defaultBRollPosition(style: string): BRollPosition {
+  return style === 'subtitle_bar' ? 'bottom' : 'center';
+}
+
 /** The wizard sends the bar at the bottom, where its preview draws it. */
 export function wizardOverlayPosition(style: string, position: string): BRollPosition {
-  if (style === 'subtitle_bar') return 'bottom';
+  if (style === 'subtitle_bar') return defaultBRollPosition(style);
   return position === 'top' || position === 'bottom' ? position : 'center';
 }
 
@@ -230,7 +239,7 @@ export function buildBRollComposeInput(s: BRollComposeEditorState): ComposeBRoll
     textScale: s.textScale,
   };
   if (s.mode === 'single') {
-    return { ...base, textOverlays: [{ text: s.singleBlockText, position: 'center' }] };
+    return { ...base, textOverlays: [{ text: s.singleBlockText, position: defaultBRollPosition(s.style) }] };
   }
   const used = s.segments.filter((x) => x.text.trim());
   const total = totalDuration(used);
@@ -238,7 +247,7 @@ export function buildBRollComposeInput(s: BRollComposeEditorState): ComposeBRoll
     ...base,
     textOverlays: used.map((x) => ({
       text: x.text,
-      position: 'center',
+      position: defaultBRollPosition(s.style),
       duration: clampSegmentDuration(x.duration),
     })),
     // Never smaller than the sum: a shorter total would cut later segments.
