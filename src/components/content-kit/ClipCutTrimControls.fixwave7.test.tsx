@@ -88,6 +88,59 @@ describe('a re-read that sees the told job over while the poll still runs', () =
   });
 });
 
+describe("a read while this tab's start request is out", () => {
+  it('does not end the job: the panel stays busy and the job is told once, after it really ends', async () => {
+    const p = baseProps();
+    let answer: (() => void) | null = null;
+    trim.mockImplementation(() => new Promise((res) => { answer = () => res({ success: true }); }));
+    const view = render(<ClipCutTrimControls {...p} />);
+    await advance(10);
+    fireEvent.click(screen.getByText('Adjust cuts'));
+    await advance(10);
+    fireEvent.click(screen.getByLabelText('Remove cut 2'));
+    fireEvent.click(screen.getByText('Apply cuts'));
+    await advance(10);
+    expect(p.onTrimStart).toHaveBeenCalledTimes(1);
+    // A re-read (another save met a 409) is answered before the server claims this job: it reads idle.
+    view.rerender(<ClipCutTrimControls {...p} refreshKey={1} />);
+    await advance(4000);
+    expect(outcomes(p)).toBe(0);
+    expect(screen.getByText('Re-cutting your clip')).toBeTruthy();
+    // The server claims the job and answers; the job runs, then ends.
+    serve(status({ trimStatus: 'processing' }));
+    await act(async () => { answer!(); });
+    await advance(4000);
+    expect(outcomes(p)).toBe(0);
+    serve(trimmed());
+    await advance(2000);
+    expect(p.onTrimApplied).toHaveBeenCalledTimes(1);
+    expect(p.onTrimFailed).not.toHaveBeenCalled();
+    expect(p.onTrimStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('a start the server refuses is still told failed once', async () => {
+    const p = baseProps();
+    let refuse: (() => void) | null = null;
+    trim.mockImplementation(() => new Promise((_res, rej) => {
+      refuse = () => rej({ response: { status: 400, data: { error: { code: 'TOO_SHORT', message: 'x' } } } });
+    }));
+    const view = render(<ClipCutTrimControls {...p} />);
+    await advance(10);
+    fireEvent.click(screen.getByText('Adjust cuts'));
+    await advance(10);
+    fireEvent.click(screen.getByLabelText('Remove cut 2'));
+    fireEvent.click(screen.getByText('Apply cuts'));
+    await advance(10);
+    view.rerender(<ClipCutTrimControls {...p} refreshKey={1} />);
+    await advance(2000);
+    expect(outcomes(p)).toBe(0);
+    await act(async () => { refuse!(); });
+    await advance(10000);
+    expect(p.onTrimFailed).toHaveBeenCalledTimes(1);
+    expect(p.onTrimApplied).not.toHaveBeenCalled();
+  });
+});
+
 describe('only the job the modal was told about is told', () => {
   it("after the panel moved to another clip, the old clip's job landing tells nothing", async () => {
     const p = baseProps();

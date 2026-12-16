@@ -384,3 +384,50 @@ describe('Check again after the poll gave up', () => {
     view.unmount();
   });
 });
+
+describe("G3: a stale re-read while this tab's start request is out", () => {
+  beforeEach(() => { vi.useFakeTimers(); vi.spyOn(console, 'error').mockImplementation(() => {}); });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  it("a read before the server claims this tab's job keeps the typo list locked until that job ends", async () => {
+    const view = await setup('idle');
+    // The start request stays out until the server claims the job.
+    let claim: (() => void) | null = null;
+    h.trimPost = () => new Promise((res) => {
+      claim = () => {
+        jobState = 'processing';
+        res({ success: true });
+      };
+    });
+    await applyCuts();
+    expect(tellKinds()).toEqual(['start']);
+    expect(locked()).toBe(true);
+    // Another tab's trim committed just before this Apply; this tab still holds the old copy. The server
+    // has not claimed this tab's job, so its status reads idle.
+    commitTrim();
+    await drag(0.4, 0.6);
+    await advance(700); // the drag's save met that trim's 409, and the cut panel read the status again
+    await advance(4000); // the start request is still out
+    expect(tellKinds()).toEqual(['start']);
+    expect(locked()).toBe(true);
+    // The server claims this tab's job and answers; the job runs.
+    await act(async () => { claim!(); });
+    await advance(4000);
+    expect(tellKinds()).toEqual(['start']);
+    expect(locked()).toBe(true);
+    // The job ends.
+    const endedAt = Date.now();
+    commitTrim();
+    await advance(3000);
+    expect(tellKinds()).toEqual(['start', 'applied']);
+    expect(h.tells[1].at).toBeGreaterThan(endedAt);
+    // The list is on the new lines and a fix saves without a message.
+    const before = h.toasts.length;
+    await typeOn('two', 'N');
+    await advance(3000);
+    expect(srv.overrides.map((o) => o.text)).toContain('fix:two:N');
+    expect(h.toasts.slice(before)).toEqual([]);
+    expect(srv.violations).toEqual([]);
+    view.unmount();
+  });
+});

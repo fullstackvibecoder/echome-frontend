@@ -136,6 +136,9 @@ export function ClipCutTrimControls({
   const applySeqRef = useRef(0);
   // The clip the modal was told has a trim running (onTrimStart), until that job lands or fails.
   const toldRunningRef = useRef<string | null>(null);
+  // The clip whose Apply or Reset request is out. Until the server answers it, a read cannot tell this
+  // tab's job from the state before the claim, so a read's job status is ignored: the answer starts the poll.
+  const startingRef = useRef<string | null>(null);
   const openRef = useRef(false);
   const mountedRef = useRef(true);
   const loadTokenRef = useRef(0);
@@ -224,6 +227,8 @@ export function ClipCutTrimControls({
         const d = r?.data;
         if (!d) throw new Error('No status in the response');
         takeServerCuts(d.cuts ?? [], d.isTrimmed, d.rangeTrim === true && Array.isArray(d.cuts));
+        // This tab's start request is still out: an idle or failed read may predate the claim.
+        if (startingRef.current === clipId) return;
         if (d.trimStatus === 'processing') {
           // A job already running (started in an earlier session or another tab): follow it,
           // and lock the typo list the way a job started here does. A re-read of a job the modal
@@ -421,36 +426,47 @@ export function ClipCutTrimControls({
       return e.removed || (Math.abs(e.start - c.start) <= TOLERANCE && Math.abs(e.end - c.end) <= TOLERANCE);
     });
 
+  /** The start request was answered (either way): reads count again. */
+  const startAnswered = useCallback(() => {
+    if (startingRef.current === clipId) startingRef.current = null;
+  }, [clipId]);
+
   const handleApply = useCallback(async () => {
     applySeqRef.current += 1;
     begin();
     toldRunningRef.current = clipId;
+    startingRef.current = clipId;
     onTrimStart?.();
     try {
       await api.clips.trim(uploadId, clipId, {
         cuts: edits.map((e) => (e.removed ? { removed: true as const } : { start: e.start, end: e.end })),
       });
+      startAnswered();
       startPolling();
     } catch (err) {
+      startAnswered();
       handleStartError(err, 'Failed to start trim');
       const { code, index } = extractApiError(err, '');
       const text = refusalText(code, index);
       if (text) setError(text);
     }
-  }, [begin, onTrimStart, uploadId, clipId, edits, startPolling, handleStartError, setError]);
+  }, [begin, onTrimStart, uploadId, clipId, edits, startAnswered, startPolling, handleStartError, setError]);
 
   const handleReset = useCallback(async () => {
     applySeqRef.current += 1;
     begin();
     toldRunningRef.current = clipId;
+    startingRef.current = clipId;
     onTrimStart?.();
     try {
       await api.clips.resetTrim(uploadId, clipId);
+      startAnswered();
       startPolling();
     } catch (err) {
+      startAnswered();
       handleStartError(err, 'Failed to reset trim');
     }
-  }, [begin, onTrimStart, uploadId, clipId, startPolling, handleStartError]);
+  }, [begin, onTrimStart, uploadId, clipId, startAnswered, startPolling, handleStartError]);
 
   const summary = useMemo(() => {
     const kept = cuts.filter((c) => !c.removed).length;
