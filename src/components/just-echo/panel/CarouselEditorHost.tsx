@@ -6,6 +6,8 @@ import { toEditorSlide } from '@/components/content-kit/carousel-editor-rules';
 export interface PanelCarousel {
   designPreset?: string;
   suggestedCaption?: string | null;
+  /** Absent while the server kill switch is on. */
+  secondLineSize?: 'small' | 'medium' | 'large';
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   slides: Array<Record<string, any>>;
 }
@@ -37,6 +39,7 @@ export function CarouselEditorHost({
       designPreset={carousel.designPreset}
       uploadId={uploadId}
       suggestedCaption={carousel.suggestedCaption}
+      secondLineSize={carousel.secondLineSize}
       fallbackCaption={fallbackCaption ?? undefined}
       onCarouselUpdate={onUpdate}
     />
