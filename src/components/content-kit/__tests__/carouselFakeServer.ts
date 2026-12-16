@@ -3,8 +3,9 @@
 // like the backend: the slide-list PATCH replaces the list (and can refuse),
 // the per-slide PATCH is keyed by slide number (404 when missing), the size
 // PATCH re-renders every stored image, the kit GET returns the stored list,
-// compose pairs override i with stored slide i and stores the composed image,
-// and a restyle rebuilds from what is stored.
+// compose pairs override i with stored slide i and stores the composed image
+// (its answer carries no `structured`, like the backend's,
+// carousel-edit-service.ts:340-347), and a restyle rebuilds from what is stored.
 //
 // Every stored image url names the slide it belongs to and its size:
 // `https://x/<key>-<size>.png`, so a test can tell which slide's image sits
@@ -149,6 +150,20 @@ export const fakeRoutes = {
         const base = s.publicUrl ? s.publicUrl.replace(/\?.*$/, '') : `https://x/-${fake.size}.png`;
         return { ...s, publicUrl: `${reRender(base, fake.size)}?copy=${encodeURIComponent(copy)}` };
       });
+      // The backend answers compose with the composed slides, without `structured`.
+      return {
+        success: true,
+        data: {
+          carousel: {
+            slides: clone(fake.slides).map((s) => {
+              delete s.structured;
+              return s;
+            }),
+            secondLineSize: fake.size,
+            designPreset: fake.preset,
+          },
+        },
+      };
     } else {
       // A rebuild: copy from the overrides when sent, else from what is stored.
       if (options.designPreset) fake.preset = options.designPreset;

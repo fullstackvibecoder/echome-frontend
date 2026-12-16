@@ -29,10 +29,17 @@ import {
 //
 // Failed rows run twice: 'read back' (the editor reads the server right after
 // the failure) and 'unreadable' (that read fails too; the server is readable
-// again just before the column's action). A send in an 'unreadable' row may
-// first refuse, with a toast, because the slide list changed under the user;
-// the cell then checks the toast and does it again. 'read back' rows never
-// refuse. No cell is impossible, so none is skipped.
+// again just before the column's action). A 'lands late' row's write reaches
+// the server after the editor read it back. A send in an 'unreadable' or
+// 'lands late' row may first refuse, with a toast, because the slide list
+// changed under the user; the cell then checks the toast and does it again.
+// 'read back' rows never refuse. No cell is impossible, so none is skipped.
+//
+// Rows whose write may have landed (no answer): 'lost answer, landed' (the
+// save landed and its answer was lost), 'lost answer, lands late' (it commits
+// 2 s after the read-back showed the old list), and 'size in doubt' (a size
+// render that finishes 3 s after the client gave up at its 180 s timeout).
+// Every cell checks each image's size against the stored size.
 
 const api = {
   updateCarouselSlides: vi.fn(),
@@ -77,7 +84,14 @@ vi.mock('@/lib/download', () => ({ downloadImage: (...a: unknown[]) => downloadI
 vi.mock('@/hooks/useSubscription', () => ({ useSubscription: () => ({ canAutoPost: true }) }));
 vi.mock('@/components/scheduling/PlatformMultiPicker', () => ({ PlatformMultiPicker: () => null }));
 vi.mock('@/components/tour/tours/carousel-editor', () => ({ CarouselEditorTour: () => null }));
-vi.mock('./PhotoPicker', () => ({ PhotoPicker: () => null }));
+vi.mock('./PhotoPicker', async () => {
+  const R = await import('react');
+  return {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    PhotoPicker: (p: any) =>
+      R.createElement('button', { 'data-testid': 'photo-picker', onClick: () => p.onSelect('https://x/photo.png') }, 'pick'),
+  };
+});
 vi.mock('./PostCaptionBlock', () => ({ PostCaptionBlock: () => null }));
 vi.mock('./RedWordPicker', () => ({ RedWordPicker: () => null }));
 vi.mock('./DraggableTextOverlay', () => ({ DraggableTextOverlay: () => null }));
@@ -155,7 +169,7 @@ function selectByCopy(copy: string) {
   select(at);
 }
 
-type Variant = 'read back' | 'unreadable';
+type Variant = 'read back' | 'unreadable' | 'lands late';
 type Ctx = { variant: Variant; typed: Map<string, string> };
 
 // ---------- rows ----------
@@ -165,7 +179,14 @@ type Row = {
   variants: Variant[];
   /** Puts the editor in the row's state. Typing happens right after the op, before its answer. */
   setup: (ctx: Ctx, typedOn: boolean) => void;
+  /** Time for the server to finish what it was still doing, before the column runs. */
+  settle?: number;
+  /** The op's own save carries text typed right after it (it goes out 300 ms later). */
+  typedRidesInSave?: boolean;
 };
+
+const timeoutError = (ms: number) =>
+  Object.assign(new Error(`timeout of ${ms}ms exceeded`), { isAxiosError: true, code: 'ECONNABORTED' });
 
 function failNext(ctx: Ctx) {
   fake.failStructural = [conflict()];
@@ -223,6 +244,50 @@ const ROWS: Row[] = [
       fireEvent.click(screen.getByRole('radio', { name: 'Large' }));
     },
   },
+  {
+    name: 'lost answer, landed',
+    variants: ['read back', 'unreadable'],
+    typedRidesInSave: true,
+    setup: (ctx, typedOn) => {
+      fake.loseStructuralAnswer = true; // saved, then the answer is lost
+      if (ctx.variant === 'unreadable') fake.failReads = 50;
+      act(() => { filmstripProps.onReorder(0, 2); }); // A moved to 3rd
+      if (typedOn) typeOn(ctx, 2, 'A');
+    },
+  },
+  {
+    name: 'lost answer, lands late',
+    variants: ['lands late'],
+    setup: (ctx, typedOn) => {
+      // The client gives up at 15 s; the server commits 2 s after the read-back.
+      api.updateCarouselSlides.mockImplementationOnce(async (k: string, payload: FakeSlide[]) => {
+        setTimeout(() => {
+          void fakeRoutes.updateCarouselSlides(k, payload);
+        }, 2000);
+        throw timeoutError(15000);
+      });
+      act(() => { filmstripProps.onReorder(0, 2); }); // A moved to 3rd
+      if (typedOn) typeOn(ctx, 2, 'A');
+    },
+    settle: 2500,
+  },
+  {
+    name: 'size in doubt',
+    variants: ['read back', 'unreadable'],
+    setup: (ctx, typedOn) => {
+      if (typedOn) typeOn(ctx, 2, 'C');
+      // The client gives up at 180 s; the server's render finishes 3 s later.
+      api.setSecondLineSize.mockImplementationOnce(async (k: string, size: 'small' | 'medium' | 'large') => {
+        setTimeout(() => {
+          void fakeRoutes.setSecondLineSize(k, size);
+        }, 3000);
+        throw timeoutError(180000);
+      });
+      if (ctx.variant === 'unreadable') fake.failReads = 50;
+      fireEvent.click(screen.getByRole('radio', { name: 'Large' }));
+    },
+    settle: 3500,
+  },
 ];
 
 // ---------- the invariant ----------
@@ -272,9 +337,9 @@ const REFUSED = [
   'Your slides changed while this waited, so nothing was downloaded. Check them, then try again.',
   'Your slides changed while this waited, so the style was not changed. Check them, then try again.',
 ];
-/** A refusal said why: the slide list changed under the user ('unreadable' rows only). */
+/** A refusal said why: the slide list changed under the user ('unreadable' and 'lands late' rows only). */
 function expectRefusalToast(ctx: Ctx) {
-  expect(ctx.variant).toBe('unreadable');
+  expect(['unreadable', 'lands late']).toContain(ctx.variant);
   const said = [
     ...vi.mocked(toast.error).mock.calls.map((c) => String(c[0])),
     ...vi.mocked(showErrorToast).mock.calls.map((c) => String((c[0] as Error)?.message ?? c[0])),
@@ -318,6 +383,30 @@ const COLUMNS: Column[] = [
       const rebuilds = { mock: { get calls() { return api.regenerateCarousel.mock.calls.filter((c) => !(c[1] as { composeOnly?: boolean }).composeOnly); } } };
       await doOrRetry(ctx, rebuilds, () => fireEvent.click(screen.getByText('Apply Style')));
       expect(fake.preset).toBe('quote-card');
+      expectEditorIsServer(ctx);
+    },
+  },
+  {
+    // A photo restyle goes through compose-only, whose answer carries no `structured`.
+    name: 'My Image',
+    run: async (ctx) => {
+      fireEvent.click(screen.getByText('My Image'));
+      const pickers = screen.getAllByTestId('photo-picker');
+      fireEvent.click(pickers[pickers.length - 1]); // the style editor's picker
+      const photoRestyles = {
+        mock: {
+          get calls() {
+            return api.regenerateCarousel.mock.calls.filter((c) => {
+              const o = c[1] as { composeOnly?: boolean; slideOverrides?: Array<{ backgroundImageUrl?: string }> };
+              return o.composeOnly && o.slideOverrides?.[0]?.backgroundImageUrl === 'https://x/photo.png';
+            });
+          },
+        },
+      };
+      await doOrRetry(ctx, photoRestyles, () => fireEvent.click(screen.getByText('Apply Style')));
+      // Its overrides paired with the server's slides: the photo goes on the first and last.
+      const sent = photoRestyles.mock.calls.at(-1)![1] as { slideOverrides: Array<{ backgroundImageUrl?: string }> };
+      expect(sent.slideOverrides).toHaveLength(fake.slides.length);
       expectEditorIsServer(ctx);
     },
   },
@@ -380,9 +469,11 @@ const COLUMNS: Column[] = [
       await flush();
       if (fake.slides.length === count) {
         // Refused: the editor read the server first and showed its list instead.
-        expect(ctx.variant).toBe('unreadable');
+        expect(['unreadable', 'lands late']).toContain(ctx.variant);
         expect(vi.mocked(showErrorToast).mock.calls.map((c) => String(c[0]))).toContain(
-          'Your slide change was not saved, so the slides are back to the last saved version. Try again.',
+          ctx.variant === 'lands late'
+            ? 'An earlier slide change was saved after all, so the editor now shows it. Your last slide change was not saved. Try it again.'
+            : 'Your slide change was not saved, so the slides are back to the last saved version. Try again.',
         );
         add();
         await flush();
@@ -440,12 +531,13 @@ describe.each(CASES)('sync matrix: $label', ({ row, variant, typedOn }) => {
     row.setup(ctx, typedOn);
     // The failure (or lost answer) is handled; typed text is not saved yet.
     await tick(400);
-    if (typedOn) {
+    if (typedOn && !row.typedRidesInSave) {
       const key = [...ctx.typed.keys()][0];
       const onServer = fake.slides.find((s) => keyOfUrl(s.publicUrl) === key);
       expect(onServer?.structured?.headline).toBe(`H${key}`);
     }
     fake.failReads = 0; // the server can be read again
+    if (row.settle) await tick(row.settle); // a late commit or render lands
     await column.run(ctx);
   });
 });
@@ -511,8 +603,8 @@ describe('sync matrix: failed delete, server still unreadable', () => {
     fireEvent.click(screen.getByTitle(/^Download all \d+ slides$/));
     await flush();
     expect(downloadImage).not.toHaveBeenCalled();
-    const last = vi.mocked(showErrorToast).mock.calls.at(-1)!;
-    expect((last[0] as Error).message).toBe(failedCheck('nothing was downloaded'));
+    // A plain sentence, like Post now's (no "Error downloading carousel" title).
+    expect(vi.mocked(toast.error)).toHaveBeenLastCalledWith(failedCheck('nothing was downloaded'));
   });
 
   it('then restyle: no rebuild is sent, and the toast says why', async () => {
@@ -522,8 +614,7 @@ describe('sync matrix: failed delete, server still unreadable', () => {
     fireEvent.click(screen.getByText('Apply Style'));
     await flush();
     expect(api.regenerateCarousel.mock.calls.filter((c) => !(c[1] as { composeOnly?: boolean }).composeOnly)).toHaveLength(0);
-    const last = vi.mocked(showErrorToast).mock.calls.at(-1)!;
-    expect((last[0] as Error).message).toBe(failedCheck('the style was not changed'));
+    expect(vi.mocked(toast.error)).toHaveBeenLastCalledWith(failedCheck('the style was not changed'));
   });
 
   it('then next slide-list save: it is not sent, and the toast says so', async () => {

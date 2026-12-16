@@ -27,8 +27,12 @@ interface CarouselStyleEditorProps {
     designPreset?: string;
   }) => void;
   /** Awaited right before the restyle is sent. Throwing cancels it (the carousel
-   *  editor saves typed text first and checks its slides match the server's). */
+   *  editor saves typed text first and checks its slides match the server's);
+   *  resolving false cancels it quietly (the caller already said why). */
   beforeApply?: () => Promise<unknown>;
+  /** True from the moment Apply Style is pressed until the restyle is done or
+   *  cancelled: the carousel editor locks its edits meanwhile. */
+  onBusyChange?: (busy: boolean) => void;
 }
 
 /** A slide as returned by the regenerate endpoint. Carries every server
@@ -82,6 +86,7 @@ export function CarouselStyleEditor({
   slideCount,
   onRestyleComplete,
   beforeApply,
+  onBusyChange,
 }: CarouselStyleEditorProps) {
   // Default reflects the kit's current rendered style. New kits render as
   // 'branded-overlay' (the modern auto-default), so that's the fallback
@@ -114,6 +119,7 @@ export function CarouselStyleEditor({
     if (applyInFlightRef.current) return;
     applyInFlightRef.current = true;
     setRestyling(true);
+    onBusyChange?.(true);
     try {
       let options: Parameters<typeof api.contentKits.regenerateCarousel>[1] = {};
 
@@ -149,7 +155,7 @@ export function CarouselStyleEditor({
         };
       }
 
-      await beforeApply?.();
+      if ((await beforeApply?.()) === false) return;
       const response = await api.contentKits.regenerateCarousel(kitId, options);
       if (response.success && response.data?.carousel) {
         onRestyleComplete({
@@ -163,6 +169,7 @@ export function CarouselStyleEditor({
     } finally {
       applyInFlightRef.current = false;
       setRestyling(false);
+      onBusyChange?.(false);
     }
   };
 

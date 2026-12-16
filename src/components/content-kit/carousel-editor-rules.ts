@@ -267,14 +267,47 @@ export function sizeSaveErrorMessage(err: unknown): string | null {
 }
 
 /**
- * A size PATCH that failed without a clear refusal (no answer at all, the 180 s
- * timeout, or a 5xx other than the route's own 502 and 503) may still have
- * saved on the server, so the editor reads the server back before trusting it.
+ * A carousel write that failed without a clear refusal (no answer at all, a
+ * client timeout, or a 5xx other than the routes' own 502 and 503) may still
+ * have saved on the server, so the editor reads the server back before
+ * trusting it.
  */
-export function sizeSaveMayHaveLanded(err: unknown): boolean {
+export function saveMayHaveLanded(err: unknown): boolean {
   const status = statusOf(err);
   return status === null || (status >= 500 && status !== 502 && status !== 503);
 }
+
+/** The size PATCH's case of saveMayHaveLanded. */
+export function sizeSaveMayHaveLanded(err: unknown): boolean {
+  return saveMayHaveLanded(err);
+}
+
+const SIZE_LABEL: Record<string, string> = { small: 'Small', medium: 'Medium', large: 'Large' };
+
+/** A size pick whose answer never came, while the server still showed the old size. */
+export const SIZE_UNCONFIRMED_MESSAGE =
+  'Could not confirm the text size change. If it finishes, the editor will switch to it.';
+
+/**
+ * The toast when a read of the server shows another size than the editor's:
+ * the pick in doubt finished after all, or another writer changed it.
+ */
+export function sizeAdoptedMessage(size: string, wasInDoubt: boolean): string {
+  const label = SIZE_LABEL[size] ?? size;
+  return wasInDoubt
+    ? `The text size change to ${label} finished after all, so the slides now show it.`
+    : `The text size was changed somewhere else, so the slides now show ${label}.`;
+}
+
+/** A slide-list save whose answer never came, while the server could not be read. */
+export const SLIDE_SAVE_UNCONFIRMED_MESSAGE =
+  'Could not confirm your slide change was saved. The editor will check before it saves or sends anything else.';
+
+/**
+ * Why Post now, Schedule, Download, a restyle or a rebuild did nothing. Shown
+ * as a plain sentence (no "Error ..." title).
+ */
+export class SendBlockedError extends Error {}
 
 /** Backend wording of the size-render 409 (content-kits slide-list route). */
 const SIZE_RENDER_409 = /text size is still updating/i;
@@ -299,10 +332,12 @@ export function slideListConflictMessage(err: unknown): string | null {
 /**
  * What re-reading the server did to the editor's slide list: nothing to change
  * ('same'), the server's list came back with each slide's typing kept
- * ('changed'), the list was changed somewhere else and was reloaded
- * ('reloaded'), or the server could not be read ('failed').
+ * ('changed'), a slide-list save whose answer was lost turned out to have
+ * saved and the editor now shows it ('landed'), the list was changed somewhere
+ * else and was reloaded ('reloaded'), or the server could not be read
+ * ('failed').
  */
-export type SlideListSync = 'same' | 'changed' | 'reloaded' | 'failed';
+export type SlideListSync = 'same' | 'changed' | 'landed' | 'reloaded' | 'failed';
 
 const RELOADED = 'This carousel was changed somewhere else, so the editor now shows the saved slides.';
 
@@ -312,6 +347,9 @@ const RELOADED = 'This carousel was changed somewhere else, so the editor now sh
  */
 export function slideListFailureMessage(err: unknown, sync: SlideListSync): string | null {
   if (sync === 'reloaded') return `${RELOADED} Your slide change was not saved.`;
+  if (sync === 'landed') {
+    return 'An earlier slide change was saved after all, so the editor now shows it. Your last slide change was not saved. Try it again.';
+  }
   if (sync !== 'changed') return slideListConflictMessage(err);
   const reason = conflictReason(err);
   return reason
@@ -322,17 +360,21 @@ export function slideListFailureMessage(err: unknown, sync: SlideListSync): stri
 /** The toast when a size answer or a re-read changed the slide list. Null: say nothing. */
 export function slideListChangedMessage(sync: SlideListSync): string | null {
   if (sync === 'changed') return 'Your last slide change was not saved, so the slides are back to the last saved version.';
+  if (sync === 'landed') return 'Your slide change was saved after all, so the editor now shows it.';
   if (sync === 'reloaded') return RELOADED;
   return null;
 }
 
 /**
  * Why Post now, Schedule, Download or a restyle did nothing: the server could
- * not be read to confirm the slides, or the slide list changed while it
- * waited. `outcome` says what did not happen, e.g. "nothing was sent".
+ * not be read to confirm the slides, the slide list changed while it waited,
+ * or another writer changed the carousel and the editor reloaded it.
+ * `outcome` says what did not happen, e.g. "nothing was sent".
  */
-export function sendBlockedMessage(reason: 'failed' | 'changed', outcome: string): string {
-  return reason === 'failed'
-    ? `Could not check your slides with the server, so ${outcome}. Try again in a moment.`
-    : `Your slides changed while this waited, so ${outcome}. Check them, then try again.`;
+export function sendBlockedMessage(reason: 'failed' | 'changed' | 'reloaded', outcome: string): string {
+  if (reason === 'failed') return `Could not check your slides with the server, so ${outcome}. Try again in a moment.`;
+  if (reason === 'reloaded') {
+    return `This carousel was changed somewhere else, so the editor now shows the saved slides and ${outcome}. Check them, then try again.`;
+  }
+  return `Your slides changed while this waited, so ${outcome}. Check them, then try again.`;
 }
