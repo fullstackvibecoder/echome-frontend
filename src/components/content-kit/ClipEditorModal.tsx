@@ -28,6 +28,7 @@ import { PostCaptionBlock } from './PostCaptionBlock';
 import { VisualPostActions } from './VisualPostActions';
 import { youtubeShortBlockReason } from '@/components/scheduling/youtube-short-eligibility';
 import { ClipEditorTour } from '@/components/tour/tours/clip-editor';
+import { notifyOutputEdited } from '@/components/scheduling/scheduled-sync-events';
 
 interface ClipEditorModalProps {
   open: boolean;
@@ -715,6 +716,7 @@ export default function ClipEditorModal({
         if (revRef.current !== undefined) payload.expectedCaptionRev = revRef.current;
         try {
           const r = await api.clips.updateClip(uploadId, clipProp.id, payload);
+          notifyOutputEdited({ sourceOutputId: `clip:${clipProp.id}` });
           // A trim that landed in this tab while this was out makes its read-back the newer copy: this
           // answer describes the clip before the trim (its rev and its fix indexes), so keep it out.
           if (trimCountRef.current === sentTrimCount) {
@@ -1125,6 +1127,7 @@ export default function ClipEditorModal({
       try {
         const r = await api.clips.updateClip(uploadId, clip.id, { suggestedCaption: next });
         noteSavedNoCaptionKeys(r?.data?.clip);
+        notifyOutputEdited({ sourceOutputId: `clip:${clip.id}` });
       } catch (err) {
         console.error('Failed to save post caption', err);
       } finally {
@@ -1152,6 +1155,7 @@ export default function ClipEditorModal({
     try {
       const r = await api.clips.updateClip(uploadId, clip.id, { captionStyle: style });
       noteSavedNoCaptionKeys(r?.data?.clip);
+      notifyOutputEdited({ sourceOutputId: `clip:${clip.id}` });
       setSaveCount((n) => n + 1);
     } catch (err) {
       console.error('Failed to save caption style', err);

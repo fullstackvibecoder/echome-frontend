@@ -11,7 +11,8 @@
 import { useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import { useLinkedScheduledPosts, type UseLinkedScheduledPostsArgs } from './useLinkedScheduledPosts';
-import { buildSyncLines, type SyncLineTone } from './scheduled-sync-copy';
+import { buildSyncLines, noteToCopy, FAILED_COPY, type SyncLineTone } from './scheduled-sync-copy';
+import { SCHEDULED_POSTS_CHANGED_EVENT } from './scheduled-sync-events';
 
 const TONE_CLASS: Record<SyncLineTone, string> = {
   info: 'text-muted-foreground',
@@ -21,33 +22,42 @@ const TONE_CLASS: Record<SyncLineTone, string> = {
 
 export function ScheduledSyncNote(props: UseLinkedScheduledPostsArgs) {
   const { posts, loaded, refresh } = useLinkedScheduledPosts(props);
-  const lastState = useRef<Map<string, string | null>>(new Map());
+  const lastState = useRef<Map<string, { state: string | null; updatedAt: string | null }>>(new Map());
   const seeded = useRef(false);
 
   // Toast when a post we were already watching moves to updated, too late or not updated.
+  // One toast per distinct message, so a three-platform update says it once.
   useEffect(() => {
     if (!loaded) return;
     const prev = lastState.current;
     if (seeded.current) {
+      const toasts = new Map<string, () => void>();
       for (const p of posts) {
         const was = prev.get(p.post_id);
+        if (was === undefined) continue;
         const now = p.sync?.state ?? null;
-        if (was === undefined || was === now) continue;
-        if (now === 'updated') toast.success('Scheduled post updated');
-        else if (now === 'too_late') toast('Already sending. Changes made now will not reach this post.');
-        else if (now === 'not_updated') toast.error("We couldn't update your scheduled post. The earlier version stays scheduled.");
+        const updatedAt = p.sync?.updated_at ?? null;
+        if (was.state === now && !(now === 'updated' && was.updatedAt !== updatedAt)) continue;
+        if (now === 'updated') toasts.set('updated', () => toast.success('Scheduled post updated'));
+        else if (now === 'too_late') toasts.set('too_late', () => toast('Already sending. Changes made now will not reach this post.'));
+        else if (now === 'not_updated') {
+          // The row's own reason: after a take-down the earlier version is NOT still scheduled.
+          const copy = noteToCopy(p.sync?.note) ?? FAILED_COPY;
+          toasts.set(`not_updated:${copy}`, () => toast.error(copy));
+        }
       }
+      toasts.forEach((fire) => fire());
     }
     prev.clear();
-    for (const p of posts) prev.set(p.post_id, p.sync?.state ?? null);
+    for (const p of posts) prev.set(p.post_id, { state: p.sync?.state ?? null, updatedAt: p.sync?.updated_at ?? null });
     seeded.current = true;
   }, [posts, loaded]);
 
   // Reload when the editor's own schedule action adds a post.
   useEffect(() => {
     const onScheduled = () => { void refresh(); };
-    window.addEventListener('echome:scheduled-posts-changed', onScheduled);
-    return () => window.removeEventListener('echome:scheduled-posts-changed', onScheduled);
+    window.addEventListener(SCHEDULED_POSTS_CHANGED_EVENT, onScheduled);
+    return () => window.removeEventListener(SCHEDULED_POSTS_CHANGED_EVENT, onScheduled);
   }, [refresh]);
 
   const lines = buildSyncLines(posts);

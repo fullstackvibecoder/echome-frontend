@@ -4678,7 +4678,7 @@ export const api = {
             posted_at?: string;
             platform_post_url?: string;
             error_message?: string;
-            /** Edit-following state for this row. Absent on rows the server does not track. */
+            /** Edit-following state. Present on every post row (an untracked row has follows_edits false and state null); absent only on reminders. */
             sync?: PlatformSync;
             /** ISO time. Present only on a held failed row: Retry is refused until then. */
             held_until?: string;

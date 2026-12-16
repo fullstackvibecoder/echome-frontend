@@ -23,6 +23,7 @@ import { extractErrorMessage } from '@/lib/error-utils';
 import { FeedbackThumbs } from '@/components/feedback-thumbs';
 import { TeleprompterModal } from '@/components/teleprompter/TeleprompterModal';
 import { WrittenPostActions } from './WrittenPostActions';
+import { notifyOutputEdited } from '@/components/scheduling/scheduled-sync-events';
 
 interface PlatformConfig {
   key: string;
@@ -144,6 +145,7 @@ export function InlineWrittenContent({
       const fieldName = FIELD_MAP[activePlatform];
       if (fieldName) {
         await api.contentKits.update(contentKitId, { [fieldName]: activeText } as any);
+        notifyOutputEdited({ kitId: contentKitId });
         setSaved(true);
         setTimeout(() => setSaved(false), 2000);
       }
