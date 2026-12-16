@@ -615,6 +615,7 @@ export default function ReelEditorModal({
                   {reelIsReady && (
                     <VisualPostActions
                       contentKitId={contentKitId}
+                      sourceOutputId={`reel:${contentKitId}`}
                       caption={postCaptionDraft}
                       mediaUrls={outputUrl ? [outputUrl] : []}
                       outputKind="reel"
