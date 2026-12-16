@@ -26,6 +26,19 @@ import {
 // FU5: text typed while a restyle runs.
 // Fold guard: a size answer is folded by position only when the editor's list
 // is the server's and nothing moved while it rendered.
+//
+// The re-review of fix wave 2 (ddaed63c) found the rest (fix wave 3, at the end):
+// MF-1: a close with typing still waiting, after the page caught up on a lost
+//       save that landed.
+// W3-FU1: typing saved between the read-back and a late commit, which reverts it.
+// W3-FU2: a record that never settles makes every write read first.
+// W3-FU3: a reopen judged the page against the list from before the lost save.
+// W3-FU5: another writer's size went out in the same Post now.
+// W3-FU6: while a size pick is in doubt, the page's size never reached the control.
+// W3-FU7: a restyle or Prepare answer that carries the size left a size pick in doubt.
+// W3-nit: the records outlived a change of kit.
+// Found on the way: another writer's count change while a lost save is watched,
+// then the save commits late.
 
 const api = {
   updateCarouselSlides: vi.fn(),
@@ -449,17 +462,17 @@ describe('R2: a slide-list save that landed, whose answer and read-back were bot
   });
 });
 
-describe('FU3: a slide-list save whose answer is lost, that commits after the read-back', () => {
-  /** The save reaches the server, the client gives up at 15 s, and the server commits `afterMs` later. */
-  function saveCommitsLate(afterMs = 2000) {
-    api.updateCarouselSlides.mockImplementationOnce(async (k: string, payload: FakeSlide[]) => {
-      setTimeout(() => {
-        void fakeRoutes.updateCarouselSlides(k, payload);
-      }, afterMs);
-      throw timeoutError(15000);
-    });
-  }
+/** The save reaches the server, the client gives up at 15 s, and the server commits `afterMs` later. */
+function saveCommitsLate(afterMs = 2000) {
+  api.updateCarouselSlides.mockImplementationOnce(async (k: string, payload: FakeSlide[]) => {
+    setTimeout(() => {
+      void fakeRoutes.updateCarouselSlides(k, payload);
+    }, afterMs);
+    throw timeoutError(15000);
+  });
+}
 
+describe('FU3: a slide-list save whose answer is lost, that commits after the read-back', () => {
   it('the next field save finds the landed list and saves onto the right slide', async () => {
     render(<Parent />);
     await flush();
@@ -777,5 +790,445 @@ describe('fold guard: a size answer is folded by position only onto the server\'
       shown: ['HB', 'HA', 'HC', 'HD'],
       media: ['B-large', 'A-large', 'C-large', 'D-large'],
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fix wave 3: what the re-review of fix wave 2 (ddaed63c) found.
+
+/** Each stored slide's headline, keyed by the slide its image belongs to. */
+const byKey = () => Object.fromEntries(fake.slides.map((s) => [keyOfUrl(s.publicUrl), s.structured?.headline]));
+/** The size the control shows. */
+const checkedSize = () => ['Small', 'Medium', 'Large'].find((n) => radio(n).getAttribute('aria-checked') === 'true');
+function clearToasts() {
+  vi.mocked(showErrorToast).mockClear();
+  vi.mocked(toast).mockClear();
+  vi.mocked(toast.success).mockClear();
+  vi.mocked(toast.error).mockClear();
+}
+
+describe('MF-1: a close with typing still waiting, after the page caught up on a lost save that landed', () => {
+  it('T1b (reorder): the typing stays on its slide', async () => {
+    render(<Parent />);
+    await flush();
+    fake.loseStructuralAnswer = true;
+    fake.failReads = 50;
+    act(() => { filmstripProps.onReorder(0, 2); }); // A to third; A is the open slide
+    await flush();
+    expect(headlines(fake.slides)).toEqual(['HB', 'HC', 'HA', 'HD']); // it landed
+    fake.failReads = 0;
+    act(() => page.refresh()); // the page re-read the kit meanwhile (an SSE event, say)
+    type('typed A');
+    act(() => page.setOpen(false)); // closed within the 600 ms debounce
+    await flush();
+    expect(byKey()).toEqual({ A: 'typed A', B: 'HB', C: 'HC', D: 'HD' });
+  });
+
+  it('T1d (delete): the typing is saved, not dropped', async () => {
+    render(<Parent />);
+    await flush();
+    select(0);
+    fake.loseStructuralAnswer = true;
+    fake.failReads = 50;
+    fireEvent.click(screen.getByRole('button', { name: 'Delete slide 2' })); // B
+    await flush();
+    expect(headlines(fake.slides)).toEqual(['HA', 'HC', 'HD']);
+    fake.failReads = 0;
+    act(() => page.refresh());
+    select(0);
+    type('typed A');
+    act(() => page.setOpen(false));
+    await flush();
+    expect(byKey()).toEqual({ A: 'typed A', C: 'HC', D: 'HD' });
+  });
+
+  it('B1 (a late commit lands during a photo compose, and the page re-reads after it): the typing goes to its own slide', async () => {
+    render(<Parent />);
+    await flush();
+    saveCommitsLate(2000);
+    act(() => { filmstripProps.onReorder(0, 2); }); // A to third
+    await tick(400); // the read-back shows the old order
+    // A photo pick on D bakes through a compose that takes 2.5 s; the commit lands during it,
+    // and the page's re-read after the compose sees it.
+    api.regenerateCarousel.mockImplementationOnce(async (k: string, o: never) => {
+      const res = await fakeRoutes.regenerateCarousel(k, o);
+      await new Promise((r) => setTimeout(r, 2500));
+      return res;
+    });
+    select(3);
+    fireEvent.click(screen.getAllByTestId('photo-picker')[0]);
+    await tick(4500);
+    expect(headlines(fake.slides)).toEqual(['HB', 'HC', 'HA', 'HD']); // committed
+    select(0);
+    expect(headline().value).toBe('HA');
+    type('typed A');
+    act(() => page.setOpen(false)); // closed within the 600 ms debounce
+    await flush();
+    expect(byKey()).toEqual({ A: 'typed A', B: 'HB', C: 'HC', D: 'HD' });
+  });
+});
+
+describe('W3-FU1: typing saved between the read-back and a late commit', () => {
+  it('A1: the commit does not revert it: Post now sends it, and the server keeps it', async () => {
+    render(<Parent />);
+    await flush();
+    saveCommitsLate(5000);
+    act(() => { filmstripProps.onReorder(0, 2); }); // A to third
+    await tick(400); // the answer is lost; the read-back shows the old order; the editor goes back
+    expect(shown()).toEqual(['HA', 'HB', 'HC', 'HD']);
+    select(2);
+    type('typed C'); // the user keeps editing after the "not saved" toast
+    await tick(2500);
+    expect(fake.slides[2].structured?.headline).toBe('typed C'); // saved
+    await tick(3000); // the old save commits, carrying C's copy from before the typing
+    expect(headlines(fake.slides)).toEqual(['HB', 'HC', 'HA', 'HD']);
+    const call = await postNow();
+    expect({ sent: sentHeadlines(call), shown: shown(), server: headlines(fake.slides) }).toEqual({
+      sent: ['HB', 'typed C', 'HA', 'HD'],
+      shown: ['HB', 'typed C', 'HA', 'HD'],
+      server: ['HB', 'typed C', 'HA', 'HD'],
+    });
+  });
+
+  it('A2: the same on a text-box carousel, with a second slide typed after (its save reads the server first)', async () => {
+    fake.slides = ['A', 'B', 'C', 'D'].map((k, i) => ({
+      slideNumber: i + 1,
+      text: `T${k}`,
+      publicUrl: `https://x/${k}-small.png`,
+      template: 'text-box',
+    }));
+    render(<Parent />);
+    await flush();
+    saveCommitsLate(5000);
+    act(() => { filmstripProps.onReorder(0, 2); });
+    await tick(400);
+    const box = () => screen.getByPlaceholderText('Slide text...') as HTMLTextAreaElement;
+    select(2);
+    expect(box().value).toBe('TC');
+    fireEvent.change(box(), { target: { value: 'typed C' } });
+    await tick(2500);
+    expect(fake.slides[2].text).toBe('typed C');
+    // D's save reads the server first (the save is still in doubt), so the
+    // editor's copy of C is now the saved one.
+    select(3);
+    fireEvent.change(box(), { target: { value: 'typed D' } });
+    await tick(1000);
+    expect(fake.slides[3].text).toBe('typed D');
+    await tick(3000); // the old save commits, with C and D as they were before the typing
+    expect(fake.slides.map((s) => s.text)).toEqual(['TB', 'TC', 'TA', 'TD']);
+    const call = await postNow();
+    const sent = scheduleFanout.mock.calls[call][0].finalization_recipe.slide_overrides.map((o: { text: string }) => o.text);
+    expect({ sent, server: fake.slides.map((s) => s.text) }).toEqual({
+      sent: ['TB', 'typed C', 'TA', 'typed D'],
+      server: ['TB', 'typed C', 'TA', 'typed D'],
+    });
+  });
+});
+
+describe('W3-FU3: a reopen judges the page against what this editor saved', () => {
+  it('after typing saved on the old list, a reopen says nothing was changed elsewhere, and the late commit does not revert the typing', async () => {
+    render(<Parent />);
+    await flush();
+    saveCommitsLate(6000);
+    act(() => { filmstripProps.onReorder(0, 2); });
+    await tick(400); // the read-back shows the old order; the editor watches for a late commit
+    select(2);
+    type('typed C');
+    await tick(3000); // saved onto C and composed; the page re-read
+    expect(headlines(fake.slides)).toEqual(['HA', 'HB', 'typed C', 'HD']);
+    act(() => page.setOpen(false));
+    await tick(10);
+    act(() => page.setOpen(true));
+    await tick(10);
+    await tick(4000); // the old save commits, with C's old copy
+    expect(headlines(fake.slides)).toEqual(['HB', 'HC', 'HA', 'HD']);
+    const call = await postNow();
+    expect({ server: byKey().C, sent: sentHeadlines(call), said: toasts().filter((m) => /somewhere else/.test(m)) }).toEqual({
+      server: 'typed C',
+      sent: ['HB', 'typed C', 'HA', 'HD'],
+      said: [],
+    });
+  });
+});
+
+describe('W3-FU2: a record that never settles stops making every write read first', () => {
+  /** Type on slide `i` and let the save go out: the kit reads and field-save PATCHes that cost. */
+  async function edit(i: number, value: string) {
+    const reads = fake.reads;
+    const patches = api.updateSlide.mock.calls.length;
+    select(i);
+    type(value);
+    await flush();
+    return { reads: fake.reads - reads, patches: api.updateSlide.mock.calls.length - patches };
+  }
+
+  it('a lost slide-list save that never reached the server: edits read first until 2 minutes after the read-back, then not', async () => {
+    render(<Parent />);
+    await flush();
+    api.updateCarouselSlides.mockImplementationOnce(async () => {
+      throw timeoutError(15000); // never reached the server
+    });
+    act(() => { filmstripProps.onReorder(0, 2); });
+    await tick(400); // the read-back (at 0.3 s) shows the old order: the editor watches for a late commit
+    // The field save and the bake each read once, and the save goes out once.
+    expect(await edit(1, 'typed B')).toEqual({ reads: 2, patches: 1 });
+    await tick(110_000 - 5_400); // 1 min 50 s after the reorder
+    expect(await edit(2, 'typed C')).toEqual({ reads: 2, patches: 1 });
+    await tick(6_000); // past 2 minutes
+    expect(await edit(3, 'typed D')).toEqual({ reads: 0, patches: 1 });
+    const reads = fake.reads;
+    const call = await postNow();
+    expect({ reads: fake.reads - reads, sent: sentHeadlines(call), server: headlines(fake.slides) }).toEqual({
+      reads: 0,
+      sent: ['HA', 'typed B', 'typed C', 'typed D'],
+      server: ['HA', 'typed B', 'typed C', 'typed D'],
+    });
+  });
+
+  it('a size pick whose render never lands: edits read first until 10 minutes after the editor gave up, then not', async () => {
+    render(<Parent />);
+    await flush();
+    api.setSecondLineSize.mockImplementationOnce(async () => {
+      throw timeoutError(); // the client gives up; the read-back still shows Small
+    });
+    fireEvent.click(radio('Large'));
+    await tick(10);
+    expect(checkedSize()).toBe('Small');
+    expect(await edit(1, 'typed B')).toEqual({ reads: 2, patches: 1 });
+    await tick(590_000 - 5_010); // 9 min 50 s after the pick
+    expect(await edit(2, 'typed C')).toEqual({ reads: 2, patches: 1 });
+    await tick(6_000); // past 10 minutes
+    expect(await edit(3, 'typed D')).toEqual({ reads: 0, patches: 1 });
+    const reads = fake.reads;
+    const call = await postNow();
+    expect({
+      reads: fake.reads - reads,
+      sent: sentHeadlines(call),
+      media: scheduleFanout.mock.calls[call][0].media_urls.map((u: string) => `${keyOfUrl(u)}-${sizeOfUrl(u)}`),
+    }).toEqual({
+      reads: 0,
+      sent: ['HA', 'typed B', 'typed C', 'typed D'],
+      media: ['A-small', 'B-small', 'C-small', 'D-small'],
+    });
+  });
+});
+
+describe('W3-FU5: Post now refuses once when it takes another writer\'s size', () => {
+  it('another tab\'s size found by the read before the send: nothing is sent, one plain message, then the send goes at that size', async () => {
+    render(<Parent />);
+    await flush();
+    api.setSecondLineSize.mockImplementationOnce(async () => {
+      throw timeoutError(); // never lands, so the editor reads before each send
+    });
+    fireEvent.click(radio('Large'));
+    await flush();
+    await act(async () => { await fakeRoutes.setSecondLineSize('kit1', 'medium'); }); // another tab
+    clearToasts();
+    fireEvent.click(screen.getByText('Post now'));
+    await flush();
+    expect({ sends: scheduleFanout.mock.calls.length, said: toasts(), control: checkedSize() }).toEqual({
+      sends: 0,
+      said: ['The text size was changed somewhere else, so the slides now show Medium and nothing was sent. Check them, then try again.'],
+      control: 'Medium',
+    });
+    fireEvent.click(screen.getByText('Post now'));
+    await flush();
+    expect(scheduleFanout).toHaveBeenCalledTimes(1);
+    expect(scheduleFanout.mock.calls[0][0].media_urls.map((u: string) => `${keyOfUrl(u)}-${sizeOfUrl(u)}`)).toEqual([
+      'A-medium', 'B-medium', 'C-medium', 'D-medium',
+    ]);
+  });
+});
+
+describe('W3-FU6: while a size pick is in doubt, the page\'s size reaches the control', () => {
+  it('the render finishes and the page re-reads: the control moves with the images, before any write', async () => {
+    render(<Parent />);
+    await flush();
+    sizeLandsLate(3000);
+    fireEvent.click(radio('Large'));
+    await tick(10);
+    expect(checkedSize()).toBe('Small');
+    await flush(); // the render lands
+    act(() => page.refresh()); // the page re-reads the kit
+    await flush();
+    expect({ control: checkedSize(), media: media() }).toEqual({
+      control: 'Large',
+      media: ['A-large', 'B-large', 'C-large', 'D-large'],
+    });
+    expect(toasts()).toContain('The text size change to Large finished after all, so the slides now show it.');
+  });
+
+  it('another tab\'s size while a pick is in doubt: the page re-read moves the control, with the images', async () => {
+    render(<Parent />);
+    await flush();
+    api.setSecondLineSize.mockImplementationOnce(async () => {
+      throw timeoutError(); // never lands
+    });
+    fireEvent.click(radio('Large'));
+    await flush();
+    await act(async () => { await fakeRoutes.setSecondLineSize('kit1', 'medium'); }); // another tab
+    act(() => page.refresh());
+    await flush();
+    expect({ control: checkedSize(), media: media() }).toEqual({
+      control: 'Medium',
+      media: ['A-medium', 'B-medium', 'C-medium', 'D-medium'],
+    });
+  });
+});
+
+describe('W3-FU7: a restyle or Prepare answer that carries the size settles a size pick in doubt', () => {
+  // The kit page does not re-read the kit here (its re-read can be slow or
+  // fail), so only the restyle or Prepare answer can settle the pick.
+  const quietPage = () => ({
+    open: true,
+    onClose: () => {},
+    slides: clone(fake.slides) as never,
+    contentKitId: 'kit1',
+    designPreset: 'branded-overlay',
+    secondLineSize: 'small' as never,
+    suggestedCaption: 'a caption',
+    onCarouselUpdate: () => {},
+  });
+
+  it('the render finishes while the restyle runs: its answer moves the control, and the next edit reads nothing', async () => {
+    render(<CarouselEditorModal {...quietPage()} />);
+    await flush();
+    api.setSecondLineSize.mockImplementationOnce(async () => {
+      throw timeoutError(); // the client gives up while the server still renders
+    });
+    fireEvent.click(radio('Large'));
+    await flush();
+    expect(checkedSize()).toBe('Small');
+    // The restyle's slide check reads Small; the render lands before the rebuild answers.
+    api.regenerateCarousel.mockImplementationOnce(async (k: string, o: never) => {
+      await fakeRoutes.setSecondLineSize('kit1', 'large');
+      return fakeRoutes.regenerateCarousel(k, o);
+    });
+    fireEvent.click(screen.getByText('Quote Card'));
+    fireEvent.click(screen.getByText('Apply Style'));
+    await flush();
+    expect({ control: checkedSize(), media: media() }).toEqual({
+      control: 'Large',
+      media: ['A-large', 'B-large', 'C-large', 'D-large'],
+    });
+    const reads = fake.reads;
+    select(1);
+    type('typed B');
+    await flush();
+    expect({ reads: fake.reads - reads, server: headlines(fake.slides) }).toEqual({
+      reads: 0,
+      server: ['HA', 'typed B', 'HC', 'HD'],
+    });
+  });
+  it('Prepare (drag positioning) answers at the size the pick asked for: the control moves, and the next edit reads nothing', async () => {
+    // A mixed carousel: slide 1 is a text box (Prepare shows for it), the rest
+    // are branded overlays (the size control shows for them).
+    fake.slides[0] = { ...fake.slides[0], template: 'text-box', structured: undefined };
+    render(<CarouselEditorModal {...quietPage()} />);
+    await flush();
+    api.setSecondLineSize.mockImplementationOnce(async () => {
+      throw timeoutError();
+    });
+    fireEvent.click(radio('Large'));
+    await flush();
+    expect(checkedSize()).toBe('Small');
+    api.regenerateCarousel.mockImplementationOnce(async (k: string, o: never) => {
+      await fakeRoutes.setSecondLineSize('kit1', 'large');
+      return fakeRoutes.regenerateCarousel(k, o);
+    });
+    select(0);
+    fireEvent.click(screen.getByText('Enable drag positioning'));
+    await flush();
+    expect({ control: checkedSize(), media: media() }).toEqual({
+      control: 'Large',
+      media: ['A-large', 'B-large', 'C-large', 'D-large'],
+    });
+    const reads = fake.reads;
+    select(1);
+    type('typed B');
+    await flush();
+    expect({ reads: fake.reads - reads, server: headlines(fake.slides) }).toEqual({
+      reads: 0,
+      server: [undefined, 'typed B', 'HC', 'HD'],
+    });
+  });
+});
+
+describe('W3-nit: a record belongs to its kit', () => {
+  const props = (kit: string, size: string) => ({
+    open: true,
+    onClose: () => {},
+    slides: clone(fake.slides) as never,
+    contentKitId: kit,
+    designPreset: 'branded-overlay',
+    secondLineSize: size as never,
+    suggestedCaption: 'a caption',
+    onCarouselUpdate: () => {},
+  });
+
+  it('a size pick in doubt on one kit: the next kit\'s size reaches the control, and its edits read nothing', async () => {
+    const { rerender } = render(<CarouselEditorModal {...props('kit1', 'small')} />);
+    await flush();
+    api.setSecondLineSize.mockImplementationOnce(async () => {
+      throw timeoutError();
+    });
+    fireEvent.click(radio('Large'));
+    await flush(); // in doubt on kit1
+    rerender(<CarouselEditorModal {...props('kit2', 'medium')} />);
+    await flush();
+    expect(checkedSize()).toBe('Medium');
+    const reads = fake.reads;
+    select(1);
+    type('typed B');
+    await flush();
+    expect(fake.reads - reads).toBe(0);
+  });
+
+  it('a lost slide-list save in doubt on one kit: the next kit\'s edits read nothing', async () => {
+    const { rerender } = render(<CarouselEditorModal {...props('kit1', 'small')} />);
+    await flush();
+    api.updateCarouselSlides.mockImplementationOnce(async () => {
+      throw timeoutError(15000);
+    });
+    act(() => { filmstripProps.onReorder(0, 2); });
+    await flush(); // in doubt on kit1
+    rerender(<CarouselEditorModal {...props('kit2', 'small')} />);
+    await flush();
+    const reads = fake.reads;
+    select(1);
+    type('typed B');
+    await flush();
+    expect(fake.reads - reads).toBe(0);
+  });
+});
+
+describe('W3, found on the way: a count change by another writer while a lost save is watched', () => {
+  it('the late commit then loads as it is, with the reload toast, not "saved after all" over typing it drops', async () => {
+    render(<Parent />);
+    await flush();
+    saveCommitsLate(6000);
+    act(() => { filmstripProps.onReorder(0, 2); }); // A to third
+    await tick(400); // the read-back shows the old order: the editor watches for a late commit
+    // Another tab adds a slide; the editor's next read reloads the 5 slides with new ids.
+    fake.slides = [
+      ...fake.slides,
+      { slideNumber: 5, text: 'text E', publicUrl: 'https://x/E-small.png', template: 'branded-overlay-last', structured: { headline: 'HE', body: 'bE' } },
+    ];
+    select(1);
+    type('typed B');
+    await tick(3000);
+    expect(shown()).toEqual(['HA', 'HB', 'HC', 'HD', 'HE']);
+    await tick(3000); // the old save commits: 4 slides, B C A D
+    expect(headlines(fake.slides)).toEqual(['HB', 'HC', 'HA', 'HD']);
+    clearToasts();
+    select(0);
+    type('typed X');
+    await flush();
+    expect({
+      savedAfterAll: toasts().filter((m) => /saved after all/.test(m)),
+      reloaded: toasts().filter((m) => /changed somewhere else/.test(m)).length,
+      shown: shown(),
+      server: headlines(fake.slides),
+    }).toEqual({ savedAfterAll: [], reloaded: 1, shown: ['HB', 'HC', 'HA', 'HD'], server: ['HB', 'HC', 'HA', 'HD'] });
   });
 });
