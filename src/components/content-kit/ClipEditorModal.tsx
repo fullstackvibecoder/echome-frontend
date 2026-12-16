@@ -716,7 +716,6 @@ export default function ClipEditorModal({
         if (revRef.current !== undefined) payload.expectedCaptionRev = revRef.current;
         try {
           const r = await api.clips.updateClip(uploadId, clipProp.id, payload);
-          notifyOutputEdited({ sourceOutputId: `clip:${clipProp.id}` });
           // A trim that landed in this tab while this was out makes its read-back the newer copy: this
           // answer describes the clip before the trim (its rev and its fix indexes), so keep it out.
           if (trimCountRef.current === sentTrimCount) {
@@ -729,6 +728,7 @@ export default function ClipEditorModal({
           attemptsRef.current = 0;
           failedRef.current = false;
           setSaveState('ok');
+          notifyOutputEdited({ sourceOutputId: `clip:${clipProp.id}` });
           return true;
         } catch (err) {
           const info = saveErrorInfo(err);
