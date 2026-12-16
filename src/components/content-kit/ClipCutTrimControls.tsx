@@ -35,6 +35,17 @@ interface ClipCutTrimControlsProps {
   onTrimApplied: (media: { url: string; thumbnailUrl: string | null }, bounds: { startTime: number; endTime: number }) => void;
 }
 
+/**
+ * Set once any read in this session said the per-cut editor is on for this user. Until then a
+ * failed read says nothing (the user may not have the editor), and the retry line stays hidden.
+ */
+let sawRangeTrimThisSession = false;
+export function resetCutsSessionForTests() {
+  sawRangeTrimThisSession = false;
+}
+/** How long a first read that failed waits before its one quiet second try. */
+const QUIET_RETRY_MS = 2000;
+
 /** A cut must keep at least this long (or all of it, when it was shorter). */
 const MIN_CUT_SECONDS = 0.5;
 /** A clip must stay at least this long in total. */
@@ -117,6 +128,9 @@ export function ClipCutTrimControls({
   const [loadFailed, setLoadFailed] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
   const hasInfoRef = useRef(false);
+  // The one quiet second try after a first read failed for a user not yet known to have the editor.
+  const quietRetriedRef = useRef(false);
+  const quietRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Bumped when an Apply or Reset goes out. A read sent before it is older than the job and is ignored.
   const applySeqRef = useRef(0);
   const openRef = useRef(false);
@@ -144,6 +158,8 @@ export function ClipCutTrimControls({
       // The component is about to hide: the modal must not keep playing the master with nothing to stop it.
       if (!rangeTrim) closePanel();
       hasInfoRef.current = true;
+      quietRetriedRef.current = false;
+      if (rangeTrim) sawRangeTrimThisSession = true;
       setLoadFailed(false);
       setInfo({ rangeTrim, cuts, isTrimmed: trimmed });
       setEdits(editsFrom(cuts));
@@ -209,12 +225,26 @@ export function ClipCutTrimControls({
       } catch {
         if (token !== loadTokenRef.current || !mountedRef.current) return;
         // Keep the last good cuts. Only a first read that never loaded has nothing to show.
-        if (!hasInfoRef.current) setLoadFailed(true);
+        if (hasInfoRef.current) return;
+        if (sawRangeTrimThisSession) {
+          setLoadFailed(true);
+        } else if (!quietRetriedRef.current) {
+          // Not known to have the editor: say nothing, and try once more in a moment.
+          quietRetriedRef.current = true;
+          quietRetryTimerRef.current = setTimeout(() => {
+            quietRetryTimerRef.current = null;
+            if (mountedRef.current) setReloadNonce((n) => n + 1);
+          }, QUIET_RETRY_MS);
+        }
       }
     })();
     return () => {
       mountedRef.current = false;
       loadTokenRef.current += 1;
+      if (quietRetryTimerRef.current) {
+        clearTimeout(quietRetryTimerRef.current);
+        quietRetryTimerRef.current = null;
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uploadId, clipId, refreshKey, reloadNonce]);
@@ -424,6 +454,16 @@ export function ClipCutTrimControls({
             Cuts
           </h3>
           <p className="text-[11px] text-muted-foreground">{summary}</p>
+          {timedOut ? (
+            <p className="text-[11px] text-muted-foreground">Still processing, check back shortly.</p>
+          ) : (
+            busy && (
+              <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <Loader2 className="h-3 w-3 animate-spin" />
+                Re-cutting your clip
+              </p>
+            )
+          )}
         </div>
         <button
           type="button"
