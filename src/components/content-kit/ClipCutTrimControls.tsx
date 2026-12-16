@@ -233,6 +233,16 @@ export function ClipCutTrimControls({
         } else {
           // The server's word beats the parent's copy, which can be stale after a save during a trim.
           job.setStatus(d.trimStatus);
+          // The job this editor was told about is over (the poll gave up before it landed): tell the
+          // editor, so it unlocks the typo list.
+          if (toldRunningRef.current === clipId) {
+            toldRunningRef.current = null;
+            if (d.trimStatus === 'idle' && d.media) {
+              onTrimApplied(d.media, { startTime: d.startTime, endTime: d.endTime });
+            } else {
+              onTrimFailed?.();
+            }
+          }
         }
       } catch {
         if (token !== loadTokenRef.current || !mountedRef.current) return;
