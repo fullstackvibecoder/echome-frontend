@@ -382,31 +382,47 @@ export default function ClipEditorModal({
     posXY?: { x: number; y: number } | null;
     scale?: number;
   }>({});
-  /** Sends whatever is waiting now. Safe to call twice: the second call finds nothing. */
+  // The save request that is on the wire right now. It never rejects. Export and
+  // close wait for it, because it already took its edits out of pendingRef.
+  const inflightRef = useRef<Promise<void> | null>(null);
+  /**
+   * Waits for a save already in flight, then sends whatever is still waiting.
+   * Safe to call twice: the second call finds nothing. Never throws.
+   */
   const flushPending = useCallback(async () => {
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
+    while (inflightRef.current) {
+      const running = inflightRef.current;
+      await running;
+      if (inflightRef.current === running) inflightRef.current = null;
+    }
     const pending = pendingRef.current;
     if (pending.overrides === undefined && pending.posXY === undefined && pending.scale === undefined) return;
     pendingRef.current = {};
     setSaving(true);
-    try {
-      const payload: Parameters<typeof api.clips.updateClip>[2] = {};
-      if (pending.overrides !== undefined) payload.segmentOverrides = pending.overrides;
-      if (pending.posXY !== undefined) payload.captionPositionXY = pending.posXY;
-      if (pending.scale !== undefined) payload.captionSizeScale = pending.scale;
-      await api.clips.updateClip(uploadId, clip.id, payload);
-      if (pending.overrides !== undefined) setSavedOverrides(pending.overrides);
-      setSaveCount((n) => n + 1);
-    } catch (err) {
-      // Keep what failed to save, unless a newer edit already replaced it.
-      pendingRef.current = { ...pending, ...pendingRef.current };
-      console.error('Failed to save caption edits', err);
-    } finally {
-      setSaving(false);
-    }
+    const request = (async () => {
+      try {
+        const payload: Parameters<typeof api.clips.updateClip>[2] = {};
+        if (pending.overrides !== undefined) payload.segmentOverrides = pending.overrides;
+        if (pending.posXY !== undefined) payload.captionPositionXY = pending.posXY;
+        if (pending.scale !== undefined) payload.captionSizeScale = pending.scale;
+        await api.clips.updateClip(uploadId, clip.id, payload);
+        if (pending.overrides !== undefined) setSavedOverrides(pending.overrides);
+        setSaveCount((n) => n + 1);
+      } catch (err) {
+        // Keep what failed to save, unless a newer edit already replaced it.
+        pendingRef.current = { ...pending, ...pendingRef.current };
+        console.error('Failed to save caption edits', err);
+      } finally {
+        setSaving(false);
+      }
+    })();
+    inflightRef.current = request;
+    await request;
+    if (inflightRef.current === request) inflightRef.current = null;
   }, [uploadId, clip.id]);
   const exportWaitingRef = useRef(false);
   /** Export reads position, size and fixes from the DB, so save what is waiting first. */
