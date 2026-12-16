@@ -75,7 +75,9 @@ describe('P1: a late 409 after a cut trim landed', () => {
     await act(async () => { await new Promise((res) => setTimeout(res, 50)); });
     const resent = updateClip.mock.calls.slice(1).map((c) => c[2]);
     expect(resent.some((b) => Array.isArray(b.segmentOverrides) && b.segmentOverrides.some((o: { index: number }) => o.index === 2))).toBe(false);
-    expect(toastWarning).toHaveBeenCalledWith(expect.stringMatching(/typo fixes were removed/i));
+    // The editor already shows the trimmed lines, so only this fix is dropped, said like the network path says it.
+    expect(toastWarning).toHaveBeenCalledTimes(1);
+    expect(toastWarning).toHaveBeenCalledWith(expect.stringMatching(/caption fix you just made was dropped because the clip was trimmed/i));
   });
 });
 
