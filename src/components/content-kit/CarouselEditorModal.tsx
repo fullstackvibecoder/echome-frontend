@@ -386,9 +386,11 @@ export default function CarouselEditorModal({
     setSizeBusy(true);
     // Clicking the size the carousel already has still records it as the user's pick.
     const force = idle && next === savedSizeRef.current;
+    let attemptedSize: SecondLineSize | null = null;
     enqueueWrite(async () => {
       sizeTailRef.current = false;
       const target = desiredSizeRef.current;
+      attemptedSize = target;
       if (!force && target === savedSizeRef.current) return;
       const startVersion = structVersionRef.current;
       const response = await api.contentKits.setSecondLineSize(contentKitId, target);
@@ -407,9 +409,13 @@ export default function CarouselEditorModal({
     })
       .catch((err) => {
         console.error('[carousel] failed to change the second line size', err);
-        sizeTailRef.current = false;
-        desiredSizeRef.current = savedSizeRef.current;
-        setSecondLineSize(savedSizeRef.current);
+        // Revert only this write's own pick. A later click (a new queued write)
+        // keeps its target and runs next.
+        if (desiredSizeRef.current === attemptedSize) {
+          sizeTailRef.current = false;
+          desiredSizeRef.current = savedSizeRef.current;
+          setSecondLineSize(savedSizeRef.current);
+        }
         const plain = sizeSaveErrorMessage(err);
         if (plain) showErrorToast(plain);
         else showErrorToast(err, 'changing the text size');
@@ -931,7 +937,7 @@ export default function CarouselEditorModal({
         const response = await api.contentKits.regenerateCarousel(contentKitId, {
           designPreset: (currentPreset as any) || 'auto',
           composeOnly: true,
-          slideOverrides: edits.map((e) => ({
+          slideOverrides: editsRef.current.map((e) => ({
             text: e.text,
             textPosition: e.position,
             structured: e.structured,
@@ -955,7 +961,7 @@ export default function CarouselEditorModal({
         // Single-pass tweet-style that compose-only can't render: full regenerate with text + structured overrides
         const response = await api.contentKits.regenerateCarousel(contentKitId, {
           designPreset: (currentPreset as any) || 'auto',
-          slideOverrides: edits.map((e) => ({
+          slideOverrides: editsRef.current.map((e) => ({
             text: e.text,
             structured: e.structured,
           })),
@@ -1452,6 +1458,7 @@ export default function CarouselEditorModal({
               sourceOutputId={`carousel:${contentKitId}`}
               caption={postCaptionDraft || fallbackCaption || ''}
               mediaUrls={slides.map((s) => s.publicUrl).filter(Boolean)}
+              getMediaUrls={() => slidesRef.current.map((s) => s.publicUrl).filter(Boolean)}
               outputKind="carousel"
               beforeSubmit={() => queueRef.current}
               disabledReasons={{
