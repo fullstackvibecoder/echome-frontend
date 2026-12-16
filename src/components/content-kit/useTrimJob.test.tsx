@@ -16,11 +16,12 @@ const idle = (notes: string[] | null) => ({
   },
 });
 
-function setup(pollMaxMs: number, onApplied = vi.fn()) {
+function setup(pollMaxMs: number, onApplied = vi.fn(), more: { slowPollMs?: number; onFailed?: () => void } = {}) {
   return renderHook(() =>
-    useTrimJob({ uploadId: 'u', clipId: 'c', trimStatus: 'idle', isTrimmed: false, pollMaxMs, onApplied }),
+    useTrimJob({ uploadId: 'u', clipId: 'c', trimStatus: 'idle', isTrimmed: false, pollMaxMs, onApplied, ...more }),
   );
 }
+const failed = { data: { trimStatus: 'failed', trimError: 'The render failed.', trimNotes: null, isTrimmed: false } };
 
 describe('useTrimJob', () => {
   beforeEach(() => {
@@ -91,5 +92,66 @@ describe('useTrimJob', () => {
     });
     expect(result.current.status).toBe('failed');
     expect(result.current.timedOut).toBe(false);
+  });
+
+  // Fix wave 7, G6: past the cap the cut panel keeps a slow check, so a job that ends later still lands
+  // (and the typo list it locked opens) without Check again. The server reports a claim older than
+  // 15 minutes as failed, so the slow check always ends.
+  it('with a slow check, keeps reading after the cap, slowly, and lands the job when it ends', async () => {
+    getTrimStatus.mockResolvedValue(processing);
+    const onApplied = vi.fn();
+    const { result } = setup(CUTS_TRIM_POLL_MAX_MS, onApplied, { slowPollMs: 15000 });
+    act(() => result.current.startPolling());
+    await act(async () => { await vi.advanceTimersByTimeAsync(CUTS_TRIM_POLL_MAX_MS + 5000); });
+    expect(result.current.timedOut).toBe(true);
+    const before = getTrimStatus.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
+    const reads = getTrimStatus.mock.calls.length - before;
+    expect(reads).toBeGreaterThanOrEqual(3);
+    expect(reads).toBeLessThanOrEqual(5);
+    getTrimStatus.mockResolvedValue(idle(null));
+    await act(async () => { await vi.advanceTimersByTimeAsync(16000); });
+    expect(onApplied).toHaveBeenCalledTimes(1);
+    expect(result.current.status).toBe('idle');
+    expect(result.current.timedOut).toBe(false);
+    const after = getTrimStatus.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
+    expect(getTrimStatus.mock.calls.length).toBe(after);
+  });
+
+  it('with a slow check, a job that fails after the cap calls onFailed once', async () => {
+    getTrimStatus.mockResolvedValue(processing);
+    const onFailed = vi.fn();
+    const { result } = setup(CUTS_TRIM_POLL_MAX_MS, vi.fn(), { slowPollMs: 15000, onFailed });
+    act(() => result.current.startPolling());
+    await act(async () => { await vi.advanceTimersByTimeAsync(CUTS_TRIM_POLL_MAX_MS + 5000); });
+    getTrimStatus.mockResolvedValue(failed);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
+    expect(onFailed).toHaveBeenCalledTimes(1);
+    expect(result.current.status).toBe('failed');
+    expect(result.current.timedOut).toBe(false);
+  });
+
+  it('with a slow check, failed reads after the cap back off no faster than the slow check', async () => {
+    getTrimStatus.mockResolvedValue(processing);
+    const { result } = setup(CUTS_TRIM_POLL_MAX_MS, vi.fn(), { slowPollMs: 15000 });
+    act(() => result.current.startPolling());
+    await act(async () => { await vi.advanceTimersByTimeAsync(CUTS_TRIM_POLL_MAX_MS + 5000); });
+    getTrimStatus.mockRejectedValue(new Error('Network Error'));
+    const before = getTrimStatus.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
+    expect(getTrimStatus.mock.calls.length - before).toBeLessThanOrEqual(5);
+    expect(result.current.timedOut).toBe(true);
+  });
+
+  it('without a slow check, nothing is read after the cap', async () => {
+    getTrimStatus.mockResolvedValue(processing);
+    const { result } = setup(SINGLE_TRIM_POLL_MAX_MS);
+    act(() => result.current.startPolling());
+    await act(async () => { await vi.advanceTimersByTimeAsync(SINGLE_TRIM_POLL_MAX_MS + 5000); });
+    expect(result.current.timedOut).toBe(true);
+    const before = getTrimStatus.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
+    expect(getTrimStatus.mock.calls.length).toBe(before);
   });
 });

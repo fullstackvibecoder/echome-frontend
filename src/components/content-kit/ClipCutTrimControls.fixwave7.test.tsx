@@ -141,6 +141,46 @@ describe("a read while this tab's start request is out", () => {
   });
 });
 
+describe('after the poll gave up', () => {
+  it('a job that then fails is told failed once, with no Check again', async () => {
+    const p = baseProps();
+    serve(status({ trimStatus: 'processing' }));
+    render(<ClipCutTrimControls {...p} />);
+    await advance(10);
+    await advance(CUTS_TRIM_POLL_MAX_MS + 5000);
+    expect(screen.getByText('Still processing, check back shortly.')).toBeTruthy();
+    serve(status({ trimStatus: 'failed', trimError: 'The render failed.' }));
+    await advance(20000);
+    expect(p.onTrimFailed).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Still processing, check back shortly.')).toBeNull();
+  });
+
+  it('a job that then lands is told applied once, with no Check again', async () => {
+    const p = baseProps();
+    serve(status({ trimStatus: 'processing' }));
+    render(<ClipCutTrimControls {...p} />);
+    await advance(10);
+    await advance(CUTS_TRIM_POLL_MAX_MS + 5000);
+    serve(trimmed());
+    await advance(20000);
+    expect(p.onTrimApplied).toHaveBeenCalledTimes(1);
+    await advance(60000);
+    expect(p.onTrimApplied).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps checking slowly, not every 1.5 s, while the job runs', async () => {
+    serve(status({ trimStatus: 'processing' }));
+    render(<ClipCutTrimControls {...baseProps()} />);
+    await advance(10);
+    await advance(CUTS_TRIM_POLL_MAX_MS + 5000);
+    const before = getTrimStatus.mock.calls.length;
+    await advance(60000);
+    const reads = getTrimStatus.mock.calls.length - before;
+    expect(reads).toBeGreaterThanOrEqual(3);
+    expect(reads).toBeLessThanOrEqual(5);
+  });
+});
+
 describe('only the job the modal was told about is told', () => {
   it("after the panel moved to another clip, the old clip's job landing tells nothing", async () => {
     const p = baseProps();

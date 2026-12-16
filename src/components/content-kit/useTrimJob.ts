@@ -6,7 +6,8 @@
  * the per-cut editor (ClipCutTrimControls).
  *
  * The poll survives a failed request (a job may well have landed), ignores
- * answers that arrive after a stop or unmount, and ends at `pollMaxMs`.
+ * answers that arrive after a stop or unmount, and ends at `pollMaxMs`, or,
+ * with `slowPollMs`, says "Still processing" there and keeps a slow check.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -22,6 +23,12 @@ const POLL_ERROR_MAX_MS = 8000;
 export const SINGLE_TRIM_POLL_MAX_MS = 3 * 60 * 1000;
 /** A per-cut trim re-encodes several cuts, so it gets longer. */
 export const CUTS_TRIM_POLL_MAX_MS = 6 * 60 * 1000;
+/**
+ * After the cap, the per-cut editor checks this often until the job ends: its typo list stays locked
+ * while the job runs, and must open when the job ends without anyone pressing Check again. The server
+ * reports a claim older than 15 minutes as failed, so the slow check always ends.
+ */
+export const CUTS_TRIM_SLOW_POLL_MS = 15 * 1000;
 
 function noteCount(notes: string[] | null | undefined, name: string): number {
   for (const note of notes ?? []) {
@@ -68,13 +75,15 @@ interface UseTrimJobOptions {
   trimStatus: TrimJobStatus;
   isTrimmed: boolean;
   pollMaxMs: number;
+  /** Past `pollMaxMs`, keep checking this often (instead of stopping) until the job ends. */
+  slowPollMs?: number;
   /** The job finished and left the clip idle. */
   onApplied: (data: ClipTrimStatus) => void;
   /** The job did not start or finished as failed: nothing changed. */
   onFailed?: () => void;
 }
 
-export function useTrimJob({ uploadId, clipId, trimStatus, isTrimmed, pollMaxMs, onApplied, onFailed }: UseTrimJobOptions) {
+export function useTrimJob({ uploadId, clipId, trimStatus, isTrimmed, pollMaxMs, slowPollMs, onApplied, onFailed }: UseTrimJobOptions) {
   const [status, setRawStatus] = useState<TrimJobStatus>(trimStatus);
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState<string[] | null>(null);
@@ -135,14 +144,19 @@ export function useTrimJob({ uploadId, clipId, trimStatus, isTrimmed, pollMaxMs,
     pollErrorsRef.current = 0;
     const token = pollTokenRef.current;
 
+    const pastCap = () => Date.now() - pollStartedAtRef.current > pollMaxMs;
     const tick = (delay: number = POLL_INTERVAL_MS) => {
+      // Past the cap with a slow check: no faster than the slow check, error backoff included.
+      const wait = slowPollMs && pastCap() ? Math.max(delay, slowPollMs) : delay;
       pollTimerRef.current = setTimeout(async () => {
         if (token !== pollTokenRef.current || !mountedRef.current) return;
 
-        if (Date.now() - pollStartedAtRef.current > pollMaxMs) {
-          stopPolling();
+        if (pastCap()) {
           setTimedOut(true);
-          return;
+          if (!slowPollMs) {
+            stopPolling();
+            return;
+          }
         }
 
         try {
@@ -185,11 +199,11 @@ export function useTrimJob({ uploadId, clipId, trimStatus, isTrimmed, pollMaxMs,
           pollErrorsRef.current += 1;
           tick(Math.min(POLL_INTERVAL_MS * 2 ** (pollErrorsRef.current - 1), POLL_ERROR_MAX_MS));
         }
-      }, delay);
+      }, wait);
     };
 
     tick();
-  }, [uploadId, clipId, stopPolling, pollMaxMs, setStatus]);
+  }, [uploadId, clipId, stopPolling, pollMaxMs, slowPollMs, setStatus]);
 
   /** Call right before the start request goes out. */
   const begin = useCallback(() => {
