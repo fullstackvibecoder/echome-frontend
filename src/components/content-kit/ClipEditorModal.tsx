@@ -383,25 +383,29 @@ export default function ClipEditorModal({
     posXY?: { x: number; y: number } | null;
     scale?: number;
   }>({});
-  // The save request that is on the wire right now. It never rejects. Export and
-  // close wait for it, because it already took its edits out of pendingRef.
-  const inflightRef = useRef<Promise<void> | null>(null);
+  // The save request that is on the wire right now. It never rejects and resolves
+  // to true when that request saved. Export and close wait for it, because it
+  // already took its edits out of pendingRef.
+  const inflightRef = useRef<Promise<boolean> | null>(null);
   /**
    * Waits for a save already in flight, then sends whatever is still waiting.
-   * Safe to call twice: the second call finds nothing. Never throws.
+   * Resolves to true when what it was responsible for is saved: its own send if
+   * it sent something, else the last in-flight request it waited for, else true.
+   * Never throws.
    */
-  const flushPending = useCallback(async () => {
+  const flushPending = useCallback(async (): Promise<boolean> => {
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
+    let waitedResult = true;
     while (inflightRef.current) {
       const running = inflightRef.current;
-      await running;
+      waitedResult = await running;
       if (inflightRef.current === running) inflightRef.current = null;
     }
     const pending = pendingRef.current;
-    if (pending.overrides === undefined && pending.posXY === undefined && pending.scale === undefined) return;
+    if (pending.overrides === undefined && pending.posXY === undefined && pending.scale === undefined) return waitedResult;
     pendingRef.current = {};
     setSaving(true);
     const request = (async () => {
@@ -413,17 +417,20 @@ export default function ClipEditorModal({
         await api.clips.updateClip(uploadId, clip.id, payload);
         if (pending.overrides !== undefined) setSavedOverrides(pending.overrides);
         setSaveCount((n) => n + 1);
+        return true;
       } catch (err) {
         // Keep what failed to save, unless a newer edit already replaced it.
         pendingRef.current = { ...pending, ...pendingRef.current };
         console.error('Failed to save caption edits', err);
+        return false;
       } finally {
         setSaving(false);
       }
     })();
     inflightRef.current = request;
-    await request;
+    const saved = await request;
     if (inflightRef.current === request) inflightRef.current = null;
+    return saved;
   }, [uploadId, clip.id]);
   // The ref is the real guard (it flips synchronously); the state mirrors it so
   // the Download buttons can show that a save is being waited on.
@@ -436,15 +443,19 @@ export default function ClipEditorModal({
       if (exportWaitingRef.current) return;
       exportWaitingRef.current = true;
       setExportWaiting(true);
+      let saved = true;
       try {
-        await flushPending();
+        saved = await flushPending();
+        // A failed save re-queues its edits. Try once more: this waits for any
+        // retry already in flight (such as the timer's), then resends what is left.
+        if (!saved) saved = await flushPending();
       } finally {
         exportWaitingRef.current = false;
         setExportWaiting(false);
       }
-      const left = pendingRef.current;
-      if (left.overrides !== undefined || left.posXY !== undefined || left.scale !== undefined) {
+      if (!saved) {
         // The save failed twice. Export anyway, but say what the file may lack.
+        // Edits made after the click do not count here.
         toast.warning("Your last caption edit didn't save, so this download may not include it.");
       }
       onExport(clip.id, viewMode, captionStyle, skipCaptions);
@@ -473,22 +484,35 @@ export default function ClipEditorModal({
   // Text waiting for the debounce. Taken out (set to null) the moment it is sent,
   // so the timer, close and unmount can never send the same text twice.
   const pendingCaptionRef = useRef<string | null>(null);
+  // The caption request on the wire. Saves go one at a time, so the newest text
+  // always lands last. It never rejects.
+  const captionInflightRef = useRef<Promise<void> | null>(null);
   const flushPostCaption = useCallback(async () => {
     if (captionSaveTimerRef.current) {
       clearTimeout(captionSaveTimerRef.current);
       captionSaveTimerRef.current = null;
     }
+    while (captionInflightRef.current) {
+      const running = captionInflightRef.current;
+      await running;
+      if (captionInflightRef.current === running) captionInflightRef.current = null;
+    }
     const next = pendingCaptionRef.current;
     if (next === null) return;
     pendingCaptionRef.current = null;
     setSavingCaption(true);
-    try {
-      await api.clips.updateClip(uploadId, clip.id, { suggestedCaption: next });
-    } catch (err) {
-      console.error('Failed to save post caption', err);
-    } finally {
-      setSavingCaption(false);
-    }
+    const request = (async () => {
+      try {
+        await api.clips.updateClip(uploadId, clip.id, { suggestedCaption: next });
+      } catch (err) {
+        console.error('Failed to save post caption', err);
+      } finally {
+        setSavingCaption(false);
+      }
+    })();
+    captionInflightRef.current = request;
+    await request;
+    if (captionInflightRef.current === request) captionInflightRef.current = null;
   }, [uploadId, clip.id]);
   const handlePostCaptionChange = useCallback((next: string) => {
     setPostCaption(next);
