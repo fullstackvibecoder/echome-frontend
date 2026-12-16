@@ -165,6 +165,9 @@ interface UseContentKitDetailReturn {
   loading: boolean;
   error: string | null;
   refresh: () => Promise<void>;
+  /** Re-read without the loading state, so the page behind an open editor
+   *  updates in place instead of flashing (the carousel editor's saves). */
+  refreshQuietly: () => Promise<void>;
 }
 
 export function useContentKitDetail(options: UseContentKitDetailOptions): UseContentKitDetailReturn {
@@ -179,11 +182,11 @@ export function useContentKitDetail(options: UseContentKitDetailOptions): UseCon
   // overwrite a newer one (the editor reads the carousel's saved size from here).
   const fetchSeqRef = useRef(0);
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (quiet = false) => {
     const seq = ++fetchSeqRef.current;
     const latest = () => seq === fetchSeqRef.current;
     try {
-      setLoading(true);
+      if (!quiet) setLoading(true);
       setError(null);
 
       // Try kit endpoint first. The /app/library/{id} URL is keyed by
@@ -378,12 +381,17 @@ export function useContentKitDetail(options: UseContentKitDetailOptions): UseCon
     }
   }, [item, detail?.contentKit, detail?.carousel, detail?.content, loading, fetchData]);
 
+  // Wrapped so a click handler's event is never taken for `quiet`.
+  const refresh = useCallback(() => fetchData(), [fetchData]);
+  const refreshQuietly = useCallback(() => fetchData(true), [fetchData]);
+
   return {
     item,
     detail,
     loading,
     error,
-    refresh: fetchData,
+    refresh,
+    refreshQuietly,
   };
 }
 

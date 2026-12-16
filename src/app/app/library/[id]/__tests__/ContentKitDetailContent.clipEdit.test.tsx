@@ -19,6 +19,7 @@ vi.mock('@/hooks/useContentKit', () => ({
     loading: false,
     error: null,
     refresh,
+    refreshQuietly: refresh,
   }),
 }));
 vi.mock('@/hooks/useGenerationProgress', () => ({
