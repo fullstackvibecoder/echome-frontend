@@ -242,15 +242,14 @@ export function defaultSingleBlockText(caption: string | undefined | null, max =
   const text = (caption ?? '').trim();
   if (!text) return '';
   if (text.length <= max) return text;
-  const sentences = text.match(/[^.!?]+(?:[.!?]+["')\]\u201d\u2019]*|$)/g) ?? [];
+  // A . ! or ? (plus closing quotes or brackets) ends a sentence only before
+  // whitespace and an uppercase letter, digit or opening quote, or at the end.
+  const endRe = /[.!?]+["')\]\u201d\u2019]*(?=\s+["'(\[\u201c\u2018]*[A-Z0-9]|\s*$)/g;
   let end = 0;
-  let pos = 0;
-  for (const raw of sentences) {
-    pos += raw.length;
-    const candidate = text.slice(0, pos).trimEnd();
-    if (candidate.length > max) break;
-    // Only accept a piece that ends on a sentence end.
-    if (/[.!?]["')\]\u201d\u2019]*$/.test(candidate)) end = candidate.length;
+  for (const m of text.matchAll(endRe)) {
+    const stop = (m.index ?? 0) + m[0].length;
+    if (stop > max) break;
+    end = stop;
   }
   return text.slice(0, end);
 }

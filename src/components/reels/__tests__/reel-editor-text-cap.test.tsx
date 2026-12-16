@@ -58,6 +58,24 @@ describe('defaultSingleBlockText', () => {
     expect(defaultSingleBlockText('Short one. Two!')).toBe('Short one. Two!');
   });
 
+  it('does not end a sentence at a decimal point', () => {
+    // "3." sits at the 300 limit: the old splitter stopped there.
+    const lead = `It grew ${'x'.repeat(260)} by 3`;
+    const post = `Sentence one is here. ${lead}.5 times over. Next.`;
+    expect(post.indexOf('3.') + 2).toBeLessThanOrEqual(300);
+    expect(defaultSingleBlockText(post)).toBe('Sentence one is here.');
+  });
+
+  it('does not end a sentence at an abbreviation', () => {
+    const post = `First sentence. Use tools e.g. this one ${'z'.repeat(270)}. Done.`;
+    expect(defaultSingleBlockText(post)).toBe('First sentence.');
+  });
+
+  it('ends a sentence before a capital, a digit or a quote', () => {
+    const post = `One. "Two." 3 is next. Q${'q'.repeat(300)}`;
+    expect(defaultSingleBlockText(post)).toBe('One. "Two." 3 is next.');
+  });
+
   it('is empty when the first sentence is over the cap', () => {
     expect(defaultSingleBlockText(`${'word '.repeat(70)}end. Next one.`)).toBe('');
   });
