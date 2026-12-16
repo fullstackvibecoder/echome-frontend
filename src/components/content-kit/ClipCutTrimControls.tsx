@@ -17,7 +17,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, RotateCcw, Scissors } from 'lucide-react';
 import { api, type ClipTrimCut, type ClipTrimStatus } from '@/lib/api-client';
-import { CUTS_TRIM_POLL_MAX_MS, extractApiError, useTrimJob } from './useTrimJob';
+import { CUTS_TRIM_POLL_MAX_MS, CUTS_TRIM_SLOW_POLL_MS, extractApiError, useTrimJob } from './useTrimJob';
 
 interface ClipCutTrimControlsProps {
   uploadId: string;
@@ -203,6 +203,8 @@ export function ClipCutTrimControls({
     trimStatus,
     isTrimmed,
     pollMaxMs: CUTS_TRIM_POLL_MAX_MS,
+    // A job that ends after the cap still lands, and tells the editor, with no Check again (G6).
+    slowPollMs: CUTS_TRIM_SLOW_POLL_MS,
     onFailed: () => tellEnded(() => onTrimFailed?.()),
     onApplied: (data: ClipTrimStatus) => {
       if (data.cuts) takeServerCuts(data.cuts, data.isTrimmed, data.rangeTrim !== false);

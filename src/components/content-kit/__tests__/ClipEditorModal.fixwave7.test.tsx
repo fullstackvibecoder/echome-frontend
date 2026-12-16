@@ -431,3 +431,43 @@ describe("G3: a stale re-read while this tab's start request is out", () => {
     view.unmount();
   });
 });
+
+describe('G6: the poll gave up, then the job ended', () => {
+  beforeEach(() => { vi.useFakeTimers(); vi.spyOn(console, 'error').mockImplementation(() => {}); });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  it('a job that failed unlocks the typo list with no Check again and no re-read', async () => {
+    const view = await setup('processing');
+    await advance(PAST_THE_CAP);
+    expect(screen.queryByText(/Still processing/i)).not.toBeNull();
+    expect(locked()).toBe(true);
+    jobState = 'failed';
+    await advance(20000);
+    expect(tellKinds()).toEqual(['start', 'failed']);
+    expect(unlocked()).toBe(true);
+    expect(screen.queryByText(/Still processing/i)).toBeNull();
+    view.unmount();
+  });
+
+  it('a job that applied lands, with the editor told once, with no Check again and no re-read', async () => {
+    const view = await setup('processing');
+    await advance(PAST_THE_CAP);
+    commitTrim();
+    await advance(20000);
+    expect(tellKinds()).toEqual(['start', 'applied']);
+    expect(unlocked()).toBe(true);
+    await typeOn('two', 'N');
+    await advance(3000);
+    expect(srv.overrides.map((o) => o.text)).toContain('fix:two:N');
+    view.unmount();
+  });
+
+  it('a job still running keeps the list locked and says "Still processing"', async () => {
+    const view = await setup('processing');
+    await advance(PAST_THE_CAP + 60000);
+    expect(tellKinds()).toEqual(['start']);
+    expect(locked()).toBe(true);
+    expect(screen.queryByText(/Still processing/i)).not.toBeNull();
+    view.unmount();
+  });
+});
