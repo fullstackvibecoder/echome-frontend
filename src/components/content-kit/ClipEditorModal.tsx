@@ -231,6 +231,9 @@ export default function ClipEditorModal({
   const [liveNonce, setLiveNonce] = useState(0);
   // The caption version the server last gave us; every caption save sends it.
   const revRef = useRef<number | undefined>(clipProp.captionRev);
+  // A save's answer was lost, so the server may have taken it and moved the rev past revRef. Until a
+  // server answer gives the rev again, a request sent with revRef cannot vouch for itself by rev count.
+  const revUnsureRef = useRef(false);
   const onClipUpdatedRef = useRef(onClipUpdated);
   useEffect(() => {
     onClipUpdatedRef.current = onClipUpdated;
@@ -442,7 +445,10 @@ export default function ClipEditorModal({
   const applyFresh = useCallback((fresh: VideoClip, notify = true) => {
     liveRef.current = fresh;
     setLive(fresh);
-    if (typeof fresh.captionRev === 'number') revRef.current = fresh.captionRev;
+    if (typeof fresh.captionRev === 'number') {
+      revRef.current = fresh.captionRev;
+      revUnsureRef.current = false;
+    }
     if (notify) onClipUpdatedRef.current?.(fresh);
   }, []);
   // A different clip in the same instance starts from its prop again.
@@ -617,7 +623,10 @@ export default function ClipEditorModal({
   // Merges what a save response says about the clip into the latest copy, and tells the parent.
   const noteSaved = useCallback((saved: Partial<VideoClip> | undefined) => {
     if (!saved || typeof saved !== 'object') return;
-    if (typeof saved.captionRev === 'number') revRef.current = saved.captionRev;
+    if (typeof saved.captionRev === 'number') {
+      revRef.current = saved.captionRev;
+      revUnsureRef.current = false;
+    }
     const merged = { ...liveRef.current, ...saved } as VideoClip;
     liveRef.current = merged;
     onClipUpdatedRef.current?.(merged);
@@ -656,6 +665,8 @@ export default function ClipEditorModal({
         const sentTrimCount = trimCountRef.current;
         // The rev this request was sent against. A save and a trim each bump it once.
         const sentRev = revRef.current;
+        // Whether that rev is the server's (no answer lost since the last one that gave it).
+        const sentRevSure = !revUnsureRef.current;
         const payload: Parameters<typeof api.clips.updateClip>[2] = {};
         if (p.overrides !== undefined) payload.segmentOverrides = p.overrides;
         if (p.posXY !== undefined) payload.captionPositionXY = p.posXY;
@@ -766,6 +777,8 @@ export default function ClipEditorModal({
           }
           // Network error, timeout or 5xx: keep what failed to save (unless a newer edit
           // already replaced it) and try again on a timer.
+          // The server may have taken this one, so the rev the editor holds may be behind.
+          revUnsureRef.current = true;
           if (p.overrides !== undefined && trimCountRef.current !== sentTrimCount) {
             // A trim landed in this tab while this was out: its typo fixes were made on the old lines
             // and cannot go again. Say so once; position, size and what waits are still sent. Unless the
@@ -773,8 +786,12 @@ export default function ClipEditorModal({
             // only the answer was lost, so nothing was dropped.
             const after = seededForRef.current;
             // Kept only if the rev moved twice (this save, then the trim). A text match alone can come from
-            // another fix that the trim shortened to the same words.
+            // another fix that the trim shortened to the same words. The count only holds for a rev the
+            // server gave: after an earlier lost answer, that save may be the bump (F-Q8).
+            // Known residual (Q2): another tab's caption save between this send and the read-back can also
+            // stand in for this save's bump. Closing it needs a receipt the read-back can show.
             const kept =
+              sentRevSure &&
               fixesInPlace(p.overrides, sentWith, after) &&
               typeof sentRev === 'number' && typeof after.captionRev === 'number' && after.captionRev >= sentRev + 2;
             const rest: PendingSave = { ...p };
