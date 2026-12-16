@@ -26,6 +26,7 @@ import {
   CAPTION_CLASSIC_BOX,
   CAPTION_DEFAULT_FRAME_HEIGHT,
   CAPTION_SIDE_MARGIN,
+  CAPTION_ACTIVE_WORD_SCALE,
   CAPTION_WORD_SPACING,
   captionEmPx,
   captionFontPx,
@@ -367,6 +368,7 @@ export function CaptionOverlay({
   // frame pixels.
   const effectiveScale = sizeScale ?? 1;
   const linePx = captionFontPx(style, frameH, effectiveScale);
+  const wordSpacingPx = captionPx(CAPTION_WORD_SPACING, frameH, effectiveScale);
   const scaledFontSize = `${captionEmPx(style, frameH, effectiveScale)}px`;
   // Only the classic style has a box; its padding follows the fixture ratios.
   const boxPadY = style === 'classic' ? captionPx(CAPTION_CLASSIC_BOX.padY, frameH, effectiveScale) : 0;
@@ -434,7 +436,7 @@ export function CaptionOverlay({
           fontFamily: config.fontFamily,
           fontSize: scaledFontSize,
           lineHeight: `${linePx}px`,
-          letterSpacing: isWordLevel ? `${captionPx(CAPTION_WORD_SPACING, frameH, effectiveScale)}px` : undefined,
+          letterSpacing: isWordLevel ? `${wordSpacingPx}px` : undefined,
           fontWeight: config.fontWeight,
           color: config.color,
           ...outlineStyle(style, frameH, effectiveScale),
@@ -471,6 +473,7 @@ export function CaptionOverlay({
               style={style}
               config={config}
               linePx={linePx}
+              wordSpacingPx={wordSpacingPx}
             />
           ) : (
             <div>
@@ -486,6 +489,7 @@ export function CaptionOverlay({
             style={style}
             config={config}
             linePx={linePx}
+            wordSpacingPx={wordSpacingPx}
           />
         ) : (
           <span>{displayText}</span>
@@ -597,8 +601,10 @@ function WordLevelCaption({
   style,
   config,
   linePx,
+  wordSpacingPx,
 }: {
   linePx: number;
+  wordSpacingPx: number;
   segment: CaptionSegment;
   currentTime: number;
   style: CaptionStylePreset;
@@ -621,6 +627,7 @@ function WordLevelCaption({
       style={style}
       config={config}
       linePx={linePx}
+      wordSpacingPx={wordSpacingPx}
     />
   );
 }
@@ -645,7 +652,9 @@ function PageWords({
   style,
   config,
   linePx,
+  wordSpacingPx,
 }: {
+  wordSpacingPx: number;
   lines: Array<Array<{ text: string; start: number; end: number }>>;
   linePx: number;
   activeIdx: number;
@@ -677,9 +686,11 @@ function PageWords({
               } else if (style === 'word_by_word') {
                 if (isActive) {
                   wordStyle.color = YELLOW;
-                  wordStyle.fontSize = '120%';
+                  wordStyle.fontSize = `${CAPTION_ACTIVE_WORD_SCALE * 100}%`;
                   // libass grows the whole line to the scaled word; keep the line box in step.
-                  wordStyle.lineHeight = `${linePx * 1.2}px`;
+                  wordStyle.lineHeight = `${linePx * CAPTION_ACTIVE_WORD_SCALE}px`;
+                  // libass scales Spacing by \fscx; CSS px letter-spacing does not follow the 120% font.
+                  wordStyle.letterSpacing = `${wordSpacingPx * CAPTION_ACTIVE_WORD_SCALE}px`;
                 } else {
                   // The burn fades the fill only (\1a); outline and shadow stay solid.
                   wordStyle.color = `rgba(255, 255, 255, ${DIM_OPACITY})`;

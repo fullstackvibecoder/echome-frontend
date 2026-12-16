@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, act, cleanup } from '@testing-library/react';
 import { CaptionOverlay } from '../CaptionOverlay';
-import type { CaptionPage } from '@/lib/caption-geometry';
+import { CAPTION_ACTIVE_WORD_SCALE, type CaptionPage } from '@/lib/caption-geometry';
 
 const segs = [{ text: 'one two three', start: 0, end: 3, words: [] }];
 
@@ -230,6 +230,20 @@ describe('CaptionOverlay word-level looks mirror the burn', () => {
     // wordsOf renders at frame height 1920: pitch 96 px, active word 120 percent of it.
     expect(parseFloat(get('beta').style.lineHeight)).toBeCloseTo(96 * 1.2);
     expect(get('alpha').style.lineHeight).toBe('');
+  });
+
+  it.each([1920, 960, 640])('word_by_word active letter spacing is the block spacing x the active scale at frame height %i', (h) => {
+    const { container } = render(
+      <CaptionOverlay segments={segs} pages={[wordPage]} currentTime={1.5} isVisible style="word_by_word" viewMode="single" frameHeight={h} />,
+    );
+    const block = blockOf(container);
+    const beta = block.querySelector('[data-word="beta"]') as HTMLElement;
+    const alpha = block.querySelector('[data-word="alpha"]') as HTMLElement;
+    const base = parseFloat(block.style.letterSpacing);
+    expect(base).toBeCloseTo((2 * h) / 1920);
+    expect(parseFloat(beta.style.letterSpacing)).toBeCloseTo(base * CAPTION_ACTIVE_WORD_SCALE);
+    expect(parseFloat(beta.style.fontSize)).toBeCloseTo(CAPTION_ACTIVE_WORD_SCALE * 100);
+    expect(alpha.style.letterSpacing).toBe('');
   });
 
   it('word_by_word uses the page activeIndex, so two words with equal timings cannot swap', () => {
