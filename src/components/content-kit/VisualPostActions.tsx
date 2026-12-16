@@ -88,6 +88,8 @@ interface Props {
   /** When posting a reel to YouTube, the video title + duration for the Short override. */
   youtubeTitle?: string;
   youtubeDurationSeconds?: number;
+  /** Awaited before Post now and Schedule send anything (the carousel editor passes its write queue). */
+  beforeSubmit?: () => Promise<unknown>;
 }
 
 // Platforms EchoMe can auto-post to via the API/recipe fanout (vs. copy-and-open
@@ -102,7 +104,7 @@ const API_AUTOPOST_PLATFORMS = ['instagram', 'linkedin', 'facebook', 'threads', 
 // they're opt-in and video-eligibility-gated, so we don't auto-select them.
 const DEFAULT_SELECTED_PLATFORMS = ['instagram', 'linkedin', 'facebook', 'threads'];
 
-export function VisualPostActions({ contentKitId, sourceOutputId, caption, mediaUrls, finalizationRecipe, disabledReasons, youtubeTitle, youtubeDurationSeconds }: Props) {
+export function VisualPostActions({ contentKitId, sourceOutputId, caption, mediaUrls, finalizationRecipe, disabledReasons, youtubeTitle, youtubeDurationSeconds, beforeSubmit }: Props) {
   const { canAutoPost } = useSubscription();
 
   const [connectedAccounts, setConnectedAccounts] = useState<PlatformId[]>([]);
@@ -184,6 +186,7 @@ export function VisualPostActions({ contentKitId, sourceOutputId, caption, media
 
     setSubmitting(true);
     try {
+      await beforeSubmit?.();
       const fanoutResp = await api.socialPosting.scheduleFanout({
         content_kit_id: contentKitId,
         source_output_id: sourceOutputId,
@@ -231,6 +234,7 @@ export function VisualPostActions({ contentKitId, sourceOutputId, caption, media
     const iso = new Date(scheduledAt).toISOString();
     setSubmitting(true);
     try {
+      await beforeSubmit?.();
       const apiRows = selected
         .filter((p) => API_AUTOPOST_PLATFORMS.includes(p))
         .filter((p) => connectedAccounts.includes(p))

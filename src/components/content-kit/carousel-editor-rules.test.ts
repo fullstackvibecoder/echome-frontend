@@ -9,8 +9,7 @@ import {
   mergeEditsIntoSlides,
   foldRenderedSlides,
   toEditorSlide,
-  type FoldableSlide,
-} from './carousel-editor-rules';
+  type FoldableSlide, showsSecondLineControl, sizeSaveErrorMessage, slideListConflictMessage } from './carousel-editor-rules';
 
 describe('CANNOT_RECOMPOSE', () => {
   it('contains tweet-style (single-pass, no compose-only path without a photo restyle)', () => {
@@ -293,5 +292,27 @@ describe('toEditorSlide', () => {
     expect(out.template).toBe('x');
     expect(out.backgroundImageUrl).toBe('p');
     expect(out.keptPhotoUrl).toBeUndefined();
+  });
+});
+
+describe('second line size rules', () => {
+  it('showsSecondLineControl needs a server size and a role-family slide', () => {
+    expect(showsSecondLineControl('large', [{ template: 'branded-overlay-body' }])).toBe(true);
+    expect(showsSecondLineControl('small', [{ template: 'tweet-style' }, { template: 'quote-card-cover' }])).toBe(true);
+    expect(showsSecondLineControl(undefined, [{ template: 'branded-overlay-body' }])).toBe(false);
+    expect(showsSecondLineControl('small', [{ template: 'tweet-style' }, { template: 'text-box' }])).toBe(false);
+  });
+
+  it('sizeSaveErrorMessage speaks plainly for 502, 503 and 409', () => {
+    const e = (status: number) => ({ isAxiosError: true, response: { status } });
+    expect(sizeSaveErrorMessage(e(502))).toMatch(/Nothing was changed/);
+    expect(sizeSaveErrorMessage(e(503))).toMatch(/paused/);
+    expect(sizeSaveErrorMessage(e(409))).toMatch(/Echo, Claude or another tab/);
+    expect(sizeSaveErrorMessage(new Error('x'))).toBeNull();
+  });
+
+  it('slideListConflictMessage only answers a 409', () => {
+    expect(slideListConflictMessage({ response: { status: 409 } })).toMatch(/text size/i);
+    expect(slideListConflictMessage({ response: { status: 500 } })).toBeNull();
   });
 });
