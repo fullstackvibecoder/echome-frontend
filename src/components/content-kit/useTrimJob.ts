@@ -212,7 +212,9 @@ export function useTrimJob({ uploadId, clipId, trimStatus, isTrimmed, pollMaxMs,
         startPolling();
         return;
       }
-      setStatus('failed');
+      // This start failed, not the job the poll gave up on: that one may still be running, so keep
+      // "Still processing" and its Check again.
+      setRawStatus('failed');
       setError(message);
       onFailedRef.current?.();
     },

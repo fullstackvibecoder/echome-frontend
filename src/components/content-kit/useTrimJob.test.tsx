@@ -65,4 +65,31 @@ describe('useTrimJob', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
     expect(toastWarning).toHaveBeenCalledWith('1 typo fix was on the removed cut and was deleted.');
   });
+
+  // Fix wave 5 nit: after the poll gives up, the first job may still be running. A later start that
+  // fails (network, or a refusal) says so, and keeps "Still processing" and its Check again.
+  it('a start that fails after the poll gave up keeps "Still processing"', async () => {
+    getTrimStatus.mockResolvedValue(processing);
+    const { result } = setup(SINGLE_TRIM_POLL_MAX_MS);
+    act(() => result.current.startPolling());
+    await act(async () => { await vi.advanceTimersByTimeAsync(SINGLE_TRIM_POLL_MAX_MS + 5000); });
+    expect(result.current.timedOut).toBe(true);
+    act(() => {
+      result.current.begin();
+      result.current.handleStartError(new Error('Network Error'), 'Failed to start trim');
+    });
+    expect(result.current.status).toBe('failed');
+    expect(result.current.error).toBe('Network Error');
+    expect(result.current.timedOut).toBe(true);
+  });
+
+  it('a start that fails with no poll timed out shows no "Still processing"', async () => {
+    const { result } = setup(SINGLE_TRIM_POLL_MAX_MS);
+    act(() => {
+      result.current.begin();
+      result.current.handleStartError(new Error('Network Error'), 'Failed to start trim');
+    });
+    expect(result.current.status).toBe('failed');
+    expect(result.current.timedOut).toBe(false);
+  });
 });
