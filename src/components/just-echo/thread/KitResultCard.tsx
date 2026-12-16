@@ -50,6 +50,10 @@ export function adaptKit(data: KitData) {
         captionUrl: c.captionUrl,
         captionStyle: c.captionStyle,
         captionPosition: c.captionPosition,
+        captionConfig: c.captionConfig,
+        // With both ids the card fetches the burned pages, as the panel list does.
+        uploadId: c.videoUploadId || kit.videoUploadId,
+        clipId: c.id,
         captionsBurnedIn: c.captionsBurnedIn,
         hasCaptions: c.hasCaptions,
       }))

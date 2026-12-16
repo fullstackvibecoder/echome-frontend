@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { CaptionOverlay, type CaptionPosition } from '@/components/content-kit/CaptionOverlay';
 import type { CaptionSegment, CaptionStylePreset } from '@/lib/caption-parser';
-import type { CaptionPagesByStyle } from '@/lib/caption-geometry';
+import { pageSettingsMatch, type CaptionPagesByStyle, type CaptionPageSettings } from '@/lib/caption-geometry';
+import { api } from '@/lib/api-client';
 import { loadClipCaptions } from '@/lib/just-echo/clip-captions';
 
 export type ClipCaptionSource = {
@@ -15,6 +16,11 @@ export type ClipCaptionSource = {
   /** Exact burned screens per style (GET captions `pages`), when known. */
   captionPages?: CaptionPagesByStyle;
   captionPosition?: CaptionPosition;
+  /** Saved drag position and size (clip.captionConfig). */
+  captionConfig?: { positionXY?: { x: number; y: number }; sizeScale?: number };
+  /** With clipId: the layer fetches the burned screens (GET captions `pages`) for a real clip. */
+  uploadId?: string;
+  clipId?: string;
   /** The video already carries its captions, so none are drawn on top. */
   captionsBurnedIn?: boolean;
   hasCaptions?: boolean;
@@ -45,6 +51,7 @@ export function ClipCaptionLayer({ clip, currentTime }: { clip: ClipCaptionSourc
   const root = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined');
   const [fetched, setFetched] = useState<CaptionSegment[] | null>(null);
+  const [served, setServed] = useState<{ pages: CaptionPagesByStyle; settings: CaptionPageSettings | null } | null>(null);
   const enabled = wantsCaptionOverlay(clip);
 
   useEffect(() => {
@@ -71,20 +78,53 @@ export function ClipCaptionLayer({ clip, currentTime }: { clip: ClipCaptionSourc
     };
   }, [near, url]);
 
+  // Real clips: the exact screens the export burns, so the card draws them the same way the editor does.
+  const { uploadId, clipId } = clip;
+  const wantsServedPages = !clip.captionPages && !!uploadId && !!clipId;
+  useEffect(() => {
+    if (!near || !enabled || !wantsServedPages) return;
+    let live = true;
+    api.clips
+      .getCaptions(uploadId as string, clipId as string)
+      .then((r) => {
+        if (live && r?.data?.pages) setServed({ pages: r.data.pages, settings: r.data.pageSettings ?? null });
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [near, enabled, wantsServedPages, uploadId, clipId]);
+
   if (!enabled) return null;
+  const style = clip.captionStyle ?? 'modern';
+  const cfg = clip.captionConfig;
+  // Served pages describe the saved size, drag and placement; use them only when they match this clip.
+  const servedPages =
+    served &&
+    pageSettingsMatch(served.settings, {
+      sizeScale: cfg?.sizeScale,
+      positionXY: cfg?.positionXY ?? null,
+      captionPosition: clip.captionPosition ?? 'bottom',
+    })
+      ? served.pages[style]
+      : undefined;
+  const pages = clip.captionPages?.[style] ?? servedPages;
   const segments = clip.captions?.length ? clip.captions : (fetched ?? []);
-  const time = currentTime ?? posterTime(segments[0]);
+  const time =
+    currentTime ?? (pages && pages.length > 0 ? (pages[0].start + pages[0].end) / 2 : posterTime(segments[0]));
   return (
     <div ref={root} data-clip-captions className="pointer-events-none absolute inset-0 z-[1] overflow-hidden">
-      {segments.length > 0 && (
+      {(segments.length > 0 || (pages && pages.length > 0)) && (
         <CaptionOverlay
           segments={segments}
-          pages={clip.captionPages?.[clip.captionStyle ?? 'modern']}
+          pages={pages}
           currentTime={time}
           isVisible
-          style={clip.captionStyle ?? 'modern'}
+          style={style}
           viewMode="single"
           position={clip.captionPosition ?? 'bottom'}
+          positionXY={cfg?.positionXY}
+          sizeScale={cfg?.sizeScale}
         />
       )}
     </div>

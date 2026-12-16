@@ -49,6 +49,9 @@ export function ClipList({
                   captionUrl: clip.captionUrl,
                   captionStyle: clip.captionStyle,
                   captionPosition: clip.captionPosition,
+                  captionConfig: clip.captionConfig,
+                  uploadId: clip.videoUploadId || uploadId,
+                  clipId: clip.id,
                   captionsBurnedIn: clip.captionsBurnedIn,
                   hasCaptions: clip.hasCaptions,
                 }}

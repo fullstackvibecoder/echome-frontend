@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const get = vi.fn();
-vi.mock('@/lib/api-client', () => ({ api: { contentKits: { get: (...a: unknown[]) => get(...a) }, clips: {} } }));
+vi.mock('@/lib/api-client', () => ({ api: { contentKits: { get: (...a: unknown[]) => get(...a) }, clips: { getCaptions: () => Promise.resolve({ data: {} }) } } }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/components/content-kit/InlineWrittenContent', () => ({ InlineWrittenContent: () => null }));
 vi.mock('@/components/content-kit/SubstackEditorModal', () => ({ default: () => null }));
@@ -151,5 +151,19 @@ describe('KitResultCard captions', () => {
     act(() => trigger.forEach((t) => t(true)));
     expect(container.querySelector('[data-clip-captions]')).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('adaptKit caption ids', () => {
+  it('passes uploadId, clipId and captionConfig so thread cards fetch the burned pages', async () => {
+    const { adaptKit } = await import('../KitResultCard');
+    const cfg = { positionXY: { x: 0.5, y: 0.3 }, sizeScale: 1.2 };
+    const out = adaptKit({
+      kit: { id: 'k1', title: 'K', videoUploadId: 'u1', requestedOutputs: null },
+      clips: [clip('c1', 80, { captionConfig: cfg }), clip('c2', 70, { videoUploadId: 'u2' })],
+      carousel: null,
+    } as never);
+    expect(out.clips[0]).toMatchObject({ uploadId: 'u1', clipId: 'c1', captionConfig: cfg });
+    expect(out.clips[1]).toMatchObject({ uploadId: 'u2', clipId: 'c2' });
   });
 });

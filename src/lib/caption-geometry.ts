@@ -221,12 +221,16 @@ export function getActivePage(pages: CaptionPage[], t: number): CaptionPage | nu
 }
 
 /**
- * Index of the active word across a page's lines (flattened). In a gap
- * between words the previous word holds; before the first word it is the first.
+ * Index of the active word across a page's lines (flattened).
+ * gaps 'hold' (default): in a gap between words the previous word holds; before
+ * the first word it is the first (karaoke, word_by_word).
+ * gaps 'none': a word is active only while start <= t < end, so a gap lights
+ * nothing (-1), like the highlight and underline burn.
  */
-export function getActivePageWordIndex(page: CaptionPage, t: number): number {
+export function getActivePageWordIndex(page: CaptionPage, t: number, gaps: 'hold' | 'none' = 'hold'): number {
   const words = page.lines.flat();
   if (words.length === 0) return -1;
+  if (gaps === 'none') return words.findIndex((w) => t >= w.start && t < w.end);
   let idx = 0;
   for (let i = 0; i < words.length; i++) {
     if (t >= words[i].start) idx = i;

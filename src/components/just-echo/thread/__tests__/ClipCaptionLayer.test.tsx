@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, waitFor } from '@testing-library/react';
 import { ClipCaptionLayer, posterTime } from '../ClipCaptionLayer';
 import { resetClipCaptionCache } from '@/lib/just-echo/clip-captions';
+import { api } from '@/lib/api-client';
 
 const segs = [
   { text: 'one two', start: 0, end: 2, words: [] },
@@ -97,6 +98,55 @@ describe('ClipCaptionLayer', () => {
     it('never fetches when burned in', () => {
       render(<ClipCaptionLayer clip={{ captionUrl: 'https://x/burned.srt', captionsBurnedIn: true }} currentTime={null} />);
       expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('burned screens (pages)', () => {
+    const pages = {
+      modern: [{ start: 0, end: 3, lines: [[{ text: 'page', start: 0, end: 1.5 }, { text: 'one', start: 1.5, end: 3 }], [{ text: 'second line', start: 1.5, end: 3 }]] }],
+    };
+    const settings = { sizeScale: 1, positionXY: null, captionPosition: 'bottom' as const };
+    let show: (() => void) | null = null;
+    beforeEach(() => {
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          constructor(cb: (e: Array<{ isIntersecting: boolean }>) => void) {
+            show = () => cb([{ isIntersecting: true }]);
+          }
+          observe() {}
+          disconnect() {}
+        },
+      );
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('draws captionPages given with the clip through the pages renderer (line per burn line)', () => {
+      const { container } = render(<ClipCaptionLayer clip={{ captions: segs, captionPages: pages }} currentTime={1} />);
+      const lines = Array.from(container.querySelectorAll('[data-tour="clip-editor-caption"] > div > div > div')).map((d) => d.textContent);
+      expect(lines).toEqual(['page one', 'second line']);
+    });
+
+    it('fetches the pages of a real clip and draws them when the saved settings match', async () => {
+      const spy = vi.spyOn(api.clips, 'getCaptions').mockResolvedValue({ success: true, data: { segments: [], pages, pageSettings: settings } });
+      const { container } = render(<ClipCaptionLayer clip={{ captions: segs, uploadId: 'u', clipId: 'c' }} currentTime={1} />);
+      act(() => show!());
+      await waitFor(() => {
+        const lines = Array.from(container.querySelectorAll('[data-tour="clip-editor-caption"] > div > div > div')).map((d) => d.textContent);
+        expect(lines).toEqual(['page one', 'second line']);
+      });
+      expect(spy).toHaveBeenCalledWith('u', 'c');
+      spy.mockRestore();
+    });
+
+    it('ignores pages built for another size or drag position', async () => {
+      const spy = vi.spyOn(api.clips, 'getCaptions').mockResolvedValue({ success: true, data: { segments: [], pages, pageSettings: { ...settings, sizeScale: 1.5 } } });
+      const { container } = render(<ClipCaptionLayer clip={{ captions: segs, uploadId: 'u', clipId: 'c' }} currentTime={1} />);
+      act(() => show!());
+      await waitFor(() => expect(spy).toHaveBeenCalled());
+      await new Promise((r) => setTimeout(r, 20));
+      expect(container.textContent).toBe('one two');
+      spy.mockRestore();
     });
   });
 });
