@@ -36,4 +36,18 @@ describe('selectClipVideoSrc', () => {
     const clip = makeClip({ exports: [] });
     expect(selectClipVideoSrc(clip, 'single', false)).toBe('');
   });
+
+  it('Show original on a trimmed clip plays trimmedUrl', () => {
+    const clip = makeClip({
+      autoCleanApplied: true,
+      cleanedUrl: 'https://cdn/cleaned.mp4',
+      trimmedUrl: 'https://cdn/trimmed.mp4',
+    });
+    expect(selectClipVideoSrc(clip, 'single', true)).toBe('https://cdn/trimmed.mp4');
+  });
+
+  it('plays trimmedUrl on a trimmed clip that was never cleaned', () => {
+    const clip = makeClip({ trimmedUrl: 'https://cdn/trimmed.mp4' });
+    expect(selectClipVideoSrc(clip, 'single', false)).toBe('https://cdn/trimmed.mp4');
+  });
 });

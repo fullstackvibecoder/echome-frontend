@@ -6,11 +6,12 @@ import React from 'react';
 
 const getCaptions = vi.hoisted(() => vi.fn());
 const updateClip = vi.hoisted(() => vi.fn());
+const getClip = vi.hoisted(() => vi.fn());
 const trimApi = vi.hoisted(() => vi.fn());
 const getTrimStatus = vi.hoisted(() => vi.fn());
 const resetTrim = vi.hoisted(() => vi.fn());
 
-vi.mock('@/lib/api-client', () => ({ api: { clips: { getCaptions, updateClip, trim: trimApi, getTrimStatus, resetTrim } } }));
+vi.mock('@/lib/api-client', () => ({ api: { clips: { getCaptions, getClip, updateClip, trim: trimApi, getTrimStatus, resetTrim } } }));
 vi.mock('../VideoPlayer', async () => {
   const R = await import('react');
   return {
@@ -67,8 +68,12 @@ describe('trim escape through a lost poll', () => {
       .mockReset()
       .mockResolvedValueOnce({ data: { segments: [], pages: {}, pageSettings: settings, editSegments: oldList } })
       .mockResolvedValue({ data: { segments: [], pages: {}, pageSettings: settings, editSegments: newList } });
-    // The read-back (updateClip with {}) returns the server's remapped fixes.
-    updateClip.mockReset().mockResolvedValue({ data: { clip: { captionConfig: { segmentOverrides: [{ index: 0, text: 'REMAPPED one' }] } } } });
+    // GET clip: the clip as opened, then (after a trim) the server's remapped fixes.
+    getClip
+      .mockReset()
+      .mockResolvedValueOnce({ data: { clip: makeClip() } })
+      .mockResolvedValue({ data: { clip: { ...makeClip(), captionConfig: { segmentOverrides: [{ index: 0, text: 'REMAPPED one' }] } } } });
+    updateClip.mockReset().mockResolvedValue({});
     trimApi.mockReset();
     getTrimStatus.mockReset();
     resetTrim.mockReset();
@@ -103,7 +108,6 @@ describe('trim escape through a lost poll', () => {
       getTrimStatus.mockResolvedValueOnce(landed);
       fireEvent.click(screen.getByRole('button', { name: /apply trim/i }));
       await waitFor(() => expect(typoInputs().map((i) => i.value)).toEqual(['REMAPPED one', 'line two']), { timeout: 5000 });
-      updateClip.mockClear();
       resetTrim.mockRejectedValueOnce(apiError(status, code));
       getTrimStatus.mockResolvedValue(landed);
       fireEvent.click(await screen.findByRole('button', { name: /reset to original/i }));
@@ -113,8 +117,8 @@ describe('trim escape through a lost poll', () => {
     await waitFor(() => expect(getTrimStatus).toHaveBeenCalled(), { timeout: 4000 });
     await waitFor(() => expect(typoInputs().every((i) => !i.disabled)).toBe(true), { timeout: 6000 });
     expect(typoInputs().map((i) => i.value)).toEqual(['REMAPPED one', 'line two']);
-    // The only save-shaped call is the read-back ({}), never a stale fix set.
-    for (const call of updateClip.mock.calls) expect(call[2]).toEqual({});
+    // No save-shaped call at all, never a stale fix set.
+    expect(updateClip).not.toHaveBeenCalled();
     expect(getCaptions.mock.calls.length).toBeGreaterThanOrEqual(2);
   }, 20000);
 });

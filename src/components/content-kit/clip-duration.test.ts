@@ -27,7 +27,12 @@ describe('clipPlayDuration', () => {
     expect(clipPlayDuration({ startTime: 10, endTime: 55, sourceRanges: [{ start: 10, end: 55 }] })).toBe(45);
   });
 
-  it('uses the trim bounds once the user trims', () => {
-    expect(clipPlayDuration(joined, { startTime: 320, endTime: 335 })).toBe(15);
+  it('uses the trim bounds once the user trims a single continuous clip', () => {
+    expect(clipPlayDuration({ startTime: 10, endTime: 55, duration: 45, sourceRanges: null }, { startTime: 20, endTime: 35 })).toBe(15);
+  });
+
+  it('a trimmed multi-cut clip reads its stored duration', () => {
+    expect(clipPlayDuration(joined, { startTime: 320, endTime: 335 })).toBe(39.53);
+    expect(clipPlayDuration({ ...joined, duration: 12.5 })).toBe(12.5);
   });
 });

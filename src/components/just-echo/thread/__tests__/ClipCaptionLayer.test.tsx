@@ -108,6 +108,7 @@ describe('ClipCaptionLayer', () => {
     const settings = { sizeScale: 1, positionXY: null, captionPosition: 'bottom' as const };
     let show: (() => void) | null = null;
     beforeEach(() => {
+      resetClipCaptionCache();
       vi.stubGlobal(
         'IntersectionObserver',
         class {
@@ -135,7 +136,7 @@ describe('ClipCaptionLayer', () => {
         const lines = Array.from(container.querySelectorAll('[data-tour="clip-editor-caption"] > div > div > div')).map((d) => d.textContent);
         expect(lines).toEqual(['page one', 'second line']);
       });
-      expect(spy).toHaveBeenCalledWith('u', 'c');
+      expect(spy).toHaveBeenCalledWith('u', 'c', { style: 'modern' });
       spy.mockRestore();
     });
 
@@ -146,6 +147,26 @@ describe('ClipCaptionLayer', () => {
       await waitFor(() => expect(spy).toHaveBeenCalled());
       await new Promise((r) => setTimeout(r, 20));
       expect(container.textContent).toBe('one two');
+      spy.mockRestore();
+    });
+
+    it('cards ask for one style and reuse the cached response for the same rev', async () => {
+      const spy = vi.spyOn(api.clips, 'getCaptions').mockResolvedValue({ success: true, data: { segments: [], pages, pageSettings: settings } });
+      const clip = { captions: segs, uploadId: 'u', clipId: 'c', captionStyle: 'bold' as const, captionRev: 3 };
+      const a = render(<ClipCaptionLayer clip={clip} currentTime={1} />);
+      act(() => show!());
+      await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+      expect(spy).toHaveBeenCalledWith('u', 'c', { style: 'bold' });
+      a.unmount();
+      const b = render(<ClipCaptionLayer clip={clip} currentTime={1} />);
+      act(() => show!());
+      await new Promise((r) => setTimeout(r, 20));
+      expect(spy).toHaveBeenCalledTimes(1);
+      b.unmount();
+      // a new rev (a save or a trim happened) asks again
+      render(<ClipCaptionLayer clip={{ ...clip, captionRev: 4 }} currentTime={1} />);
+      act(() => show!());
+      await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
       spy.mockRestore();
     });
   });
