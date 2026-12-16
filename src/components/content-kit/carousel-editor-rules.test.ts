@@ -11,7 +11,8 @@ import {
   toEditorSlide,
   type FoldableSlide, showsSecondLineControl, sizeSaveErrorMessage, slideListConflictMessage,
   sizeSaveMayHaveLanded, slideListFailureMessage, slideListChangedMessage, sendBlockedMessage,
-  saveMayHaveLanded, sizeAdoptedMessage, SendBlockedError } from './carousel-editor-rules';
+  saveMayHaveLanded, sizeAdoptedMessage, SendBlockedError, LIST_DOUBT_WATCH_MS, SIZE_DOUBT_WATCH_MS,
+} from './carousel-editor-rules';
 
 describe('CANNOT_RECOMPOSE', () => {
   it('contains tweet-style (single-pass, no compose-only path without a photo restyle)', () => {
@@ -382,6 +383,16 @@ describe('second line size rules', () => {
     expect(sendBlockedMessage('reloaded', 'nothing was sent')).toBe(
       'This carousel was changed somewhere else, so the editor now shows the saved slides and nothing was sent. Check them, then try again.',
     );
+    expect(sendBlockedMessage('size', 'nothing was sent', 'medium')).toBe(
+      'The text size was changed somewhere else, so the slides now show Medium and nothing was sent. Check them, then try again.',
+    );
     expect(new SendBlockedError('x')).toBeInstanceOf(Error);
+  });
+
+  it('a lost save is watched for 2 minutes once seen, a size pick in doubt for 10', () => {
+    // The slide-list PATCH renders nothing and the client gives up at 15 s; the
+    // size render has no server timeout and the client waits 180 s.
+    expect(LIST_DOUBT_WATCH_MS).toBe(120_000);
+    expect(SIZE_DOUBT_WATCH_MS).toBe(600_000);
   });
 });

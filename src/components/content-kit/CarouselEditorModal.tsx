@@ -31,6 +31,8 @@ import {
   sizeSaveMayHaveLanded,
   saveMayHaveLanded,
   sizeAdoptedMessage,
+  LIST_DOUBT_WATCH_MS,
+  SIZE_DOUBT_WATCH_MS,
   SIZE_UNCONFIRMED_MESSAGE,
   SLIDE_SAVE_UNCONFIRMED_MESSAGE,
   SendBlockedError,
@@ -226,6 +228,54 @@ function sameCopyList(server: CarouselSlide[], sent: CarouselSlide[]): boolean {
   );
 }
 
+/** True when two slides carry the same copy (text and structured fields). */
+function sameSlideCopy(a: CarouselSlide, b: CarouselSlide): boolean {
+  return (a.text ?? '') === (b.text ?? '') && structuredKey(a.structured) === structuredKey(b.structured);
+}
+
+/**
+ * A slide-list save whose answer never came (no status, a timeout, or a 5xx
+ * other than 502/503): the server may hold what was sent, or the list from
+ * before, and may still commit it late. `seen` is set once a read showed the
+ * server without it: then the editor took that list, and only watches for a
+ * late commit, until `until` (LIST_DOUBT_WATCH_MS from then). `reloaded`: that
+ * list was another writer's, so the editor reloaded it with new ids and
+ * `sentIds` name no slide any more. `kit`: the kit it was made on.
+ */
+type ListDoubt = {
+  kit: string;
+  sentIds: number[];
+  payload: CarouselSlide[];
+  priorIds: number[];
+  prior: CarouselSlide[];
+  seen: boolean;
+  until?: number;
+  reloaded?: boolean;
+};
+
+/**
+ * A size pick whose answer never came while the server still showed the old
+ * size: its render may finish later, until `until` (SIZE_DOUBT_WATCH_MS from
+ * when the editor gave up on it). `kit`: the kit it was made on.
+ */
+type SizeDoubt = { kit: string; target: SecondLineSize; until: number };
+
+/** Clear a record that is done with: made on another kit, or its watch is over. */
+function dropSpentDoubt(ref: { current: { kit: string; until?: number } | null }, kit: string) {
+  const doubt = ref.current;
+  if (doubt && (doubt.kit !== kit || (doubt.until !== undefined && Date.now() > doubt.until))) ref.current = null;
+}
+
+/** A lost save a read showed the server without: from now on only a late commit is watched for. */
+function watchForLateCommit(doubt: ListDoubt) {
+  doubt.seen = true;
+  if (doubt.until === undefined) doubt.until = Date.now() + LIST_DOUBT_WATCH_MS;
+}
+
+function sizeDoubtFor(kit: string, target: SecondLineSize): SizeDoubt {
+  return { kit, target, until: Date.now() + SIZE_DOUBT_WATCH_MS };
+}
+
 const SAVE_ERROR_MESSAGE = 'Could not save changes. Try again.';
 
 /** A send guard's refusal is a plain sentence, like Post now's; anything else is an error. */
@@ -318,27 +368,24 @@ export default function CarouselEditorModal({
   // kept current (landed field saves update it); it is what a slide-list save
   // whose answer was lost is judged against ("the list from before that save").
   const serverSlidesRef = useRef<CarouselSlide[]>(initialSlides);
-  // A slide-list save whose answer never came (no status, a timeout, or a 5xx
-  // other than 502/503): the server may hold what was sent, or the list from
-  // before, and may still commit it late. Until a read settles it, every write
-  // and send reads the server first (settleListDoubt). `seen` is set once a
-  // read showed the server without it: then the editor took that list, and
-  // only watches for a late commit. `reloaded`: that list was another
-  // writer's, so the editor reloaded it with new ids and `sentIds` name no
-  // slide any more. Cleared when a slide-list save lands.
-  const listDoubtRef = useRef<{
-    sentIds: number[];
-    payload: CarouselSlide[];
-    priorIds: number[];
-    prior: CarouselSlide[];
-    seen: boolean;
-    reloaded?: boolean;
-  } | null>(null);
-  // A size pick whose answer never came while the server still showed the old
-  // size: its render may finish later. Until a read shows that size (or a
-  // slide-list save lands, so no render is running), every write and send
-  // reads the server first and takes the size and images it holds.
-  const sizeDoubtRef = useRef<SecondLineSize | null>(null);
+  // A slide-list save whose answer never came (see ListDoubt). Until a read
+  // settles it, or its watch for a late commit is over, every write and send
+  // reads the server first (settleListDoubt). Cleared when a slide-list save
+  // lands.
+  const listDoubtRef = useRef<ListDoubt | null>(null);
+  // A size pick whose answer never came (see SizeDoubt). Until a read (or a
+  // restyle's answer) shows that size, a slide-list save lands (so no render
+  // is running), or its watch is over, every write and send reads the server
+  // first and takes the size and images it holds.
+  const sizeDoubtRef = useRef<SizeDoubt | null>(null);
+  // The slide whose field save is running now: a read inside it does not
+  // schedule that slide's copy again (the running save sends it).
+  const savingIdRef = useRef<number | null>(null);
+  // Bumped when a read shows a size another writer set, and how many sends are
+  // waiting on their check: such a send refuses to go out, and its refusal is
+  // the one message about it.
+  const sizeAdoptSeqRef = useRef(0);
+  const sendWaitingRef = useRef(0);
   // Bumped when a reset changes the slide list the user sees, so a send that
   // waited across one can refuse to go out.
   const resetSeqRef = useRef(0);
@@ -421,10 +468,41 @@ export default function CarouselEditorModal({
     [syncBusy],
   );
 
+  // Drop a record that is done with: its watch is over, or it was made on
+  // another kit. A lost save starts its watch once a read shows the server
+  // without it.
+  function dropSpentDoubts() {
+    dropSpentDoubt(listDoubtRef, contentKitId);
+    dropSpentDoubt(sizeDoubtRef, contentKitId);
+  }
+
   // True when the editor must read the server before it writes or sends:
   // a failed write left it unread, or a lost save or size pick is in doubt.
   function needsRead() {
+    dropSpentDoubts();
     return staleRef.current || listDoubtRef.current !== null || sizeDoubtRef.current !== null;
+  }
+
+  /**
+   * The slides whose copy this editor saved after a lost slide-list save was
+   * recorded (the server's copy as the editor knows it is neither the copy
+   * that save sent nor the copy from before it). If that save commits late, it
+   * writes their copy from before over them, so the editor keeps its own copy
+   * of them and saves it again.
+   */
+  function copySavedSinceDoubt(): Set<number> {
+    const doubt = listDoubtRef.current;
+    const saved = new Set<number>();
+    if (!doubt || doubt.reloaded) return saved;
+    const ids = serverIdsRef.current;
+    serverSlidesRef.current.forEach((s, i) => {
+      const sentAt = doubt.sentIds.indexOf(ids[i]);
+      if (sentAt < 0) return;
+      const priorAt = doubt.priorIds.indexOf(ids[i]);
+      const before = priorAt >= 0 ? doubt.prior[priorAt] : undefined;
+      if (!sameSlideCopy(s, doubt.payload[sentAt]) && !(before && sameSlideCopy(s, before))) saved.add(ids[i]);
+    });
+    return saved;
   }
 
   // True when the editor's list is the server's list as it last knew it (no
@@ -458,22 +536,30 @@ export default function CarouselEditorModal({
    * writer can change the count; then nothing can be matched, so the
    * server's slides load as they are ('reloaded'). `reload` asks for that
    * even at the same count (a lost save left nothing to match against).
+   * `keep` names slides whose copy a late commit wrote over (see
+   * copySavedSinceDoubt): they keep the editor's copy, which is saved again.
    * Callers show ONE toast when the result is 'changed' or 'reloaded'.
    * A list from the server goes through takeServerList, which settles a lost
    * slide-list save against it first.
    */
-  function takeServerSlides(serverSlides: CarouselSlide[], reload = false): SlideListSync {
+  function takeServerSlides(serverSlides: CarouselSlide[], reload = false, keep?: Set<number>): SlideListSync {
     const prevSlides = slidesRef.current;
     const prevEdits = editsRef.current;
     const synced = serverIdsRef.current;
     const matched = !reload && serverSlides.length === synced.length;
     const ids = matched ? [...synced] : newIds(serverSlides.length);
+    // New ids name the server's slides from here on: a lost save still watched
+    // for names none of them, so a late commit of it loads as it is.
+    if (!matched && listDoubtRef.current) listDoubtRef.current.reloaded = true;
     const local = new Map(prevEdits.map((e, i) => [e.id, { edit: e, slide: prevSlides[i] }]));
     const resave: number[] = [];
     const nextEdits = serverSlides.map((srv, i) => {
       const mine = matched ? local.get(ids[i]) : undefined;
-      if (!mine || !editChanged(mine.edit, mine.slide)) return seedEditFromSlide(srv, ids[i]);
-      if (serverLacksEdit(mine.edit, srv)) resave.push(ids[i]);
+      if (!mine || !(editChanged(mine.edit, mine.slide) || keep?.has(ids[i]))) {
+        return seedEditFromSlide(srv, ids[i]);
+      }
+      // The field save running now (this read is inside it) sends this copy.
+      if (serverLacksEdit(mine.edit, srv) && ids[i] !== savingIdRef.current) resave.push(ids[i]);
       return mine.edit;
     });
     const sameList =
@@ -532,7 +618,7 @@ export default function CarouselEditorModal({
     if (doubt.seen) return 'kept';
     // From here on the editor shows the server's list and only watches for the
     // save to commit late (the read may have run before it committed).
-    doubt.seen = true;
+    watchForLateCommit(doubt);
     if (sameCopyList(serverSlides, doubt.prior)) {
       serverIdsRef.current = doubt.priorIds;
       return 'kept';
@@ -544,8 +630,9 @@ export default function CarouselEditorModal({
   // Take a list read from the server as the editor's list, by identity, after
   // settling a lost slide-list save against it.
   function takeServerList(serverSlides: CarouselSlide[]): SlideListSync {
+    const savedSince = copySavedSinceDoubt();
     const settled = settleListDoubt(serverSlides);
-    const sync = takeServerSlides(serverSlides, settled === 'reload');
+    const sync = takeServerSlides(serverSlides, settled === 'reload', settled === 'landed' ? savedSince : undefined);
     return settled === 'landed' && sync === 'changed' ? 'landed' : sync;
   }
 
@@ -558,22 +645,25 @@ export default function CarouselEditorModal({
     else showErrorToast(message);
   }
 
-  // The size a read of the server shows. Settles a size pick in doubt, and
-  // moves the control (with a toast) when the server holds another size than
-  // the editor showed. While a size write of this editor is queued, its pick
-  // stays on the control; only the saved size is learned.
+  // The size a read of the server (or a restyle's answer) shows. Settles a
+  // size pick in doubt, and moves the control (with a toast) when the server
+  // holds another size than the editor showed. While a size write of this
+  // editor is queued, its pick stays on the control; only the saved size is
+  // learned. Another writer's size stops a waiting send (readyToSend), whose
+  // refusal is then the one message.
   function adoptServerSize(size: SecondLineSize | undefined) {
     if (!size) return;
-    const doubt = sizeDoubtRef.current;
-    if (doubt === size) sizeDoubtRef.current = null;
+    const finished = sizeDoubtRef.current?.target === size;
+    if (finished) sizeDoubtRef.current = null;
     if (size === savedSizeRef.current) return;
     savedSizeRef.current = size;
     if (sizePendingRef.current > 0) return;
+    if (!finished) sizeAdoptSeqRef.current += 1;
     desiredSizeRef.current = size;
     setSecondLineSize(size);
-    const message = sizeAdoptedMessage(size, doubt === size);
-    if (doubt === size) toast.success(message);
-    else showErrorToast(message);
+    const message = sizeAdoptedMessage(size, finished);
+    if (finished) toast.success(message);
+    else if (sendWaitingRef.current === 0) showErrorToast(message);
   }
 
   // The server's slides and size, or null when they cannot be read.
@@ -632,6 +722,7 @@ export default function CarouselEditorModal({
     // it landed. Otherwise (no doubt, or one already seen) it showed the list
     // from before that save.
     const showedLostSave = listDoubtRef.current !== null && !listDoubtRef.current.seen;
+    const savedSince = copySavedSinceDoubt();
     const settled = settleListDoubt(read.slides);
     // The change stands only when the server holds the list it was made on.
     const changeStands =
@@ -639,7 +730,7 @@ export default function CarouselEditorModal({
       (settled === 'landed' && showedLostSave) ||
       (settled === 'kept' && !showedLostSave);
     if (!changeStands || read.slides.length !== serverIdsRef.current.length) {
-      const sync = takeServerSlides(read.slides, settled === 'reload');
+      const sync = takeServerSlides(read.slides, settled === 'reload', settled === 'landed' ? savedSince : undefined);
       // When a lost save committed after the editor went back to the list from
       // before it (the change was made on that list), the toast says both.
       const landedLate = settled === 'landed' && sync === 'changed';
@@ -687,17 +778,26 @@ export default function CarouselEditorModal({
 
   // Before Post now, Schedule, Download, a restyle or a rebuild: wait for every
   // write, then make sure the editor holds the server's list. Throws (and the
-  // caller sends nothing) when the server cannot be read, or when the list
-  // changed while this waited: the user has not seen what would go out.
+  // caller sends nothing) when the server cannot be read, or when the list or
+  // the size changed while this waited: the user has not seen what would go out.
   async function readyToSend(outcome: string) {
     const seq = resetSeqRef.current;
-    await settleQueue();
-    if (!inSync()) {
-      const sync = await enqueueWrite(() => reconcileWithServer());
-      if (sync === 'failed') throw new SendBlockedError(sendBlockedMessage('failed', outcome));
-      if (sync === 'reloaded') throw new SendBlockedError(sendBlockedMessage('reloaded', outcome));
+    const sizeSeq = sizeAdoptSeqRef.current;
+    sendWaitingRef.current += 1;
+    try {
+      await settleQueue();
+      if (!inSync()) {
+        const sync = await enqueueWrite(() => reconcileWithServer());
+        if (sync === 'failed') throw new SendBlockedError(sendBlockedMessage('failed', outcome));
+        if (sync === 'reloaded') throw new SendBlockedError(sendBlockedMessage('reloaded', outcome));
+      }
+      if (sizeAdoptSeqRef.current !== sizeSeq) {
+        throw new SendBlockedError(sendBlockedMessage('size', outcome, savedSizeRef.current));
+      }
+      if (resetSeqRef.current !== seq) throw new SendBlockedError(sendBlockedMessage('changed', outcome));
+    } finally {
+      sendWaitingRef.current -= 1;
     }
-    if (resetSeqRef.current !== seq) throw new SendBlockedError(sendBlockedMessage('changed', outcome));
   }
 
   // Read the server after this editor's writes and take its list by identity.
@@ -719,6 +819,7 @@ export default function CarouselEditorModal({
       // inside the queue, so no later field save can overtake it.
       await new Promise((resolve) => setTimeout(resolve, 300));
       structuralTailRef.current = false;
+      dropSpentDoubts();
       if (staleRef.current && !listDoubtRef.current) {
         // An earlier failure left the server unread: read it first. The list
         // it brings back replaces this change, so there is nothing to send.
@@ -773,7 +874,7 @@ export default function CarouselEditorModal({
         }
         // No answer: the server may hold what was sent, now or later. Keep the
         // save in doubt until a read settles it (settleListDoubt).
-        listDoubtRef.current = { sentIds, payload, priorIds, prior, seen: false };
+        listDoubtRef.current = { kit: contentKitId, sentIds, payload, priorIds, prior, seen: false };
         if (!read) {
           staleRef.current = true;
           setSlideSaveError(SLIDE_SAVE_UNCONFIRMED_MESSAGE);
@@ -908,7 +1009,7 @@ export default function CarouselEditorModal({
         if (!read || read.size !== target) {
           // The slide list is unchanged (a render keeps it); the doubt alone
           // makes the next write or send read the server first.
-          sizeDoubtRef.current = target;
+          sizeDoubtRef.current = sizeDoubtFor(contentKitId, target);
           inDoubt = true;
           if (read) {
             if (read.size) savedSizeRef.current = read.size;
@@ -1007,32 +1108,54 @@ export default function CarouselEditorModal({
       syncFnsRef.current.recheckList();
       return;
     }
+    // A record of a lost save or a size pick belongs to the kit it was made on.
+    dropSpentDoubt(listDoubtRef, contentKitId);
     // Typing still waiting on its debounce goes out first, as typed.
-    const waiting = Object.values(slideSaveTimersRef.current);
+    const waiting = slideSaveTimersRef.current;
     slideSaveTimersRef.current = {};
-    for (const t of waiting) {
+    for (const t of Object.values(waiting)) {
       clearTimeout(t.timer);
       t.fire();
     }
-    // Same count as the server list the editor knew: keep those ids, so a
-    // field save still waiting in the queue finds its slide.
-    const keptIds = initialSlides.length === serverIdsRef.current.length;
-    const ids = keptIds ? [...serverIdsRef.current] : newIds(initialSlides.length);
-    const seeded = initialSlides.map((s, i) => seedEditFromSlide(s, ids[i]));
     // A lost slide-list save still in doubt was recorded against the slides
     // the ids named before this reseed.
     const doubt = listDoubtRef.current;
-    if (doubt) {
-      if (sameCopyList(initialSlides, doubt.payload)) {
-        // The page shows what was sent: it landed, and the ids name its slides.
-        listDoubtRef.current = null;
-      } else {
-        // The editor now shows another list than the one it sent: only watch
-        // for a late commit. When the ids no longer name the slides they named
-        // in the record, that commit is loaded as it is (settleListDoubt).
-        doubt.seen = true;
-        if (!(keptIds && sameCopyList(initialSlides, doubt.prior))) doubt.reloaded = true;
-      }
+    // The page shows what that save sent: it landed, so the save's own ids
+    // name the page's slides (a field save fired above then finds its own
+    // slide, not the one that sat at its old place). That commit wrote the
+    // copy from before over copy this editor saved after the record: those
+    // slides keep the editor's copy, and it is saved again.
+    const sent = doubt && !doubt.reloaded && sameCopyList(initialSlides, doubt.payload) ? doubt : null;
+    const savedSince = sent ? copySavedSinceDoubt() : new Set<number>();
+    // Same count as the server list the editor knew: keep those ids, so a
+    // field save still waiting in the queue finds its slide.
+    const keptIds = initialSlides.length === serverIdsRef.current.length;
+    const ids = sent ? [...sent.sentIds] : keptIds ? [...serverIdsRef.current] : newIds(initialSlides.length);
+    const typed = new Map(editsRef.current.map((e) => [e.id, e]));
+    const seeded = initialSlides.map((s, i) => {
+      const seed = seedEditFromSlide(s, ids[i]);
+      const mine = savedSince.has(ids[i]) ? typed.get(ids[i]) : undefined;
+      return mine ? { ...seed, text: mine.text, structured: mine.structured } : seed;
+    });
+    if (sent) {
+      listDoubtRef.current = null;
+    } else if (doubt) {
+      // The editor now shows another list than the one it sent: only watch
+      // for a late commit. The ids still name the slides they named in the
+      // record only when the page shows the server's list as this editor
+      // knew it, slide for slide: with its own field saves, or from before
+      // them (the page may have re-read before one landed). Otherwise that
+      // commit is loaded as it is (settleListDoubt).
+      watchForLateCommit(doubt);
+      const known = serverSlidesRef.current;
+      const pageIsKnown =
+        keptIds &&
+        initialSlides.every(
+          (s, i) =>
+            (known[i] !== undefined && sameSlideCopy(s, known[i])) ||
+            (doubt.prior[i] !== undefined && sameSlideCopy(s, doubt.prior[i])),
+        );
+      if (!pageIsKnown) doubt.reloaded = true;
     }
     structVersionRef.current += 1;
     serverIdsRef.current = ids;
@@ -1042,6 +1165,8 @@ export default function CarouselEditorModal({
     editsRef.current = seeded;
     setSlides(initialSlides);
     setEdits(seeded);
+    // Typing fired above carries its own copy.
+    for (const id of savedSince) if (!(id in waiting)) scheduleSlideSaveRef.current(id);
     // Clamp activeIndex when slides shrink (e.g., post-restyle: original 10
     // branded-overlay → user picks Tweet Card → regenerate returns 5 slides
     // via text-parsing fallback). Without this, activeIndex stays out of
@@ -1065,19 +1190,27 @@ export default function CarouselEditorModal({
   useEffect(() => {
     const seen = sizeSeenForRef.current;
     sizeSeenForRef.current = { open, kit: contentKitId };
-    // A size pick in doubt is settled by a read (adoptServerSize), which takes
-    // the server's images with its size; the page's size alone would move the
-    // control over images of another size.
-    if (sizePendingRef.current > 0 || sizeDoubtRef.current) return;
+    if (sizePendingRef.current > 0) return;
     const next = serverSecondLineSize ?? 'small';
     const stayedOpen = open && seen?.open === true && seen.kit === contentKitId;
     if (stayedOpen && next !== savedSizeRef.current) {
       // The page re-read shows a size this editor did not save: another writer
-      // changed it (or the re-read is older). Its images are not in the
-      // editor, so read the server and take its size and images together
-      // (adoptServerSize moves the control, with a toast).
+      // changed it, a size pick in doubt finished, or the re-read is older. Its
+      // images are not in the editor, so read the server and take its size and
+      // images together (adoptServerSize moves the control, with a toast, and
+      // settles the pick in doubt when it shows that size).
       syncFnsRef.current.recheckList();
       return;
+    }
+    // The page shows the size this editor knows, or the editor opened, closed
+    // or moved to another kit (the reseed took the page's slides, so the
+    // page's size goes with them). A page size that is the one a pick in
+    // doubt asked for settles that pick.
+    dropSpentDoubt(sizeDoubtRef, contentKitId);
+    const doubt = sizeDoubtRef.current;
+    if (doubt && next === doubt.target) {
+      sizeDoubtRef.current = null;
+      if (open && next !== savedSizeRef.current) toast.success(sizeAdoptedMessage(next, true));
     }
     savedSizeRef.current = next;
     desiredSizeRef.current = next;
@@ -1135,31 +1268,37 @@ export default function CarouselEditorModal({
         if (!edit) return;
         const patch = fieldSavePatch(edit);
         void enqueueWrite(async () => {
-          if (!(await syncFnsRef.current.confirmServerList())) return;
-          // Not on the server (an added slide whose save has not landed, or a
-          // slide the server no longer has): nothing to address. Its text
-          // rides in the next slide-list save, or the reset kept it locally.
-          const at = serverIdsRef.current.indexOf(id);
-          if (at < 0) return;
-          setSavingSlide(id);
-          setSlideSaveError(null);
+          // A read below sees the server without this copy: this save sends it.
+          savingIdRef.current = id;
           try {
-            await api.contentKits.updateSlide(contentKitId, at + 1, patch);
-            // The server's copy of that slide is now the patch (merged, as the server merges it).
-            serverSlidesRef.current = serverSlidesRef.current.map((s, i) =>
-              i !== at
-                ? s
-                : {
-                    ...s,
-                    ...(patch.text !== undefined ? { text: patch.text } : {}),
-                    ...(patch.structured ? { structured: { ...(s.structured || {}), ...patch.structured } } : {}),
-                  },
-            );
-          } catch (err) {
-            console.error('Failed to save slide edit', err);
-            setSlideSaveError(SAVE_ERROR_MESSAGE);
+            if (!(await syncFnsRef.current.confirmServerList())) return;
+            // Not on the server (an added slide whose save has not landed, or a
+            // slide the server no longer has): nothing to address. Its text
+            // rides in the next slide-list save, or the reset kept it locally.
+            const at = serverIdsRef.current.indexOf(id);
+            if (at < 0) return;
+            setSavingSlide(id);
+            setSlideSaveError(null);
+            try {
+              await api.contentKits.updateSlide(contentKitId, at + 1, patch);
+              // The server's copy of that slide is now the patch (merged, as the server merges it).
+              serverSlidesRef.current = serverSlidesRef.current.map((s, i) =>
+                i !== at
+                  ? s
+                  : {
+                      ...s,
+                      ...(patch.text !== undefined ? { text: patch.text } : {}),
+                      ...(patch.structured ? { structured: { ...(s.structured || {}), ...patch.structured } } : {}),
+                    },
+              );
+            } catch (err) {
+              console.error('Failed to save slide edit', err);
+              setSlideSaveError(SAVE_ERROR_MESSAGE);
+            } finally {
+              setSavingSlide((curr) => (curr === id ? null : curr));
+            }
           } finally {
-            setSavingSlide((curr) => (curr === id ? null : curr));
+            savingIdRef.current = null;
           }
         });
       };
@@ -1531,6 +1670,8 @@ export default function CarouselEditorModal({
         listDoubtRef.current = null;
         staleRef.current = false;
         setEdits(newEdits);
+        // The answer's images are at the size it carries (see handleRestyleComplete).
+        adoptServerSize(response.data.carousel.secondLineSize);
         onCarouselUpdate();
         if (newSlides.some((s: CarouselSlide) => s.backgroundUrl)) {
           toast.success('Drag text to reposition');
@@ -1728,6 +1869,7 @@ export default function CarouselEditorModal({
   const handleRestyleComplete = (carousel: {
     slides: RestyledSlide[];
     designPreset?: string;
+    secondLineSize?: SecondLineSize;
   }) => {
     const previous = slidesRef.current;
     const typed = editsRef.current;
@@ -1762,6 +1904,13 @@ export default function CarouselEditorModal({
     staleRef.current = false;
     resetSeqRef.current += 1;
     setEdits(newEdits);
+    // Its images are at the size it carries, so the control moves with them.
+    // When that is the size a pick in doubt asked for, the pick finished
+    // (adoptServerSize settles it). Any other size leaves the pick in doubt:
+    // the server's carousel lock is per process, so during a deploy a render
+    // on the other instance can still land after this answer (its watch,
+    // SIZE_DOUBT_WATCH_MS, bounds that).
+    adoptServerSize(carousel.secondLineSize);
     // Clamp activeIndex so we don't end up out of bounds when the new
     // carousel has fewer slides than the old one (Tweet Card text-parsing
     // gives ~5 slides; original branded-overlay was 10).
