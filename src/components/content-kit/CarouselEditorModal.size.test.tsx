@@ -8,7 +8,7 @@ const updateSlide = vi.fn();
 const regenerateCarousel = vi.fn();
 const downloadImage = vi.fn();
 const renderSlideSpy = vi.fn();
-let postActionsProps: { beforeSubmit?: () => Promise<unknown> } = {};
+let postActionsProps: { beforeSubmit?: () => Promise<unknown>; getMediaUrls?: () => string[] } = {};
 
 vi.mock('@/lib/api-client', () => ({
   api: {
@@ -35,7 +35,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/lib/download', () => ({ downloadImage: (...a: unknown[]) => downloadImage(...a) }));
 vi.mock('@/components/tour/tours/carousel-editor', () => ({ CarouselEditorTour: () => null }));
 vi.mock('./VisualPostActions', () => ({
-  VisualPostActions: (p: { beforeSubmit?: () => Promise<unknown> }) => {
+  VisualPostActions: (p: { beforeSubmit?: () => Promise<unknown>; getMediaUrls?: () => string[] }) => {
     postActionsProps = p;
     return null;
   },
@@ -246,5 +246,46 @@ describe('second line size control', () => {
     d.resolve({ success: true, data: { secondLineSize: 'large', changed: true, slides: sizedSlides('large') } });
     await flush();
     expect(done).toBe(true);
+  });
+
+  it('the media urls read after the wait are the re-rendered ones', async () => {
+    const d = deferred<unknown>();
+    setSecondLineSize.mockImplementationOnce(() => d.promise);
+    renderModal({ size: 'small' });
+    fireEvent.click(radio('Large'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(postActionsProps.getMediaUrls!()[0]).toBe('https://x/1-small.png');
+    d.resolve({ success: true, data: { secondLineSize: 'large', changed: true, slides: sizedSlides('large') } });
+    await postActionsProps.beforeSubmit!();
+    await flush();
+    expect(postActionsProps.getMediaUrls!()).toEqual([1, 2, 3, 4].map((n) => `https://x/${n}-large.png`));
+  });
+
+  it('a failed save reverts only its own pick, not a later one', async () => {
+    const first = deferred<unknown>();
+    setSecondLineSize.mockImplementationOnce(() => first.promise);
+    renderModal({ size: 'small' });
+    fireEvent.click(radio('Large'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    fireEvent.click(radio('Medium'));
+    first.reject(httpError(502));
+    await flush();
+    expect(setSecondLineSize.mock.calls.map((c) => c[1])).toEqual(['large', 'medium']);
+    expect(radio('Medium').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('Download uses the text typed while it waited for a size save', async () => {
+    const d = deferred<unknown>();
+    setSecondLineSize.mockImplementationOnce(() => d.promise);
+    regenerateCarousel.mockResolvedValue({ success: true, data: { carousel: { slides: sizedSlides('large') } } });
+    renderModal({ size: 'small' });
+    fireEvent.click(radio('Large'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    fireEvent.click(screen.getByTitle('Download this slide'));
+    fireEvent.change(screen.getByPlaceholderText('Main headline'), { target: { value: 'Typed late' } });
+    d.resolve({ success: true, data: { secondLineSize: 'large', changed: true, slides: sizedSlides('large') } });
+    await flush();
+    const overrides = regenerateCarousel.mock.calls[0][1].slideOverrides;
+    expect(overrides[0].structured.headline).toBe('Typed late');
   });
 });
