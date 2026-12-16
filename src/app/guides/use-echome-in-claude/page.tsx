@@ -67,7 +67,7 @@ export default function UseEchoMeInClaudeGuidePage() {
             <Tip>Add the connector once on claude.ai and it works in Claude Desktop and the Claude phone app too.</Tip>
           </Step>
           <Step number={4} title="Ask for what you need">
-            <p>Try: &ldquo;Draft a LinkedIn post about this week&apos;s rate drop in my voice&rdquo;, &ldquo;Make a content kit from this YouTube link&rdquo;, or &ldquo;What do I have scheduled next week?&rdquo;. If you have team voices, name the voice: &ldquo;write this as Sarah&rdquo;.</p>
+            <p>Try: &ldquo;Draft a LinkedIn post about this week&apos;s rate drop in my voice&rdquo;, &ldquo;Make a content kit from this YouTube link&rdquo;, &ldquo;What do I have scheduled next week?&rdquo;, or &ldquo;Make a B-roll reel from my last kit, 4 segments, 3 seconds each&rdquo;. The reel appears on the kit page, where you play, edit, download and post it. If you have team voices, name the voice: &ldquo;write this as Sarah&rdquo;.</p>
           </Step>
         </section>
 
