@@ -98,6 +98,15 @@ function trimStateDiffers(a: VideoClip, b: VideoClip): boolean {
   );
 }
 
+/** How many lines' typo fixes differ between two fix lists (added, changed or removed). */
+function changedFixCount(next: Array<{ index: number; text: string }>, base: Array<{ index: number; text: string }>): number {
+  const a = new Map(next.map((o) => [o.index, o.text]));
+  const b = new Map(base.map((o) => [o.index, o.text]));
+  let n = 0;
+  for (const i of new Set([...a.keys(), ...b.keys()])) if (a.get(i) !== b.get(i)) n += 1;
+  return n;
+}
+
 /**
  * Build CaptionSegment[] from the clip's transcriptText for the overlay.
  * Uses simple sentence splitting since we don't have word-level timing on clips.
@@ -606,6 +615,8 @@ export default function ClipEditorModal({
         // The trim state this request goes out with: a 409 is judged against it, not against
         // whatever the editor holds when the answer comes back (a trim may have landed since).
         const sentWith = liveRef.current;
+        // A trim that lands in this tab while the request is out moves the lines under its typo fixes.
+        const sentTrimCount = trimCountRef.current;
         const payload: Parameters<typeof api.clips.updateClip>[2] = {};
         if (p.overrides !== undefined) payload.segmentOverrides = p.overrides;
         if (p.posXY !== undefined) payload.captionPositionXY = p.posXY;
@@ -651,13 +662,19 @@ export default function ClipEditorModal({
               setPendingMedia(null);
               const { overrides, ...rest } = p;
               // Fixes still waiting were written against the old lines too: drop them with these.
-              const waiting = pendingRef.current.overrides?.length ?? 0;
+              // What waits is the whole fix list, so count only the lines that differ from what this
+              // request carried (or, when it carried no fixes, from what the server had).
+              const waitingList = pendingRef.current.overrides;
+              const waiting = waitingList
+                ? changedFixCount(waitingList, overrides ?? sentWith.captionConfig?.segmentOverrides ?? [])
+                : 0;
               pendingRef.current = { ...pendingRef.current, overrides: undefined };
               if (overrides !== undefined || waiting > 0) {
+                const also = overrides !== undefined ? ' too' : '';
                 reportSave(
                   'warning',
                   `This clip was trimmed, so your typo fixes were removed${
-                    waiting > 0 ? ` (${waiting} waiting ${waiting === 1 ? 'fix was' : 'fixes were'} dropped too)` : ''
+                    waiting > 0 ? ` (${waiting} waiting ${waiting === 1 ? 'fix was' : 'fixes were'} dropped${also})` : ''
                   }. Your caption position and size were kept.`,
                 );
                 saveReportedRef.current = true;
@@ -686,6 +703,21 @@ export default function ClipEditorModal({
           }
           // Network error, timeout or 5xx: keep what failed to save (unless a newer edit
           // already replaced it) and try again on a timer.
+          if (p.overrides !== undefined && trimCountRef.current !== sentTrimCount) {
+            // A trim landed in this tab while this was out: its typo fixes were made on the old lines
+            // and cannot go again. Say so once; position, size and what waits are still sent.
+            const rest: PendingSave = { ...p };
+            delete rest.overrides;
+            p = rest;
+            reportSave('warning', 'A caption fix you just made was dropped because the clip was trimmed. Make it again on the new lines.');
+            saveReportedRef.current = true;
+            saveDroppedFixesRef.current = true;
+            if (!hasPendingSave(p) && !hasPendingSave(pendingRef.current)) {
+              // Nothing is left to retry: the chip and the held reload go too.
+              endRun();
+              return true;
+            }
+          }
           pendingRef.current = { ...p, ...pendingRef.current };
           console.error('Failed to save caption edits', err);
           attemptsRef.current += 1;
@@ -696,9 +728,10 @@ export default function ClipEditorModal({
               setSaveState('failed');
             } else {
               // The modal is gone, so there is no chip or Retry button: say it and let go.
+              // While a post waits, its own "nothing was posted" is the one message.
               pendingRef.current = {};
               failedRef.current = false;
-              toast.error('Your caption change was not saved. Open the clip and try again.');
+              reportSave('error', 'Your caption change was not saved. Open the clip and try again.');
               syncBusy();
             }
           } else {
@@ -995,8 +1028,8 @@ export default function ClipEditorModal({
       // A typo fix still waiting (for the debounce or a retry) was written against the old
       // lines: drop it, and say so.
       // Keep the explicit `overrides: undefined`: if a save in flight fails on the network after this,
-      // its re-queue merges as { ...old, ...pendingRef.current }, and this key is what stops the
-      // old-list fixes from being re-sent with the new rev (pinned by ClipEditorModal.fixwave3 R2).
+      // its re-queue merges as { ...old, ...pendingRef.current }. sendPending also drops that save's
+      // fixes by the trim count; this key is the second guard (pinned by ClipEditorModal.fixwave3 R2).
       const droppedFix = pendingRef.current.overrides !== undefined;
       pendingRef.current = { ...pendingRef.current, overrides: undefined };
       if (droppedFix) {
