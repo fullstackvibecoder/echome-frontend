@@ -408,6 +408,14 @@ export default function ClipEditorModal({
       setSaving(false);
     }
   }, [uploadId, clip.id]);
+  /** Export reads position, size and fixes from the DB, so save what is waiting first. */
+  const exportAfterSave = useCallback(
+    async (skipCaptions: boolean) => {
+      await flushPending();
+      onExport(clip.id, viewMode, captionStyle, skipCaptions);
+    },
+    [flushPending, onExport, clip.id, viewMode, captionStyle],
+  );
   const persistEdits = useCallback(
     (patch: {
       overrides?: Array<{ index: number; text: string }>;
@@ -877,7 +885,7 @@ export default function ClipEditorModal({
             <div className="pt-2 mt-auto space-y-3">
               <button
                 type="button"
-                onClick={() => onExport(clip.id, viewMode, captionStyle, canBurnCaptions && !addCaptions)}
+                onClick={() => void exportAfterSave(canBurnCaptions && !addCaptions)}
                 className="w-full flex items-center justify-center gap-2 rounded-lg bg-primary-interactive px-4 py-2.5 text-sm font-medium text-white hover:opacity-90 transition-opacity"
               >
                 <Download className="h-4 w-4" />
@@ -885,7 +893,7 @@ export default function ClipEditorModal({
               </button>
               <button
                 type="button"
-                onClick={() => onExport(clip.id, viewMode, captionStyle, true)}
+                onClick={() => void exportAfterSave(true)}
                 className="w-full text-xs text-muted-foreground hover:text-foreground underline-offset-2 hover:underline transition-colors"
                 title="Download the clip without captions burned in — useful if you'll caption it elsewhere"
               >

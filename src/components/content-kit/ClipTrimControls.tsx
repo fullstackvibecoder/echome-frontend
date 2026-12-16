@@ -49,6 +49,8 @@ interface ClipTrimControlsProps {
 const MIN_DURATION = 3;
 const POLL_INTERVAL_MS = 1500;
 const POLL_MAX_MS = 3 * 60 * 1000;
+/** Backoff after a failed status poll: 1.5s, 3s, 6s, then 8s. */
+const POLL_ERROR_MAX_MS = 8000;
 
 function clamp(value: number, lo: number, hi: number): number {
   return Math.min(Math.max(value, lo), hi);
@@ -116,6 +118,7 @@ export function ClipTrimControls({
   const barRef = useRef<HTMLDivElement>(null);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollStartedAtRef = useRef(0);
+  const pollErrorsRef = useRef(0);
   // Guards against setState/onTrimApplied firing after unmount, for a
   // getTrimStatus request that was already in flight.
   const mountedRef = useRef(true);
@@ -160,9 +163,10 @@ export function ClipTrimControls({
     stopPolling();
     setTimedOut(false);
     pollStartedAtRef.current = Date.now();
+    pollErrorsRef.current = 0;
     const token = pollTokenRef.current;
 
-    const tick = () => {
+    const tick = (delay: number = POLL_INTERVAL_MS) => {
       pollTimerRef.current = setTimeout(async () => {
         // A newer poll loop started, or stopPolling ran, while this tick
         // was waiting — bail without touching state or scheduling again.
@@ -180,6 +184,7 @@ export function ClipTrimControls({
           // poll loop was stopped/superseded while it was pending.
           if (token !== pollTokenRef.current || !mountedRef.current) return;
 
+          pollErrorsRef.current = 0;
           const data = res.data;
           if (data.trimStatus === 'processing') {
             tick();
@@ -197,13 +202,15 @@ export function ClipTrimControls({
             setApplied(true);
             onTrimApplied(data.media, { startTime: data.startTime, endTime: data.endTime });
           }
-        } catch (err) {
+        } catch {
           if (token !== pollTokenRef.current || !mountedRef.current) return;
-          stopPolling();
-          setStatus('failed');
-          setError(extractApiError(err, 'Failed to check trim status').message);
+          // One failed poll does not mean the job failed: it may well have
+          // landed. Keep polling with a short backoff; the overall timeout
+          // still applies and ends the loop.
+          pollErrorsRef.current += 1;
+          tick(Math.min(POLL_INTERVAL_MS * 2 ** (pollErrorsRef.current - 1), POLL_ERROR_MAX_MS));
         }
-      }, POLL_INTERVAL_MS);
+      }, delay);
     };
 
     tick();
@@ -313,8 +320,11 @@ export function ClipTrimControls({
   const handleStartError = useCallback(
     (err: unknown, fallback: string) => {
       const { message, code, status } = extractApiError(err, fallback);
-      if (status === 409 || code === 'IN_PROGRESS') {
-        setError('A trim is already running.');
+      // NO_CHANGE and NOT_TRIMMED mean the server already holds the state we
+      // asked for (an earlier request landed while its poll was lost). Treat
+      // them like IN_PROGRESS: poll, so the landed state reaches onTrimApplied.
+      if (status === 409 || code === 'IN_PROGRESS' || code === 'NO_CHANGE' || code === 'NOT_TRIMMED') {
+        setError(code === 'NO_CHANGE' || code === 'NOT_TRIMMED' ? null : 'A trim is already running.');
         setStatus('processing');
         startPolling();
         return;
@@ -475,7 +485,16 @@ export function ClipTrimControls({
       )}
 
       {timedOut && (
-        <p className="text-[11px] text-muted-foreground">Still processing, check back shortly.</p>
+        <p className="flex items-center gap-2 text-[11px] text-muted-foreground">
+          Still processing, check back shortly.
+          <button
+            type="button"
+            onClick={startPolling}
+            className="underline-offset-2 hover:text-foreground hover:underline"
+          >
+            Check again
+          </button>
+        </p>
       )}
 
       {applied && status === 'idle' && (
