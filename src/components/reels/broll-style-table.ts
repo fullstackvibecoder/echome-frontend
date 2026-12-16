@@ -219,13 +219,40 @@ export function exceedsMaxTotal(segments: Array<{ text: string; duration: number
 
 export const MAX_TOTAL_MESSAGE = 'Reels can be up to 90 seconds. Shorten a segment.';
 
-/** Mirror of the BE BROLL_TEXT_MAX_CHARS. The API refuses longer text, it never clamps. */
+/**
+ * Mirror of the BE BROLL_TEXT_MAX_CHARS. The API refuses longer text, it never clamps.
+ * Counted in UTF-16 code units, which is never fewer than the API counts, so text
+ * accepted here cannot get the 400.
+ */
 export const BROLL_TEXT_MAX_CHARS = 300;
 export const TEXT_TOO_LONG_MESSAGE = `Each text block can be up to ${BROLL_TEXT_MAX_CHARS} characters.`;
 
 /** True when a text block is over the cap the server accepts. */
 export function textTooLong(text: string): boolean {
   return text.length > BROLL_TEXT_MAX_CHARS;
+}
+
+/**
+ * The starting text for Single Block, taken from a post caption: the leading
+ * whole sentences that fit in the cap, never cut mid-sentence or mid-word.
+ * Empty when even the first sentence is over the cap. This is a default we
+ * choose; text the user types or restores is never trimmed.
+ */
+export function defaultSingleBlockText(caption: string | undefined | null, max = BROLL_TEXT_MAX_CHARS): string {
+  const text = (caption ?? '').trim();
+  if (!text) return '';
+  if (text.length <= max) return text;
+  const sentences = text.match(/[^.!?]+(?:[.!?]+["')\]\u201d\u2019]*|$)/g) ?? [];
+  let end = 0;
+  let pos = 0;
+  for (const raw of sentences) {
+    pos += raw.length;
+    const candidate = text.slice(0, pos).trimEnd();
+    if (candidate.length > max) break;
+    // Only accept a piece that ends on a sentence end.
+    if (/[.!?]["')\]\u201d\u2019]*$/.test(candidate)) end = candidate.length;
+  }
+  return text.slice(0, end);
 }
 
 export interface BRollComposeEditorState {

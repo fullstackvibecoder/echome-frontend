@@ -10,7 +10,7 @@ import { PostCaptionBlock } from '@/components/content-kit/PostCaptionBlock';
 import { VisualPostActions } from '@/components/content-kit/VisualPostActions';
 import { youtubeShortBlockReason } from '@/components/scheduling/youtube-short-eligibility';
 import type { TextOverlayStyleId } from '@/types';
-import { buildBRollComposeInput, clampSegmentDuration, exceedsMaxTotal, textTooLong } from './broll-style-table';
+import { buildBRollComposeInput, clampSegmentDuration, defaultSingleBlockText, exceedsMaxTotal, textTooLong } from './broll-style-table';
 
 interface BRollClip {
   id: string;
@@ -61,7 +61,7 @@ export default function ReelEditorModal({
     { text: '', duration: 3 },
     { text: '', duration: 3 },
   ]);
-  const [singleBlockText, setSingleBlockText] = useState(instagramCaption ?? '');
+  const [singleBlockText, setSingleBlockText] = useState(() => defaultSingleBlockText(instagramCaption));
   const [mode, setMode] = useState<'segments' | 'single'>('segments');
   const [selectedStyle, setSelectedStyle] = useState<TextOverlayStyleId>('bold_impact');
   const [textScale, setTextScale] = useState(0.5);
@@ -605,7 +605,7 @@ export default function ReelEditorModal({
                           handleGenerate();
                         }}
                         disabled={tooLong}
-                        className="flex items-center justify-center gap-2 rounded-lg border border-border bg-background px-4 py-2.5 text-sm font-medium text-foreground hover:bg-card transition-colors"
+                        className="flex items-center justify-center gap-2 rounded-lg border border-border bg-background px-4 py-2.5 text-sm font-medium text-foreground hover:bg-card transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <RefreshCw className="h-4 w-4" />
                         Re-generate
