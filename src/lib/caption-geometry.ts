@@ -94,6 +94,9 @@ export function captionEmPx(style: CaptionStylePreset, frameHeight: number, size
   return captionFontPx(style, frameHeight, sizeScale) * FONT_EM_RATIO[CAPTION_FONT_FAMILY[style]];
 }
 
+/** word_by_word active word scale. Mirrors the backend's `pct * 1.2` (captioning.ts:1219): font, line box and letter spacing all follow it. */
+export const CAPTION_ACTIVE_WORD_SCALE = 1.2;
+
 /** Word-level styles burn with 2 px of letter spacing per 1920 px of frame height. */
 export const CAPTION_WORD_SPACING = 2;
 

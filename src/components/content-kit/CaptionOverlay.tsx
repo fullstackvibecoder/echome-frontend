@@ -26,6 +26,7 @@ import {
   CAPTION_CLASSIC_BOX,
   CAPTION_DEFAULT_FRAME_HEIGHT,
   CAPTION_SIDE_MARGIN,
+  CAPTION_ACTIVE_WORD_SCALE,
   CAPTION_WORD_SPACING,
   captionEmPx,
   captionFontPx,
@@ -685,11 +686,11 @@ function PageWords({
               } else if (style === 'word_by_word') {
                 if (isActive) {
                   wordStyle.color = YELLOW;
-                  wordStyle.fontSize = '120%';
+                  wordStyle.fontSize = `${CAPTION_ACTIVE_WORD_SCALE * 100}%`;
                   // libass grows the whole line to the scaled word; keep the line box in step.
-                  wordStyle.lineHeight = `${linePx * 1.2}px`;
+                  wordStyle.lineHeight = `${linePx * CAPTION_ACTIVE_WORD_SCALE}px`;
                   // libass scales Spacing by \fscx; CSS px letter-spacing does not follow the 120% font.
-                  wordStyle.letterSpacing = `${wordSpacingPx * 1.2}px`;
+                  wordStyle.letterSpacing = `${wordSpacingPx * CAPTION_ACTIVE_WORD_SCALE}px`;
                 } else {
                   // The burn fades the fill only (\1a); outline and shadow stay solid.
                   wordStyle.color = `rgba(255, 255, 255, ${DIM_OPACITY})`;
