@@ -70,6 +70,8 @@ describe('N12: "Still processing" ends when the job is no longer processing', ()
     getTrimStatus.mockImplementation(async () => status({ trimStatus: 'idle', isTrimmed: true }));
     view.rerender(<ClipCutTrimControls {...baseProps()} refreshKey={1} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    // Fix wave 7: the re-read polls once more for the job it was following, and that landing ends it.
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
     expect(screen.queryByText(/re-cutting your clip/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/still processing/i)).not.toBeInTheDocument();
     expect(screen.getByText('3 of 3 cuts kept')).toBeInTheDocument();
@@ -85,7 +87,9 @@ describe('N12: "Still processing" ends when the job is no longer processing', ()
     getTrimStatus.mockImplementation(async () => status({ trimStatus: 'failed', trimError: 'x' }));
     view.rerender(<ClipCutTrimControls {...baseProps()} refreshKey={1} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
     expect(screen.queryByText(/still processing/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/re-cutting your clip/i)).not.toBeInTheDocument();
   });
 
   it('a re-read that still says processing keeps following the job', async () => {

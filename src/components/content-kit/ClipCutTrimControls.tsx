@@ -186,21 +186,25 @@ export function ClipCutTrimControls({
     }
   }, [uploadId, clipId]);
 
+  // The one place the modal hears how a job ended, and only for the job it was told started: at most one
+  // outcome per onTrimStart. The poll's landing (or a start that fails) is the only caller, so every path
+  // that sees a job end (the poll, a re-read after a 409, Check again) ends up here once, with the notes.
+  const tellEnded = (tell: () => void) => {
+    if (toldRunningRef.current !== clipId) return;
+    toldRunningRef.current = null;
+    tell();
+  };
   const job = useTrimJob({
     uploadId,
     clipId,
     trimStatus,
     isTrimmed,
     pollMaxMs: CUTS_TRIM_POLL_MAX_MS,
-    onFailed: () => {
-      toldRunningRef.current = null;
-      onTrimFailed?.();
-    },
+    onFailed: () => tellEnded(() => onTrimFailed?.()),
     onApplied: (data: ClipTrimStatus) => {
-      toldRunningRef.current = null;
       if (data.cuts) takeServerCuts(data.cuts, data.isTrimmed, data.rangeTrim !== false);
       setApplied(true);
-      onTrimApplied(data.media, { startTime: data.startTime, endTime: data.endTime });
+      tellEnded(() => onTrimApplied(data.media, { startTime: data.startTime, endTime: data.endTime }));
     },
   });
   const { status, error, notes, timedOut, startPolling, begin, handleStartError, setError } = job;
@@ -230,19 +234,15 @@ export function ClipCutTrimControls({
             onTrimStart?.();
           }
           startPolling();
+        } else if (toldRunningRef.current === clipId) {
+          // The job the modal was told about is over, and the poll has not landed it (it is between
+          // reads, or gave up). Telling from here would make a second outcome when the poll lands, and
+          // skip the trim notes. Keep the job open and poll once more: that landing tells, once.
+          job.setStatus('processing');
+          startPolling();
         } else {
           // The server's word beats the parent's copy, which can be stale after a save during a trim.
           job.setStatus(d.trimStatus);
-          // The job this editor was told about is over (the poll gave up before it landed): tell the
-          // editor, so it unlocks the typo list.
-          if (toldRunningRef.current === clipId) {
-            toldRunningRef.current = null;
-            if (d.trimStatus === 'idle' && d.media) {
-              onTrimApplied(d.media, { startTime: d.startTime, endTime: d.endTime });
-            } else {
-              onTrimFailed?.();
-            }
-          }
         }
       } catch {
         if (token !== loadTokenRef.current || !mountedRef.current) return;
