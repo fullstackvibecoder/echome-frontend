@@ -24,7 +24,6 @@ vi.mock('@/components/scheduling/PlatformMultiPicker', () => ({
 }));
 
 import { VisualPostActions } from './VisualPostActions';
-import { postStoppedError } from './postStopped';
 
 function deferred() {
   let resolve!: () => void;
@@ -136,32 +135,33 @@ describe('VisualPostActions waits before reading media', () => {
     expect(toastSuccess).not.toHaveBeenCalled();
   });
 
-  it('Post now stops without a second message when the rejection says the save path already told the user', async () => {
+  it('Post now shows the stop message once and does not post', async () => {
     render(
       <VisualPostActions
         contentKitId="kit1"
         sourceOutputId="clip:c1"
         caption="a caption"
         mediaUrls={['https://x/clip.mp4']}
-        beforeSubmit={() => Promise.reject(postStoppedError())}
+        beforeSubmit={() => Promise.reject(new Error('Your caption edits were not saved. Nothing was posted.'))}
       />,
     );
     await act(async () => {});
     fireEvent.click(await screen.findByText('Post now'));
     await act(async () => {});
     expect(scheduleFanout).not.toHaveBeenCalled();
-    expect(toastError).not.toHaveBeenCalled();
+    expect(toastError).toHaveBeenCalledTimes(1);
+    expect(toastError).toHaveBeenCalledWith('Your caption edits were not saved. Nothing was posted.');
     expect(toastSuccess).not.toHaveBeenCalled();
   });
 
-  it('Schedule stops without a second message for the same rejection', async () => {
+  it('Schedule shows the same stop message once and does not schedule', async () => {
     render(
       <VisualPostActions
         contentKitId="kit1"
         sourceOutputId="clip:c1"
         caption="a caption"
         mediaUrls={['https://x/clip.mp4']}
-        beforeSubmit={() => Promise.reject(postStoppedError())}
+        beforeSubmit={() => Promise.reject(new Error('Your caption edits were not saved. Nothing was posted.'))}
       />,
     );
     await act(async () => {});
@@ -173,6 +173,7 @@ describe('VisualPostActions waits before reading media', () => {
     await act(async () => {});
     expect(scheduleFanout).not.toHaveBeenCalled();
     expect(createReminder).not.toHaveBeenCalled();
-    expect(toastError).not.toHaveBeenCalled();
+    expect(toastError).toHaveBeenCalledTimes(1);
+    expect(toastError).toHaveBeenCalledWith('Your caption edits were not saved. Nothing was posted.');
   });
 });
