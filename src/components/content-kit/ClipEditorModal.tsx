@@ -408,10 +408,18 @@ export default function ClipEditorModal({
       setSaving(false);
     }
   }, [uploadId, clip.id]);
+  const exportWaitingRef = useRef(false);
   /** Export reads position, size and fixes from the DB, so save what is waiting first. */
   const exportAfterSave = useCallback(
     async (skipCaptions: boolean) => {
-      await flushPending();
+      // A second click while the first still waits on the save must not export twice.
+      if (exportWaitingRef.current) return;
+      exportWaitingRef.current = true;
+      try {
+        await flushPending();
+      } finally {
+        exportWaitingRef.current = false;
+      }
       onExport(clip.id, viewMode, captionStyle, skipCaptions);
     },
     [flushPending, onExport, clip.id, viewMode, captionStyle],
