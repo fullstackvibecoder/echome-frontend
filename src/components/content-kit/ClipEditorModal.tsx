@@ -98,6 +98,31 @@ function trimStateDiffers(a: VideoClip, b: VideoClip): boolean {
   );
 }
 
+/**
+ * A request's answer was lost after a trim landed, so the server may have taken it before the trim.
+ * True when `after`, a copy the server gave after that trim, shows the request already applied: every
+ * fix it added or changed is there (the trim moved it to its new line) and every fix it removed or
+ * replaced is gone. Only a text on one line, in what was sent and in what it replaced, counts as proof:
+ * a text on two lines could come from the other one, so that answers false and the drop is said.
+ */
+function fixesInPlace(sent: Array<{ index: number; text: string }>, sentWith: VideoClip, after: VideoClip): boolean {
+  if (after.id !== sentWith.id || !trimStateDiffers(sentWith, after)) return false;
+  const base = sentWith.captionConfig?.segmentOverrides ?? [];
+  const baseAt = new Map(base.map((o) => [o.index, o.text]));
+  const sentAt = new Map(sent.map((o) => [o.index, o.text]));
+  const now = new Set((after.captionConfig?.segmentOverrides ?? []).map((o) => o.text));
+  const count = (list: Array<{ text: string }>, text: string) => list.filter((o) => o.text === text).length;
+  for (const o of sent) {
+    if (baseAt.get(o.index) === o.text) continue;
+    if (count(sent, o.text) !== 1 || count(base, o.text) !== 0 || !now.has(o.text)) return false;
+  }
+  for (const o of base) {
+    if (sentAt.get(o.index) === o.text) continue;
+    if (count(base, o.text) !== 1 || count(sent, o.text) !== 0 || now.has(o.text)) return false;
+  }
+  return true;
+}
+
 /** How many lines' typo fixes differ between two fix lists (added, changed or removed). */
 function changedFixCount(next: Array<{ index: number; text: string }>, base: Array<{ index: number; text: string }>): number {
   const a = new Map(next.map((o) => [o.index, o.text]));
@@ -548,9 +573,10 @@ export default function ClipEditorModal({
   // instead of showing it: saveBeforePost throws it as the one message, with "Nothing was posted."
   const postWaitRef = useRef(false);
   const postMessageRef = useRef<string | null>(null);
-  // A post that stopped because the last edit didn't save already said so: if the editor then closes
-  // and the retries run out, the closed give-up stays quiet, so the edit gets one message. A newer
-  // edit or a save that lands clears it.
+  // A post that stopped because the last edit didn't save already said so: if the editor closes during
+  // or right after that stop and the retries run out, the closed give-up stays quiet, so the edit gets
+  // one message. A newer edit, a save that lands, or the chip reaching "Not saved" with the editor open
+  // clears it: a later close says the edit was not saved again.
   const postToldUnsavedRef = useRef(false);
   const reportSave = useCallback((kind: 'warning' | 'error', text: string) => {
     if (postWaitRef.current) {
@@ -740,13 +766,18 @@ export default function ClipEditorModal({
           // already replaced it) and try again on a timer.
           if (p.overrides !== undefined && trimCountRef.current !== sentTrimCount) {
             // A trim landed in this tab while this was out: its typo fixes were made on the old lines
-            // and cannot go again. Say so once; position, size and what waits are still sent.
+            // and cannot go again. Say so once; position, size and what waits are still sent. Unless the
+            // list read back after the trim already shows them: the server took this before the trim and
+            // only the answer was lost, so nothing was dropped.
+            const kept = fixesInPlace(p.overrides, sentWith, seededForRef.current);
             const rest: PendingSave = { ...p };
             delete rest.overrides;
             p = rest;
-            reportSave('warning', 'A caption fix you just made was dropped because the clip was trimmed. Make it again on the new lines.');
-            saveReportedRef.current = true;
-            saveDroppedFixesRef.current = true;
+            if (!kept) {
+              reportSave('warning', 'A caption fix you just made was dropped because the clip was trimmed. Make it again on the new lines.');
+              saveReportedRef.current = true;
+              saveDroppedFixesRef.current = true;
+            }
             if (!hasPendingSave(p) && !hasPendingSave(pendingRef.current)) {
               // Nothing is left to retry: the chip and the held reload go too.
               endRun();
@@ -761,6 +792,8 @@ export default function ClipEditorModal({
             if (openRef.current) {
               failedRef.current = true;
               setSaveState('failed');
+              // The chip now says "Not saved": that is the latest word on this edit, not the post's stop.
+              postToldUnsavedRef.current = false;
             } else {
               // The modal is gone, so there is no chip or Retry button: say it and let go.
               // While a post waits, its own "nothing was posted" is the one message.

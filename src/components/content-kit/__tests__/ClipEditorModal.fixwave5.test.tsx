@@ -1,4 +1,5 @@
-// Fix wave 5: a save sent between a trim's landing and its read-back (R4-1).
+// Fix wave 5: a save sent between a trim's landing and its read-back (R4-1), the quiet close after a
+// stopped post (F1), and a lost answer for a fix the server kept before the trim (F5).
 // A fake server holds the clip. A single trim cuts the first line, so these run with per-cut trim off too.
 // A typo fix reads "fix:<line>:<tag>", so the server can tell which line it was made for.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -268,6 +269,156 @@ describe('R4-1: a position save sent between a trim landing and its read-back', 
     expect(srv.violations).toEqual([]);
     // Whatever is said, the position made it.
     expect(srv.posXY).toEqual({ x: 0.4, y: 0.6 });
+    view.unmount();
+  });
+});
+
+describe('F1: the quiet close covers only a close during or right after a stopped post', () => {
+  /** The network is down: a fix, then Post now stops because the fix did not save. */
+  async function stopForUnsaved() {
+    const view = await openEditor();
+    wire.down = true;
+    fireEvent.change(inputFor('two')!, { target: { value: 'fix:two:A' } });
+    await advance(650);
+    const post = startPost();
+    await act(async () => { await post.p; });
+    expect(post.out.outcome).toBe("Your last caption edit didn't save, so nothing was posted. Try again.");
+    return view;
+  }
+
+  it('T1: once the chip says "Not saved" with the editor open, a later close of the unsaved edit says so', async () => {
+    const view = await stopForUnsaved();
+    expect(h.toasts).toEqual([]);
+    // The automatic retries run out with the editor open.
+    await advance(20000);
+    expect(screen.getByText('Not saved')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Close'));
+    await advance(30000);
+    expect(h.toasts.map((m) => m.text)).toEqual(['Your caption change was not saved. Open the clip and try again.']);
+    expect(srv.overrides.map((o) => o.text)).not.toContain('fix:two:A');
+    view.unmount();
+  });
+
+  it('a close right after the stop (the chip still retrying) stays quiet: the stop was the message', async () => {
+    const view = await stopForUnsaved();
+    expect(screen.queryByText('Not saved')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Close'));
+    await advance(60000);
+    expect(h.toasts).toEqual([]);
+    view.unmount();
+  });
+});
+
+describe('F5: a lost answer after a landing, for a fix the server kept before the trim', () => {
+  /** A fix on the wire; the server saves it, then the trim commits and moves it; the answer is lost. */
+  async function keptThenLost(withPost: boolean) {
+    const view = await openEditor();
+    wire.plans.push('hang');
+    fireEvent.change(inputFor('zero')!, { target: { value: 'fix:zero:A' } });
+    await advance(650);
+    expect(wire.hung.length).toBe(1);
+    const post = withPost ? startPost() : null;
+    await act(async () => { h.trim!.onTrimStart(); });
+    const t = wire.hung.shift()!;
+    const early = serve(t.body);
+    expect(early.ok).toBe(true);
+    serverTrim();
+    await act(async () => { h.trim!.onTrimApplied({ url: 'https://x/trim.mp4', thumbnailUrl: null }, { startTime: 25, endTime: 60 }); });
+    await advance(50);
+    await act(async () => { t.answer({ ok: false, err: networkError() }); });
+    await advance(30000);
+    if (post) await act(async () => { await post.p; });
+    return { view, outcome: post?.out.outcome ?? 'no post' };
+  }
+
+  it('the fix the read-back shows in place stays, with no message', async () => {
+    // The trim cut the line the fix was on ("zero"), so make the fix on a line the trim keeps.
+    const view = await openEditor();
+    wire.plans.push('hang');
+    fireEvent.change(inputFor('one')!, { target: { value: 'fix:one:A' } });
+    await advance(650);
+    await act(async () => { h.trim!.onTrimStart(); });
+    const t = wire.hung.shift()!;
+    expect(serve(t.body).ok).toBe(true);
+    serverTrim();
+    await act(async () => { h.trim!.onTrimApplied({ url: 'https://x/trim.mp4', thumbnailUrl: null }, { startTime: 25, endTime: 60 }); });
+    await advance(50);
+    await act(async () => { t.answer({ ok: false, err: networkError() }); });
+    await advance(30000);
+    expect(h.toasts).toEqual([]);
+    expect(srv.overrides.map((o) => o.text)).toContain('fix:one:A');
+    expect(inputs().map((i) => i.value)).toEqual(['fix:one:A', SAVED]);
+    expect(screen.queryByText(/retrying/i)).not.toBeInTheDocument();
+    expect(srv.violations).toEqual([]);
+    view.unmount();
+  });
+
+  it('with Post now waiting through it, the post goes out', async () => {
+    const view = await openEditor();
+    wire.plans.push('hang');
+    fireEvent.change(inputFor('one')!, { target: { value: 'fix:one:A' } });
+    await advance(650);
+    const post = startPost();
+    await act(async () => { h.trim!.onTrimStart(); });
+    const t = wire.hung.shift()!;
+    expect(serve(t.body).ok).toBe(true);
+    serverTrim();
+    await act(async () => { h.trim!.onTrimApplied({ url: 'https://x/trim.mp4', thumbnailUrl: null }, { startTime: 25, endTime: 60 }); });
+    await advance(50);
+    await act(async () => { t.answer({ ok: false, err: networkError() }); });
+    await advance(30000);
+    await act(async () => { await post.p; });
+    expect(post.out.outcome).toBe('posted');
+    expect(h.toasts).toEqual([]);
+    expect(srv.overrides.map((o) => o.text)).toContain('fix:one:A');
+    view.unmount();
+  });
+
+  it('a fix the trim removed with its line is still said (the read-back does not show it)', async () => {
+    const { view, outcome } = await keptThenLost(true);
+    expect(outcome).toMatch(/dropped because the clip was trimmed.*Nothing was posted\./);
+    expect(srv.overrides.map((o) => o.text)).not.toContain('fix:zero:A');
+    view.unmount();
+  });
+
+  it('a fix the server never got, with the same text as a fix on another line, is still said', async () => {
+    // The read-back shows that text, but from the other line: no proof the server took this one.
+    const view = await openEditor();
+    wire.plans.push('hang');
+    fireEvent.change(inputFor('one')!, { target: { value: SAVED } });
+    await advance(650);
+    const post = startPost();
+    await act(async () => { h.trim!.onTrimStart(); });
+    serverTrim();
+    await act(async () => { h.trim!.onTrimApplied({ url: 'https://x/trim.mp4', thumbnailUrl: null }, { startTime: 25, endTime: 60 }); });
+    await advance(50);
+    const t = wire.hung.shift()!;
+    await act(async () => { t.answer({ ok: false, err: networkError() }); });
+    await advance(30000);
+    await act(async () => { await post.p; });
+    expect(post.out.outcome).toBe('A caption fix you just made was dropped because the clip was trimmed. Make it again on the new lines. Nothing was posted.');
+    expect(srv.overrides.map((o) => o.text)).toEqual([SAVED]);
+    expect(srv.violations).toEqual([]);
+    view.unmount();
+  });
+
+  it('a fix the server never got is still said, and the post stops', async () => {
+    const view = await openEditor();
+    wire.plans.push('hang');
+    fireEvent.change(inputFor('one')!, { target: { value: 'fix:one:A' } });
+    await advance(650);
+    const post = startPost();
+    await act(async () => { h.trim!.onTrimStart(); });
+    serverTrim();
+    await act(async () => { h.trim!.onTrimApplied({ url: 'https://x/trim.mp4', thumbnailUrl: null }, { startTime: 25, endTime: 60 }); });
+    await advance(50);
+    const t = wire.hung.shift()!;
+    await act(async () => { t.answer({ ok: false, err: networkError() }); });
+    await advance(30000);
+    await act(async () => { await post.p; });
+    expect(post.out.outcome).toBe('A caption fix you just made was dropped because the clip was trimmed. Make it again on the new lines. Nothing was posted.');
+    expect(srv.overrides.map((o) => o.text)).not.toContain('fix:one:A');
+    expect(srv.violations).toEqual([]);
     view.unmount();
   });
 });
