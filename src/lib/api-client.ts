@@ -3665,6 +3665,9 @@ export const api = {
         })),
         textScale: typeof p.generated_content.text_scale === 'number' ? p.generated_content.text_scale : undefined,
         durationS: typeof p.generated_content.duration_s === 'number' ? p.generated_content.duration_s : undefined,
+        brollClipIds: Array.isArray(p.generated_content.broll_clip_ids)
+          ? p.generated_content.broll_clip_ids.filter((id: unknown): id is string => typeof id === 'string')
+          : undefined,
         ctaText: p.generated_content.cta_text,
         captionScript: p.generated_content.caption_script,
         suggestedTemplate: p.generated_content.suggested_template,

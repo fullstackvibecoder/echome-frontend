@@ -10,7 +10,7 @@ import { PostCaptionBlock } from '@/components/content-kit/PostCaptionBlock';
 import { VisualPostActions } from '@/components/content-kit/VisualPostActions';
 import { youtubeShortBlockReason } from '@/components/scheduling/youtube-short-eligibility';
 import type { TextOverlayStyleId } from '@/types';
-import { buildBRollComposeInput, clampSegmentDuration, exceedsMaxTotal } from './broll-style-table';
+import { buildBRollComposeInput, clampSegmentDuration, exceedsMaxTotal, textTooLong } from './broll-style-table';
 
 interface BRollClip {
   id: string;
@@ -140,7 +140,13 @@ export default function ReelEditorModal({
       // Resolve the clip we'll show on first paint. Computed before the
       // project block so we can both setSelectedClipId AND snapshot the
       // rendered-settings baseline below with the same value.
+      // A saved reel reopens on the clip it was made with; an id that is no
+      // longer in the library falls through to the default.
+      const savedClipId = reelProject?.generatedContent?.brollClipIds?.find(
+        (id: string) => allClips.some((c: BRollClip) => c.id === id),
+      );
       const initialClipId = selectedClipId
+        ?? savedClipId
         ?? allClips.find((c: BRollClip) => c.category === 'realestate')?.id
         ?? allClips[0]?.id
         ?? null;
@@ -308,7 +314,10 @@ export default function ReelEditorModal({
   };
 
   // ---- Generate / render ----
-  const tooLong = mode === 'segments' && exceedsMaxTotal(segments);
+  const textOverCap = mode === 'segments'
+    ? segments.some((s) => textTooLong(s.text))
+    : textTooLong(singleBlockText);
+  const tooLong = (mode === 'segments' && exceedsMaxTotal(segments)) || textOverCap;
 
   const handleGenerate = async () => {
     if (!selectedClipId || tooLong) return;
