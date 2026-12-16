@@ -623,6 +623,31 @@ describe('R5: another writer changes the count while typed text waits', () => {
   });
 });
 
+describe('another writer changes the size while the editor is open', () => {
+  it('the page re-read shows the new size: the editor reads the server and takes its images too, and Post now sends them', async () => {
+    render(<Parent />);
+    await flush();
+    select(2);
+    type('typed C');
+    await flush(); // saved
+    // Another writer (another tab, or the MCP tool) renders Large.
+    await act(async () => { await fakeRoutes.setSecondLineSize('kit1', 'large'); });
+    act(() => page.refresh()); // the page re-reads the kit
+    await flush();
+    expect(radio('Large')).toHaveAttribute('aria-checked', 'true');
+    expect(toasts()).toContain('The text size was changed somewhere else, so the slides now show Large.');
+    expect({ shown: shown(), media: media() }).toEqual({
+      shown: ['HA', 'HB', 'typed C', 'HD'],
+      media: ['A-large', 'B-large', 'C-large', 'D-large'],
+    });
+    const call = await postNow();
+    expect(sentHeadlines(call)).toEqual(['HA', 'HB', 'typed C', 'HD']);
+    expect(
+      scheduleFanout.mock.calls[call][0].media_urls.map((u: string) => `${keyOfUrl(u)}-${sizeOfUrl(u)}`),
+    ).toEqual(['A-large', 'B-large', 'C-large', 'D-large']);
+  });
+});
+
 describe('FU5: typing while a restyle runs', () => {
   it('is never taken and then dropped: either it is refused with a note, or it is kept and saved', async () => {
     render(<Parent />);

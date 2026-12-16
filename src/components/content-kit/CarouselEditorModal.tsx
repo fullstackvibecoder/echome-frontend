@@ -1047,12 +1047,25 @@ export default function CarouselEditorModal({
     // ops update setEdits directly, so they're unaffected.
   }, [open, contentKitId, initialSlides.length]);
 
+  // Whether the editor was open on this kit when the page's size last came in.
+  const sizeSeenForRef = useRef<{ open: boolean; kit: string } | null>(null);
   useEffect(() => {
+    const seen = sizeSeenForRef.current;
+    sizeSeenForRef.current = { open, kit: contentKitId };
     // A size pick in doubt is settled by a read (adoptServerSize), which takes
     // the server's images with its size; the page's size alone would move the
     // control over images of another size.
     if (sizePendingRef.current > 0 || sizeDoubtRef.current) return;
     const next = serverSecondLineSize ?? 'small';
+    const stayedOpen = open && seen?.open === true && seen.kit === contentKitId;
+    if (stayedOpen && next !== savedSizeRef.current) {
+      // The page re-read shows a size this editor did not save: another writer
+      // changed it (or the re-read is older). Its images are not in the
+      // editor, so read the server and take its size and images together
+      // (adoptServerSize moves the control, with a toast).
+      syncFnsRef.current.recheckList();
+      return;
+    }
     savedSizeRef.current = next;
     desiredSizeRef.current = next;
     setSecondLineSize(next);
