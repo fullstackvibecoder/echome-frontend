@@ -29,6 +29,8 @@ interface CarouselFilmstripProps {
   onReorder: (from: number, to: number) => void;
   onInsert: (index: number) => void;
   onDelete: (index: number) => void;
+  /** True while the editor must not change the slide list (a size render is queued or running). */
+  disabled?: boolean;
 }
 
 /** cover / body / last label from a slide's position. */
@@ -45,7 +47,9 @@ function Thumb({
   active,
   onSelect,
   onDelete,
+  disabled,
 }: {
+  disabled?: boolean;
   slide: FilmstripSlide;
   index: number;
   total: number;
@@ -54,7 +58,7 @@ function Thumb({
   onDelete: () => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id: slide.slideNumber });
+    useSortable({ id: slide.slideNumber, disabled });
   const canDelete = total > MIN_SLIDES;
 
   return (
@@ -89,6 +93,7 @@ function Thumb({
         <button
           type="button"
           onClick={onDelete}
+          disabled={disabled}
           className="absolute top-0 right-0 hidden group-hover:block bg-black/55 text-white text-[10px] px-1 rounded-bl"
           aria-label={`Delete slide ${slide.slideNumber}`}
         >
@@ -99,12 +104,13 @@ function Thumb({
   );
 }
 
-function InsertButton({ onClick }: { onClick: () => void }) {
+function InsertButton({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="shrink-0 w-4 h-[80px] text-accent text-sm opacity-40 hover:opacity-100"
+      disabled={disabled}
+      className="shrink-0 w-4 h-[80px] text-accent text-sm opacity-40 hover:opacity-100 disabled:opacity-20"
       aria-label="Insert slide here"
     >
       +
@@ -119,6 +125,7 @@ export default function CarouselFilmstrip({
   onReorder,
   onInsert,
   onDelete,
+  disabled,
 }: CarouselFilmstripProps) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
   const total = slides.length;
@@ -141,7 +148,7 @@ export default function CarouselFilmstrip({
         >
           {slides.map((slide, index) => (
             <div key={slide.slideNumber} className="flex items-center">
-              {canAdd && <InsertButton onClick={() => onInsert(index)} />}
+              {canAdd && <InsertButton onClick={() => onInsert(index)} disabled={disabled} />}
               <Thumb
                 slide={slide}
                 index={index}
@@ -149,6 +156,7 @@ export default function CarouselFilmstrip({
                 active={index === activeIndex}
                 onSelect={() => onSelect(index)}
                 onDelete={() => onDelete(index)}
+                disabled={disabled}
               />
             </div>
           ))}
@@ -158,7 +166,8 @@ export default function CarouselFilmstrip({
         <button
           type="button"
           onClick={() => onInsert(total)}
-          className="shrink-0 w-[64px] h-[80px] rounded-md border border-dashed border-text-secondary text-text-secondary text-lg"
+          disabled={disabled}
+          className="shrink-0 w-[64px] h-[80px] rounded-md border border-dashed border-text-secondary text-text-secondary text-lg disabled:opacity-40"
           aria-label="Add slide at end"
         >
           +
