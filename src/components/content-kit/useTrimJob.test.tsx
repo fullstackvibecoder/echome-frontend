@@ -150,7 +150,8 @@ describe('useTrimJob', () => {
       const { result } = setup(SINGLE_TRIM_POLL_MAX_MS, onApplied, { onFailed });
       lose(result, asIdleReads);
       expect(onFailed).not.toHaveBeenCalled();
-      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      // Fix wave 9: the first read and 3 more (1.5 s apart) show nothing moved before it says failed.
+      await act(async () => { await vi.advanceTimersByTimeAsync(6500); });
       expect(onFailed).toHaveBeenCalledTimes(1);
       expect(onApplied).not.toHaveBeenCalled();
       expect(result.current.status).toBe('failed');
@@ -171,6 +172,43 @@ describe('useTrimJob', () => {
       expect(result.current.error).toBe('The render failed.');
     });
 
+    // Fix wave 9, follow-up 5 (Q1a): a read served before the server claimed the job shows nothing moved,
+    // the same as a request that never arrived. Following on for a few more reads catches the late claim.
+    it('a read served before the claim does not say failed: the job claimed after it is followed and lands applied', async () => {
+      const moved = { data: { ...idle(null).data, media: { url: 'v', thumbnailUrl: null } } };
+      getTrimStatus.mockResolvedValueOnce(idle(null)).mockResolvedValueOnce(processing).mockResolvedValue(moved);
+      const onApplied = vi.fn();
+      const onFailed = vi.fn();
+      const { result } = setup(SINGLE_TRIM_POLL_MAX_MS, onApplied, { onFailed });
+      lose(result, asIdleReads);
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(onFailed).not.toHaveBeenCalled();
+      expect(result.current.status).toBe('processing');
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      expect(onApplied).toHaveBeenCalledTimes(1);
+      expect(onFailed).not.toHaveBeenCalled();
+    });
+
+    it('a request that never arrived is followed for 3 more reads, then lands failed once', async () => {
+      getTrimStatus.mockResolvedValue(idle(null));
+      const onFailed = vi.fn();
+      const { result } = setup(SINGLE_TRIM_POLL_MAX_MS, vi.fn(), { onFailed });
+      lose(result, asIdleReads);
+      // Reads at 1.5, 3 and 4.5 s: nothing moved yet, still followed.
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      expect(getTrimStatus).toHaveBeenCalledTimes(3);
+      expect(onFailed).not.toHaveBeenCalled();
+      expect(result.current.status).toBe('processing');
+      // The fourth read (6 s) is the third more: failed, with the request's error.
+      await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+      expect(getTrimStatus).toHaveBeenCalledTimes(4);
+      expect(onFailed).toHaveBeenCalledTimes(1);
+      expect(result.current.error).toBe('Network Error');
+      await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
+      expect(getTrimStatus).toHaveBeenCalledTimes(4);
+      expect(onFailed).toHaveBeenCalledTimes(1);
+    });
+
     it('a refusal (an HTTP answer) still fails at once, with no read', async () => {
       const onFailed = vi.fn();
       const { result } = setup(SINGLE_TRIM_POLL_MAX_MS, vi.fn(), { onFailed });
@@ -182,6 +220,36 @@ describe('useTrimJob', () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
       expect(getTrimStatus).not.toHaveBeenCalled();
     });
+  });
+
+  // Fix wave 9, follow-up 1 (T5): the caller's copy can be stale when the panel mounts (a trim or Reset made
+  // elsewhere). When the caller reads the clip again, the flag follows it: the mark a start takes, and
+  // Reset to original, read it. A landing's own read wins until the caller's copy changes again.
+  it("the trim flag follows the caller's copy when it changes, and a landing's read until it changes again", async () => {
+    const reset = { data: { ...idle(null).data, isTrimmed: false, media: { url: 'master', thumbnailUrl: null } } };
+    getTrimStatus.mockResolvedValue(reset);
+    const { result, rerender } = renderHook(
+      ({ isTrimmed }) =>
+        useTrimJob({ uploadId: 'u', clipId: 'c', trimStatus: 'idle', isTrimmed, pollMaxMs: SINGLE_TRIM_POLL_MAX_MS, onApplied: vi.fn() }),
+      { initialProps: { isTrimmed: false } },
+    );
+    expect(result.current.trimmedFlag).toBe(false);
+    // The caller read the clip: trimmed elsewhere.
+    rerender({ isTrimmed: true });
+    expect(result.current.trimmedFlag).toBe(true);
+    // A Reset lands here. The caller has not read the clip since, so its copy still says trimmed.
+    act(() => {
+      result.current.begin({ startTime: 1, endTime: 9, isTrimmed: true });
+      result.current.startPolling();
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(result.current.status).toBe('idle');
+    expect(result.current.trimmedFlag).toBe(false);
+    rerender({ isTrimmed: true });
+    expect(result.current.trimmedFlag).toBe(false);
+    // The caller reads it again.
+    rerender({ isTrimmed: false });
+    expect(result.current.trimmedFlag).toBe(false);
   });
 
   // Fix wave 8, follow-up 3: a different clip in the same instance stops the old clip's poll.

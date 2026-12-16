@@ -343,7 +343,10 @@ describe('fix wave 8, follow-up 1: a post carries the cut the server has', () =>
     await applyCuts();
     await done();
     expect(h.tells).toEqual(['start']);
-    await advance(3000);
+    // Fix wave 9: the first read and 3 more (1.5 s apart) show nothing moved before it lands failed.
+    await advance(5000);
+    expect(h.tells).toEqual(['start']);
+    await advance(2000);
     expect(h.tells).toEqual(['start', 'failed']);
     expect(locked()).toBe(false);
     await post('postNow');

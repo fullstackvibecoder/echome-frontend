@@ -23,6 +23,11 @@ export type TrimJobStatus = 'idle' | 'processing' | 'failed';
 const POLL_INTERVAL_MS = 1500;
 /** Backoff after a failed status poll: 1.5s, 3s, 6s, then 8s. */
 const POLL_ERROR_MAX_MS = 8000;
+/**
+ * After a start or Reset whose answer was lost, a read that shows nothing moved may have been served
+ * before the server claimed the job. Follow this many more such reads (about 4.5 s) before saying failed.
+ */
+const LOST_EXTRA_READS = 3;
 /** A single-cut trim re-encodes one window. */
 export const SINGLE_TRIM_POLL_MAX_MS = 3 * 60 * 1000;
 /** A per-cut trim re-encodes several cuts, so it gets longer. */
@@ -134,6 +139,15 @@ export function useTrimJob({ uploadId, clipId, trimStatus, isTrimmed, pollMaxMs,
   // Mirrors `isTrimmed` but also follows a completed trim or reset poll, so the
   // Reset button does not stay stuck on stale parent state.
   const [trimmedFlag, setTrimmedFlag] = useState(isTrimmed);
+  // The caller's copy can be stale when the panel mounts (a trim or Reset made elsewhere). When it
+  // changes (the caller read the clip again), the flag follows it, so the mark a start takes and Reset
+  // to original read the clip as the caller has it now. Between changes the flag keeps what this
+  // panel's own landing read: the caller's copy can lag behind a landing until its read-back comes in.
+  const [seenIsTrimmed, setSeenIsTrimmed] = useState(isTrimmed);
+  if (seenIsTrimmed !== isTrimmed) {
+    setSeenIsTrimmed(isTrimmed);
+    setTrimmedFlag(isTrimmed);
+  }
 
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollStartedAtRef = useRef(0);
@@ -145,8 +159,9 @@ export function useTrimJob({ uploadId, clipId, trimStatus, isTrimmed, pollMaxMs,
   // The clip's cut before this tab's start or Reset went out (from `begin`).
   const beforeRef = useRef<TrimMark | null>(null);
   // Set when that request's answer never came: the job may be running, so the poll follows it and its
-  // landing checks the mark. Holds the request's error, said if nothing moved.
-  const lostRef = useRef<{ before: TrimMark | null; message: string } | null>(null);
+  // landing checks the mark. Holds the request's error, said if nothing moved, and how many more reads
+  // that show nothing moved are followed before saying so (`LOST_EXTRA_READS`).
+  const lostRef = useRef<{ before: TrimMark | null; message: string; reads: number } | null>(null);
   const onAppliedRef = useRef(onApplied);
   const onFailedRef = useRef(onFailed);
   useEffect(() => {
@@ -216,10 +231,18 @@ export function useTrimJob({ uploadId, clipId, trimStatus, isTrimmed, pollMaxMs,
             tick();
             return;
           }
-          stopPolling();
           const lost = lostRef.current;
+          const unmoved = !!lost && !(lost.before && trimMoved(lost.before, data));
+          if (lost && unmoved && lost.reads > 0) {
+            // Nothing moved since the request went out. A read the server answered before it claimed
+            // the job looks the same as a request that never arrived, so keep following for a while.
+            lost.reads -= 1;
+            tick();
+            return;
+          }
+          stopPolling();
           lostRef.current = null;
-          if (lost && data.trimStatus === 'idle' && !(lost.before && trimMoved(lost.before, data))) {
+          if (lost && unmoved && data.trimStatus === 'idle') {
             // The request whose answer was lost never ran: nothing moved since it went out.
             setStatus('failed');
             setError(lost.message);
@@ -295,7 +318,7 @@ export function useTrimJob({ uploadId, clipId, trimStatus, isTrimmed, pollMaxMs,
       if (http === undefined) {
         // No answer at all (network error, timeout): the server may have taken the request and claimed
         // the job, so this is unknown, not failed. Follow it like IN_PROGRESS; the landing decides.
-        lostRef.current = { before: beforeRef.current, message };
+        lostRef.current = { before: beforeRef.current, message, reads: LOST_EXTRA_READS };
         setStatus('processing');
         startPolling();
         return;

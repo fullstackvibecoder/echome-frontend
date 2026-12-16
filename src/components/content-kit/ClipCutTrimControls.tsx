@@ -511,6 +511,10 @@ export function ClipCutTrimControls({
               </p>
             )
           )}
+          {/* A trim that did not go through after Done says so here too, not only in the open panel. */}
+          {status === 'failed' && error && (
+            <p className="text-[11px] text-destructive">{`The cuts did not change. ${error}`}</p>
+          )}
         </div>
         <button
           type="button"
