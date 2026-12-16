@@ -220,8 +220,10 @@ export function ClipTrimControls({
     [disabled, inTime, outTime, applyIn, applyOut],
   );
 
+  // The cut as this panel shows it before a request goes out: a trim moves the bounds (Apply is off
+  // while they match) and a Reset clears the trim, so a lost answer's landing can tell if it ran.
   const handleApply = useCallback(async () => {
-    begin();
+    begin({ startTime, endTime, isTrimmed: trimmedFlag });
     onTrimStart?.();
     try {
       await api.clips.trim(uploadId, clipId, { startTime: inTime, endTime: outTime });
@@ -229,10 +231,10 @@ export function ClipTrimControls({
     } catch (err) {
       handleStartError(err, 'Failed to start trim');
     }
-  }, [uploadId, clipId, inTime, outTime, begin, startPolling, handleStartError, onTrimStart]);
+  }, [uploadId, clipId, inTime, outTime, startTime, endTime, trimmedFlag, begin, startPolling, handleStartError, onTrimStart]);
 
   const handleResetToOriginal = useCallback(async () => {
-    begin();
+    begin({ startTime, endTime, isTrimmed: trimmedFlag });
     onTrimStart?.();
     try {
       await api.clips.resetTrim(uploadId, clipId);
@@ -240,7 +242,7 @@ export function ClipTrimControls({
     } catch (err) {
       handleStartError(err, 'Failed to reset trim');
     }
-  }, [uploadId, clipId, begin, startPolling, handleStartError, onTrimStart]);
+  }, [uploadId, clipId, startTime, endTime, trimmedFlag, begin, startPolling, handleStartError, onTrimStart]);
 
   const range = Math.max(originalEndTime - originalStartTime, 0.001);
   const inPct = ((inTime - originalStartTime) / range) * 100;

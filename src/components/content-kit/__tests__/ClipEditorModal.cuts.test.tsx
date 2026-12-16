@@ -134,9 +134,11 @@ describe('ClipEditorModal per-cut trim', () => {
     act(() => cutProps.current!.onOpenChange(true));
     expect(playerProps.current.src).toBe('https://x/master.mp4'); // the preview does play the master
     expect(postProps.current.mediaUrls).toEqual(['https://x/trimmed.mp4']);
-    expect(postProps.current.getMediaUrls).toBeUndefined();
+    // What the post reads after its wait (fix wave 8): still the clip's own video, never the master.
+    expect((postProps.current.getMediaUrls as () => string[])()).toEqual(['https://x/trimmed.mp4']);
     act(() => cutProps.current!.onOpenChange(false));
     expect(postProps.current.mediaUrls).toEqual(['https://x/trimmed.mp4']);
+    expect((postProps.current.getMediaUrls as () => string[])()).toEqual(['https://x/trimmed.mp4']);
   });
 
   it('after a trim lands the post url is the new clip, also while the panel stays open', async () => {
