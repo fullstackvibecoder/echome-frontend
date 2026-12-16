@@ -61,6 +61,7 @@ import {
   type SecondLineSize,
 } from '@/lib/carousel-renderer';
 import { reorderSlides, insertBlankSlide, deleteSlide, isBlankSlide } from '@/lib/carousel-slide-ops';
+import { notifyOutputEdited } from '@/components/scheduling/scheduled-sync-events';
 
 export interface CarouselSlide {
   slideNumber: number;
@@ -948,6 +949,7 @@ export default function CarouselEditorModal({
   // Nothing is in doubt any more: the server's whole list is the one sent, and
   // it saved, so no size render was running.
   function savedSlideList(sentIds: number[], payload: CarouselSlide[]) {
+    notifyOutputEdited({ sourceOutputId: `carousel:${contentKitId}`, kitId: contentKitId });
     serverIdsRef.current = sentIds;
     serverSlidesRef.current = payload;
     listDoubtRef.current = null;
@@ -1358,6 +1360,7 @@ export default function CarouselEditorModal({
             setSlideSaveError(null);
             try {
               await api.contentKits.updateSlide(contentKitId, at + 1, patch);
+              notifyOutputEdited({ sourceOutputId: `carousel:${contentKitId}`, kitId: contentKitId });
               // Typing that waited for a read is saved now (at a close, say), and
               // the page under the editor has not seen it: it re-reads the kit,
               // so a reopen starts from this copy, not the one before it.
@@ -1465,6 +1468,7 @@ export default function CarouselEditorModal({
         setSavingCaption(true);
         try {
           await api.contentKits.update(contentKitId, { carouselSuggestedCaption: next });
+          notifyOutputEdited({ sourceOutputId: `carousel:${contentKitId}`, kitId: contentKitId });
         } catch (err) {
           console.error('Failed to save carousel caption', err);
           showErrorToast('Could not save caption changes. Please try again.');

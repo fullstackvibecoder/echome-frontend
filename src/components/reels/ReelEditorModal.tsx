@@ -11,6 +11,7 @@ import { VisualPostActions } from '@/components/content-kit/VisualPostActions';
 import { youtubeShortBlockReason } from '@/components/scheduling/youtube-short-eligibility';
 import type { TextOverlayStyleId } from '@/types';
 import { buildBRollComposeInput, clampSegmentDuration, defaultSingleBlockText, exceedsMaxTotal, textTooLong } from './broll-style-table';
+import { notifyOutputEdited } from '@/components/scheduling/scheduled-sync-events';
 
 interface BRollClip {
   id: string;
@@ -103,6 +104,7 @@ export default function ReelEditorModal({
         setSavingCaption(true);
         try {
           await api.contentKits.update(contentKitId, { reelPostCaption: next });
+          notifyOutputEdited({ sourceOutputId: `reel:${contentKitId}`, kitId: contentKitId });
         } catch (err) {
           console.error('Failed to save reel caption', err);
         } finally {

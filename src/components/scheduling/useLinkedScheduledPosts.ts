@@ -6,13 +6,20 @@
  * Loads the scheduled posts made from one output (a carousel, clip, reel or a
  * written post) so the editor can say whether they follow the edits made here.
  * Reads GET /social-posting/calendar filtered to the output, and keeps polling
- * every 30 s only while it matters: a linked post is updating, or goes out
- * within twice the server's cutoff. Failures are silent and never block the
- * editor.
+ * every 30 s only while it matters:
+ *  - a linked post that follows edits is updating, or goes out within twice the
+ *    server's cutoff (the plan's rule);
+ *  - or an edit was just saved in the open editor. The server re-sends 1.5-2.5
+ *    minutes after the last edit, so after an edit we watch for up to 5 minutes,
+ *    until every linked row that follows edits shows an outcome for it (updating,
+ *    then updated, not updated or too late).
+ * A failed poll does not end polling while the last good state warranted it.
+ * Failures are silent and never block the editor.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api-client';
 import type { PlatformSync } from '@/lib/api-client';
+import { OUTPUT_EDITED_EVENT, editMatches, type OutputEditedDetail } from './scheduled-sync-events';
 
 export interface LinkedScheduledPost {
   post_id: string;
@@ -35,27 +42,85 @@ export interface UseLinkedScheduledPostsArgs {
 }
 
 export const POLL_MS = 30_000;
+/** How long after the last saved edit we keep watching for the sync outcome. */
+export const EDIT_WATCH_MS = 5 * 60_000;
 /** Used until the server tells us its cutoff. */
 export const DEFAULT_CUTOFF_MINUTES = 10;
 
 const ACTIVE_STATUSES = new Set(['scheduled', 'pending_finalize']);
+const OUTCOME_STATES = new Set(['updated', 'not_updated', 'too_late']);
+const NO_POSTS: LinkedScheduledPost[] = [];
 
 export function shouldPoll(posts: LinkedScheduledPost[], cutoffMinutes: number, nowMs: number): boolean {
   return posts.some((p) => {
     if (!p.sync || !ACTIVE_STATUSES.has(p.status)) return false;
-    if (p.sync.state === 'updating') return true;
+    if (p.sync.state === 'updating' && p.sync.follows_edits) return true;
     const until = new Date(p.scheduled_at).getTime() - nowMs;
     return until > 0 && until <= 2 * cutoffMinutes * 60_000;
   });
 }
 
+/** What a row looked like when the edit was saved, and whether it has shown an outcome since. */
+interface RowWatch {
+  baseState: string | null;
+  baseUpdatedAt: string | null;
+  sawUpdating: boolean;
+  done: boolean;
+}
+
+interface EditWatch {
+  until: number;
+  rows: Map<string, RowWatch>;
+}
+
+function baselineOf(posts: LinkedScheduledPost[]): Map<string, RowWatch> {
+  const rows = new Map<string, RowWatch>();
+  for (const p of posts) {
+    rows.set(p.post_id, { baseState: p.sync?.state ?? null, baseUpdatedAt: p.sync?.updated_at ?? null, sawUpdating: false, done: false });
+  }
+  return rows;
+}
+
+/** Fold a fresh load into the watch: mark rows that have shown an outcome for the edit. */
+function advanceWatch(watch: EditWatch, posts: LinkedScheduledPost[]): void {
+  for (const p of posts) {
+    if (!p.sync) continue;
+    let w = watch.rows.get(p.post_id);
+    if (!w) {
+      w = { baseState: null, baseUpdatedAt: null, sawUpdating: false, done: false };
+      watch.rows.set(p.post_id, w);
+    }
+    const state = p.sync.state;
+    if (state === 'updating') { w.sawUpdating = true; continue; }
+    if (OUTCOME_STATES.has(state ?? '') && (w.sawUpdating || state !== w.baseState || p.sync.updated_at !== w.baseUpdatedAt)) {
+      w.done = true;
+    }
+  }
+}
+
+/** Does the edit watch still need polls? Some linked, still-scheduled row follows edits and has no outcome yet. */
+function watchNeedsPoll(watch: EditWatch | null, posts: LinkedScheduledPost[], nowMs: number): boolean {
+  if (!watch || nowMs >= watch.until) return false;
+  return posts.some((p) => {
+    if (!p.sync?.follows_edits || !ACTIVE_STATUSES.has(p.status)) return false;
+    return !watch.rows.get(p.post_id)?.done;
+  });
+}
+
 export function useLinkedScheduledPosts({ sourceOutputId, kitId, platform, outputKind, enabled = true }: UseLinkedScheduledPostsArgs) {
-  const [posts, setPosts] = useState<LinkedScheduledPost[]>([]);
+  const outputKey = `${sourceOutputId ?? ''}|${kitId ?? ''}|${platform ?? ''}|${outputKind ?? ''}`;
+  // Posts are stored with the output they belong to, so after a switch (say to another
+  // clip) the previous output's lines are never shown while the new one loads.
+  const [data, setData] = useState<{ key: string; posts: LinkedScheduledPost[] }>({ key: '', posts: NO_POSTS });
+  const posts = data.key === outputKey ? data.posts : NO_POSTS;
   const [cutoffMinutes, setCutoffMinutes] = useState(DEFAULT_CUTOFF_MINUTES);
   const [loaded, setLoaded] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alive = useRef(true);
   const seq = useRef(0);
+  // The last good state, so one failed poll does not end polling.
+  const lastGood = useRef<{ posts: LinkedScheduledPost[]; cutoff: number }>({ posts: [], cutoff: DEFAULT_CUTOFF_MINUTES });
+  const watch = useRef<EditWatch | null>(null);
 
   const canQuery = enabled && !!(sourceOutputId || kitId);
 
@@ -82,23 +147,46 @@ export function useLinkedScheduledPosts({ sourceOutputId, kitId, platform, outpu
     }
     if (!alive.current || mine !== seq.current) return;
     if (nextPosts) {
-      setPosts(nextPosts);
+      lastGood.current = { posts: nextPosts, cutoff: nextCutoff };
+      if (watch.current) advanceWatch(watch.current, nextPosts);
+      setData({ key: outputKey, posts: nextPosts });
       setCutoffMinutes(nextCutoff);
     }
     setLoaded(true);
-    if (nextPosts && shouldPoll(nextPosts, nextCutoff, Date.now())) {
+    // After a failed fetch, judge by the last good state.
+    const basis = nextPosts ?? lastGood.current.posts;
+    const basisCutoff = nextPosts ? nextCutoff : lastGood.current.cutoff;
+    const now = Date.now();
+    if (shouldPoll(basis, basisCutoff, now) || watchNeedsPoll(watch.current, basis, now)) {
       timer.current = setTimeout(() => { void load(); }, POLL_MS);
     }
-  }, [canQuery, sourceOutputId, kitId, platform, outputKind]);
+  }, [canQuery, sourceOutputId, kitId, platform, outputKind, outputKey]);
 
   useEffect(() => {
     alive.current = true;
+    // A different output: forget the previous one's state.
+    lastGood.current = { posts: [], cutoff: DEFAULT_CUTOFF_MINUTES };
+    watch.current = null;
     void load();
     return () => {
       alive.current = false;
       if (timer.current) { clearTimeout(timer.current); timer.current = null; }
     };
   }, [load]);
+
+  // An edit was saved in the open editor: refresh now and watch for what the sync did with it.
+  useEffect(() => {
+    if (!canQuery) return;
+    const onEdited = (e: Event) => {
+      const detail = (e as CustomEvent<OutputEditedDetail | undefined>).detail;
+      if (!editMatches(detail, { sourceOutputId, kitId })) return;
+      const now = Date.now();
+      watch.current = { until: now + EDIT_WATCH_MS, rows: baselineOf(lastGood.current.posts) };
+      void load();
+    };
+    window.addEventListener(OUTPUT_EDITED_EVENT, onEdited);
+    return () => window.removeEventListener(OUTPUT_EDITED_EVENT, onEdited);
+  }, [canQuery, sourceOutputId, kitId, load]);
 
   return { posts, cutoffMinutes, loaded, refresh: load };
 }

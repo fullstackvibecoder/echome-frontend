@@ -25,6 +25,7 @@ import { toast } from 'sonner';
 import { extractErrorMessage } from '@/lib/error-utils';
 import { Loader2, Send, CalendarClock, ExternalLink, Copy } from 'lucide-react';
 import { ScheduledSyncNote } from '@/components/scheduling/ScheduledSyncNote';
+import { SCHEDULED_POSTS_CHANGED_EVENT } from '@/components/scheduling/scheduled-sync-events';
 
 type PostingMode = 'api' | 'link';
 
@@ -156,7 +157,7 @@ export function WrittenPostActions({ platform, contentKitId, sourceOutputId, tex
       }
       setShowSchedule(false);
       setScheduledAt('');
-      window.dispatchEvent(new Event('echome:scheduled-posts-changed'));
+      window.dispatchEvent(new Event(SCHEDULED_POSTS_CHANGED_EVENT));
     } catch (err: unknown) {
       console.error('[WrittenPostActions] Schedule failed', err);
       toast.error(extractErrorMessage(err, 'Failed to schedule'));
@@ -194,7 +195,7 @@ export function WrittenPostActions({ platform, contentKitId, sourceOutputId, tex
           Cancel
         </button>
         <div className="basis-full empty:hidden">
-          <ScheduledSyncNote sourceOutputId={sourceOutputId} kitId={contentKitId} platform={platform} outputKind="written_post" />
+          <ScheduledSyncNote sourceOutputId={sourceOutputId} kitId={contentKitId} platform={platform} outputKind="written_post" enabled={cfg.mode === 'api' && canAutoPost} />
         </div>
       </div>
     );
@@ -249,7 +250,7 @@ export function WrittenPostActions({ platform, contentKitId, sourceOutputId, tex
         </span>
       )}
       <div className="basis-full empty:hidden">
-        <ScheduledSyncNote sourceOutputId={sourceOutputId} kitId={contentKitId} platform={platform} outputKind="written_post" />
+        <ScheduledSyncNote sourceOutputId={sourceOutputId} kitId={contentKitId} platform={platform} outputKind="written_post" enabled={cfg.mode === 'api' && canAutoPost} />
       </div>
     </div>
   );
