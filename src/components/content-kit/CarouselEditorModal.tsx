@@ -1016,11 +1016,24 @@ export default function CarouselEditorModal({
     }
     // Same count as the server list the editor knew: keep those ids, so a
     // field save still waiting in the queue finds its slide.
-    const ids =
-      initialSlides.length === serverIdsRef.current.length
-        ? [...serverIdsRef.current]
-        : newIds(initialSlides.length);
+    const keptIds = initialSlides.length === serverIdsRef.current.length;
+    const ids = keptIds ? [...serverIdsRef.current] : newIds(initialSlides.length);
     const seeded = initialSlides.map((s, i) => seedEditFromSlide(s, ids[i]));
+    // A lost slide-list save still in doubt was recorded against the slides
+    // the ids named before this reseed.
+    const doubt = listDoubtRef.current;
+    if (doubt) {
+      if (sameCopyList(initialSlides, doubt.payload)) {
+        // The page shows what was sent: it landed, and the ids name its slides.
+        listDoubtRef.current = null;
+      } else {
+        // The editor now shows another list than the one it sent: only watch
+        // for a late commit. When the ids no longer name the slides they named
+        // in the record, that commit is loaded as it is (settleListDoubt).
+        doubt.seen = true;
+        if (!(keptIds && sameCopyList(initialSlides, doubt.prior))) doubt.reloaded = true;
+      }
+    }
     structVersionRef.current += 1;
     serverIdsRef.current = ids;
     serverSlidesRef.current = initialSlides;
