@@ -40,6 +40,7 @@ const MIN_CUT_SECONDS = 0.5;
 /** A clip must stay at least this long in total. */
 const MIN_TOTAL_SECONDS = 3;
 const NUDGE_SECONDS = 0.1;
+const MIN_CUT_HINT = 'A cut must be at least half a second';
 /** Same tolerance as the server's NO_CHANGE and bounds checks. */
 const TOLERANCE = 0.01;
 
@@ -110,6 +111,14 @@ export function ClipCutTrimControls({
   // The first tapped word of a cut, waiting for its last word.
   const [pick, setPick] = useState<{ n: number; index: number } | null>(null);
   const [applied, setApplied] = useState(false);
+  // A pick the minimum refused: said once, cleared by the next edit or when the panel closes.
+  const [hint, setHint] = useState<string | null>(null);
+  // The first read failed and nothing has loaded yet: offer a retry instead of nothing.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const hasInfoRef = useRef(false);
+  // Bumped when an Apply or Reset goes out. A read sent before it is older than the job and is ignored.
+  const applySeqRef = useRef(0);
   const openRef = useRef(false);
   const mountedRef = useRef(true);
   const loadTokenRef = useRef(0);
@@ -119,11 +128,30 @@ export function ClipCutTrimControls({
   });
   const stopPlayRef = useRef<(() => void) | null>(null);
 
-  const takeServerCuts = useCallback((cuts: ClipTrimCut[], trimmed: boolean, rangeTrim: boolean) => {
-    setInfo({ rangeTrim, cuts, isTrimmed: trimmed });
-    setEdits(editsFrom(cuts));
+  /** Closes the panel and tells the modal, which then plays the clip's own video again. */
+  const closePanel = useCallback((force = false) => {
+    const wasOpen = openRef.current;
+    openRef.current = false;
+    setOpen(false);
     setPick(null);
+    setHint(null);
+    stopPlayRef.current?.();
+    if (wasOpen || force) onOpenChangeRef.current?.(false);
   }, []);
+
+  const takeServerCuts = useCallback(
+    (cuts: ClipTrimCut[], trimmed: boolean, rangeTrim: boolean) => {
+      // The component is about to hide: the modal must not keep playing the master with nothing to stop it.
+      if (!rangeTrim) closePanel();
+      hasInfoRef.current = true;
+      setLoadFailed(false);
+      setInfo({ rangeTrim, cuts, isTrimmed: trimmed });
+      setEdits(editsFrom(cuts));
+      setPick(null);
+      setHint(null);
+    },
+    [closePanel],
+  );
 
   const loadTimeline = useCallback(async () => {
     setTimelineFailed(false);
@@ -157,20 +185,31 @@ export function ClipCutTrimControls({
   useEffect(() => {
     mountedRef.current = true;
     const token = ++loadTokenRef.current;
+    const sentAtSeq = applySeqRef.current;
+    hasInfoRef.current = false;
     (async () => {
       try {
         const r = await api.clips.getTrimStatus(uploadId, clipId);
         if (token !== loadTokenRef.current || !mountedRef.current) return;
+        // An Apply or Reset went out after this read: its answer is older than the job.
+        if (sentAtSeq !== applySeqRef.current) return;
         const d = r?.data;
         if (!d) throw new Error('No status in the response');
         takeServerCuts(d.cuts ?? [], d.isTrimmed, d.rangeTrim === true && Array.isArray(d.cuts));
-        // A job already running (started in an earlier session or another tab): follow it.
         if (d.trimStatus === 'processing') {
+          // A job already running (started in an earlier session or another tab): follow it,
+          // and lock the typo list the way a job started here does.
           job.setStatus('processing');
+          onTrimStart?.();
           startPolling();
+        } else {
+          // The server's word beats the parent's copy, which can be stale after a save during a trim.
+          job.setStatus(d.trimStatus);
         }
       } catch {
-        if (token === loadTokenRef.current && mountedRef.current) setInfo({ rangeTrim: false, cuts: [], isTrimmed: false });
+        if (token !== loadTokenRef.current || !mountedRef.current) return;
+        // Keep the last good cuts. Only a first read that never loaded has nothing to show.
+        if (!hasInfoRef.current) setLoadFailed(true);
       }
     })();
     return () => {
@@ -178,7 +217,7 @@ export function ClipCutTrimControls({
       loadTokenRef.current += 1;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [uploadId, clipId, refreshKey]);
+  }, [uploadId, clipId, refreshKey, reloadNonce]);
 
   // The panel closes with the component, so the modal goes back to the clip's own video.
   useEffect(() => {
@@ -190,13 +229,16 @@ export function ClipCutTrimControls({
 
   const setPanel = useCallback(
     (next: boolean) => {
-      openRef.current = next;
-      setOpen(next);
-      onOpenChangeRef.current?.(next);
-      if (!next) stopPlayRef.current?.();
-      if (next && !timeline) void loadTimeline();
+      if (!next) {
+        closePanel(true);
+        return;
+      }
+      openRef.current = true;
+      setOpen(true);
+      onOpenChangeRef.current?.(true);
+      if (!timeline) void loadTimeline();
     },
-    [timeline, loadTimeline],
+    [timeline, loadTimeline, closePanel],
   );
 
   const cuts = info?.cuts ?? [];
@@ -205,6 +247,7 @@ export function ClipCutTrimControls({
   const updateEdit = useCallback((i: number, patch: Partial<CutEdit>) => {
     setEdits((prev) => prev.map((e, j) => (j === i ? { ...e, ...patch } : e)));
     setApplied(false);
+    setHint(null);
   }, []);
 
   const nudge = useCallback(
@@ -240,14 +283,20 @@ export function ClipCutTrimControls({
         const start = Math.max(first.start, c.originalStart);
         const end = Math.min(w.end, c.originalEnd);
         // The kept part must stay inside the cut and not shrink under the minimum.
-        if (end - start < min - 1e-6) return;
+        if (end - start < min - 1e-6) {
+          setHint(MIN_CUT_HINT);
+          return;
+        }
         updateEdit(i, { start, end });
         setPick(null);
         return;
       }
       // First word (or an earlier word than the first: start the pick again).
       const start = Math.max(w.start, c.originalStart);
-      if (c.originalEnd - start < min - 1e-6) return;
+      if (c.originalEnd - start < min - 1e-6) {
+        setHint(MIN_CUT_HINT);
+        return;
+      }
       // A start past the current end reopens the end to the cut's original end.
       updateEdit(i, e.end - start < min - 1e-6 ? { start, end: c.originalEnd } : { start });
       setPick({ n: c.n, index: wordIndex });
@@ -321,6 +370,7 @@ export function ClipCutTrimControls({
     });
 
   const handleApply = useCallback(async () => {
+    applySeqRef.current += 1;
     begin();
     onTrimStart?.();
     try {
@@ -337,6 +387,7 @@ export function ClipCutTrimControls({
   }, [begin, onTrimStart, uploadId, clipId, edits, startPolling, handleStartError, setError]);
 
   const handleReset = useCallback(async () => {
+    applySeqRef.current += 1;
     begin();
     onTrimStart?.();
     try {
@@ -352,6 +403,16 @@ export function ClipCutTrimControls({
     return `${kept} of ${cuts.length} cuts kept`;
   }, [cuts]);
 
+  if (!info && loadFailed) {
+    return (
+      <p className="text-[11px] text-muted-foreground">
+        We could not load the cuts.{' '}
+        <button type="button" onClick={() => setReloadNonce((n) => n + 1)} className="underline">
+          Try again
+        </button>
+      </p>
+    );
+  }
   if (!info || !info.rangeTrim || cuts.length === 0) return null;
 
   if (!open) {
@@ -384,12 +445,14 @@ export function ClipCutTrimControls({
           <Scissors className="h-3.5 w-3.5" />
           Adjust cuts
         </h3>
-        {busy ? (
-          <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-            <Loader2 className="h-3 w-3 animate-spin" />
-            Re-cutting your clip
-          </span>
-        ) : (
+        <div className="flex items-center gap-3">
+          {busy && (
+            <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              <Loader2 className="h-3 w-3 animate-spin" />
+              Re-cutting your clip
+            </span>
+          )}
+          {/* Always offered: closing keeps this mounted, so the poll and the landing still work. */}
           <button
             type="button"
             onClick={() => setPanel(false)}
@@ -397,12 +460,17 @@ export function ClipCutTrimControls({
           >
             Done
           </button>
-        )}
+        </div>
       </div>
       <p className="text-[11px] text-muted-foreground">Playing the full original cuts while you adjust</p>
       <p className="text-[11px] text-muted-foreground">
         Tap the first word to keep, then the last. Or nudge an edge by 0.1 s.
       </p>
+      {hint && (
+        <p role="status" className="text-[11px] text-muted-foreground">
+          {hint}
+        </p>
+      )}
       {timelineFailed && (
         <p className="text-[11px] text-muted-foreground">
           We could not load the words. You can still nudge the edges.{' '}
@@ -420,7 +488,7 @@ export function ClipCutTrimControls({
           let notice: string | null = null;
           if (e.removed && !c.removed) {
             notice =
-              "This cut's captions and typo fixes go with it. Bring back or Reset restores the cut, not its typo fixes.";
+              "When you press Apply, this cut's captions and typo fixes go with it. Bring back or Reset restores the cut, not its typo fixes.";
           } else if (e.removed && c.removed) {
             notice =
               'Removed. Its typo fixes were deleted. Bring back restores the cut and its captions, not its typo fixes.';
