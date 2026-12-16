@@ -9,6 +9,10 @@ import {
   brollMaxChars,
   brollLayout,
   brollLook,
+  brollBaselineOffset,
+  BROLL_CAP_HEIGHT_EM,
+  BROLL_CSS_BASELINE_EM,
+  BROLL_FONT_FAMILY,
   brollHasBox,
   wrapBRollText,
   buildBRollComposeInput,
@@ -28,6 +32,19 @@ const fixture = {
   defaultTextScale: 0.5,
   fontSize: { bold_impact: 84, minimal_clean: 48, brand_gradient: 64, story_cards: 56, outlined_stroke: 76, subtitle_bar: 44, neon_glow: 68, default: 56 },
   maxCharsPerLine: { bold_impact: 16, minimal_clean: 26, brand_gradient: 20, story_cards: 22, outlined_stroke: 20, subtitle_bar: 28, neon_glow: 18, default: 22 },
+  // Baseline parity (04-B). capHeightEm is OS/2 sCapHeight / unitsPerEm; cssBaselineEm is (ascent - descent) / 2 of the
+  // font's CSS line metrics. Both repos pin their tables to these literals.
+  capHeightEm: { montserrat: 0.7, inter: 0.7275, bebas: 0.7 },
+  cssBaselineEm: { montserrat: 0.3585, inter: 0.3638, bebas: 0.3 },
+  fontFamily: { bold_impact: 'montserrat', minimal_clean: 'inter', brand_gradient: 'montserrat', story_cards: 'montserrat', outlined_stroke: 'bebas', subtitle_bar: 'inter', neon_glow: 'montserrat', default: 'montserrat' },
+  // B_i = firstTop + i * lineHeight + round(capEm * fontSize), in 1920 px frame units.
+  baselines: [
+    { style: 'bold_impact', textScale: 0.5, position: 'center', text: 'ROADS below now', lines: ['ROADS below now'], firstTop: 960, baselines: [1019] },
+    { style: 'bold_impact', textScale: 0.5, position: 'center', text: 'ROADS and below now', lines: ['ROADS and below', 'now'], firstTop: 901, baselines: [960, 1078] },
+    { style: 'bold_impact', textScale: 0.75, position: 'top', text: 'Stop scrolling and listen', lines: ['Stop', 'scrolling', 'and listen'], firstTop: 288, baselines: [376, 552, 728] },
+    { style: 'minimal_clean', textScale: 0.5, position: 'bottom', text: 'now or never', lines: ['now or never'], firstTop: 1440, baselines: [1475] },
+    { style: 'outlined_stroke', textScale: 0.5, position: 'center', text: 'ROADS below now', lines: ['ROADS below now'], firstTop: 960, baselines: [1013] },
+  ],
 };
 
 describe('b-roll style table parity', () => {
@@ -124,6 +141,44 @@ describe('box, look and layout match the export', () => {
     const o = brollLayout('hi', 'outlined_stroke', 0.5, 'top');
     expect(o.hasBox).toBe(false);
     expect(o.boxTop).toBe(288);
+  });
+});
+
+describe('baseline parity (04-B)', () => {
+  it('pins the cap-height, css-baseline and family tables to the shared fixture', () => {
+    expect(BROLL_CAP_HEIGHT_EM).toEqual(fixture.capHeightEm);
+    expect(BROLL_CSS_BASELINE_EM).toEqual(fixture.cssBaselineEm);
+    expect(BROLL_FONT_FAMILY).toEqual(fixture.fontFamily);
+  });
+
+  it.each(fixture.baselines)('brollLayout baselines: $style $textScale $position "$text"', (c) => {
+    const layout = brollLayout(c.text, c.style, c.textScale, c.position as 'top' | 'center' | 'bottom');
+    expect(layout.lines).toEqual(c.lines);
+    expect(layout.firstTop).toBe(c.firstTop);
+    expect(layout.baselines).toEqual(c.baselines);
+  });
+
+  it.each(fixture.baselines)('SegmentPreview line transform equals brollBaselineOffset: $style $textScale', (c) => {
+    render(<SegmentPreview segments={[]} style={c.style} textScale={c.textScale} position={c.position as 'top' | 'center' | 'bottom'} singleBlockText={c.text} />);
+    const layout = brollLayout(c.text, c.style, c.textScale, c.position as 'top' | 'center' | 'bottom');
+    const offset = brollBaselineOffset(c.style, layout);
+    const lines = Array.from(screen.getByTestId('broll-block').querySelectorAll('[data-line]')) as HTMLElement[];
+    expect(lines).toHaveLength(c.lines.length);
+    for (const line of lines) expect(line.style.transform).toBe(`translateY(${offset / 19.2}cqh)`);
+  });
+
+  it('puts the CSS baseline of every line on the export baseline', () => {
+    // CSS baseline = lineTop + textHeight / 2 + cssEm * fontSize, lifted by the offset.
+    for (const c of fixture.baselines) {
+      const layout = brollLayout(c.text, c.style, c.textScale, c.position as 'top' | 'center' | 'bottom');
+      const family = fixture.fontFamily[c.style as keyof typeof fixture.fontFamily] as keyof typeof fixture.cssBaselineEm;
+      const cssEm = fixture.cssBaselineEm[family];
+      const offset = brollBaselineOffset(c.style, layout);
+      layout.lines.forEach((_, i) => {
+        const cssBaseline = layout.firstTop + i * layout.lineHeight + layout.textHeight / 2 + cssEm * layout.fontSize + offset;
+        expect(cssBaseline).toBeCloseTo(c.baselines[i], 6);
+      });
+    }
   });
 });
 

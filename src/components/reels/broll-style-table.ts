@@ -28,6 +28,38 @@ export const BROLL_MAX_CHARS_PER_LINE: Record<string, number> = {
   default: 22,
 };
 
+export type BRollFontFamily = 'montserrat' | 'inter' | 'bebas';
+
+/** Mirror of the BE font family per style (fontKey prefix). */
+export const BROLL_FONT_FAMILY: Record<string, BRollFontFamily> = {
+  bold_impact: 'montserrat',
+  minimal_clean: 'inter',
+  brand_gradient: 'montserrat',
+  story_cards: 'montserrat',
+  outlined_stroke: 'bebas',
+  subtitle_bar: 'inter',
+  neon_glow: 'montserrat',
+  default: 'montserrat',
+};
+
+/** Cap height per em (OS/2 sCapHeight / unitsPerEm). The export puts every line's baseline this far below its slot top. */
+export const BROLL_CAP_HEIGHT_EM: Record<BRollFontFamily, number> = {
+  montserrat: 0.7,
+  inter: 0.7275,
+  bebas: 0.7,
+};
+
+/** Where CSS puts the baseline in a line box: (ascent - descent) / 2 of the font, in em, below the box's middle. */
+export const BROLL_CSS_BASELINE_EM: Record<BRollFontFamily, number> = {
+  montserrat: 0.3585,
+  inter: 0.3638,
+  bebas: 0.3,
+};
+
+function brollFamily(style: string): BRollFontFamily {
+  return BROLL_FONT_FAMILY[style] ?? BROLL_FONT_FAMILY.default;
+}
+
 /** BE draws a box behind the text block for every style except these two. */
 export const BROLL_NO_BOX_STYLES = new Set(['outlined_stroke', 'neon_glow']);
 export function brollHasBox(style: string): boolean {
@@ -118,6 +150,8 @@ export interface BRollLayout {
   boxTop: number;
   boxHeight: number;
   hasBox: boolean;
+  /** Baseline of each line, as the export draws it: firstTop + i * lineHeight + round(capEm * fontSize). */
+  baselines: number[];
 }
 
 /** Where the BE draws the block, in 1920 px frame units. */
@@ -134,6 +168,7 @@ export function brollLayout(text: string, style: string, textScale: number, posi
   else if (position === 'bottom') firstTop = Math.round(BROLL_FRAME_HEIGHT * 0.75);
   else firstTop = Math.round(BROLL_FRAME_HEIGHT / 2 - (n * lineHeight) / 2 + lineHeight / 2);
   const blockHeight = (n - 1) * lineHeight + textHeight;
+  const capPx = Math.round(BROLL_CAP_HEIGHT_EM[brollFamily(style)] * fontSize);
   return {
     lines,
     fontSize,
@@ -144,15 +179,20 @@ export function brollLayout(text: string, style: string, textScale: number, posi
     boxTop: hasBox ? firstTop - pad : firstTop,
     boxHeight: hasBox ? Math.round(blockHeight + pad * 2) : blockHeight,
     hasBox,
+    baselines: lines.map((_, i) => firstTop + i * lineHeight + capPx),
   };
 }
 
 /**
- * ffmpeg drawtext puts the top of the tallest glyph at y; CSS puts the top of
- * the font's ascent there. The text sits about this many em lower in CSS, so
- * the preview lifts it by this much.
+ * How far to move a preview line (1920 px units, positive is down) so its CSS
+ * baseline lands on the export baseline. CSS puts the baseline at
+ * lineTop + textHeight / 2 + cssEm * fontSize; the export at lineTop + round(capEm * fontSize).
+ * One constant per block, because every line shares the same slot geometry.
  */
-export const BROLL_GLYPH_TOP_OFFSET_EM = 0.2;
+export function brollBaselineOffset(style: string, layout: { fontSize: number; textHeight: number }): number {
+  const family = brollFamily(style);
+  return Math.round(BROLL_CAP_HEIGHT_EM[family] * layout.fontSize) - layout.textHeight / 2 - BROLL_CSS_BASELINE_EM[family] * layout.fontSize;
+}
 
 /** Where the export puts the first line of a bottom caption, as a share of the frame height. */
 export const BROLL_BOTTOM_TOP_RATIO = 0.75;
