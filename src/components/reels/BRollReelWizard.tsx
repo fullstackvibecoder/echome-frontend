@@ -16,7 +16,14 @@ import type {
 } from '@/types';
 import { CuratedBRollPicker } from '@/components/broll/CuratedBRollPicker';
 import { BRollLibrary } from '@/components/broll/BRollLibrary';
-import { BROLL_BOTTOM_TOP_RATIO, buildWizardComposeInput, wizardOverlayPosition } from './broll-style-table';
+import {
+  BROLL_BOTTOM_TOP_RATIO,
+  BROLL_TEXT_MAX_CHARS,
+  TEXT_TOO_LONG_MESSAGE,
+  buildWizardComposeInput,
+  textTooLong,
+  wizardOverlayPosition,
+} from './broll-style-table';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -330,8 +337,10 @@ export function BRollReelWizard({ onComplete, onCancel }: BRollReelWizardProps) 
     }
   }, [topic, selectedClipIds]);
 
+  const overlayTextOverCap = overlays.some((o) => textTooLong(o.text));
+
   const handleGenerate = async () => {
-    if (!selectedStyle || selectedClipIds.length === 0) return;
+    if (!selectedStyle || selectedClipIds.length === 0 || overlayTextOverCap) return;
     setIsGenerating(true);
     setGenerateError(null);
     setGenerateProgress(5);
@@ -777,12 +786,21 @@ export function BRollReelWizard({ onComplete, onCancel }: BRollReelWizardProps) 
                 <input
                   type="text"
                   value={overlay.text}
+                  maxLength={BROLL_TEXT_MAX_CHARS}
                   onChange={(e) => updateOverlayText(i, e.target.value)}
                   placeholder={`Text for segment ${i + 1}...`}
                   className="w-full px-4 py-2 bg-surface border border-border rounded-lg text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent"
                 />
+                <p className={`text-[11px] ${textTooLong(overlay.text) ? 'text-red-400' : 'text-text-tertiary'}`}>
+                  {overlay.text.length} / {BROLL_TEXT_MAX_CHARS}
+                </p>
               </div>
             ))}
+            {overlayTextOverCap && (
+              <p className="text-sm text-red-400" role="alert" data-testid="wizard-text-too-long">
+                {TEXT_TOO_LONG_MESSAGE}
+              </p>
+            )}
 
             {/* Summary */}
             <div className="bg-surface-secondary rounded-lg border border-border p-4 space-y-2 mt-4">
@@ -809,7 +827,8 @@ export function BRollReelWizard({ onComplete, onCancel }: BRollReelWizardProps) 
         {/* Generate button */}
         <button
           onClick={handleGenerate}
-          className="btn-primary w-full text-lg py-4"
+          disabled={overlayTextOverCap}
+          className="btn-primary w-full text-lg py-4 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           Generate Reel
         </button>

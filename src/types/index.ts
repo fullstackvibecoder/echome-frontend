@@ -1457,6 +1457,8 @@ export interface ReelContentStructure {
   textScale?: number;
   /** B-roll reels: the total length in seconds the reel was rendered for. */
   durationS?: number;
+  /** B-roll reels: the clip ids the reel was rendered with. */
+  brollClipIds?: string[];
   ctaText: string;            // Call-to-action at the end (max 8 words)
   captionScript?: string;     // Optional voiceover/caption script (max 100 words)
   suggestedTemplate?: string; // AI-suggested template ID based on content analysis
