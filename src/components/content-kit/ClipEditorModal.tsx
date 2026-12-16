@@ -395,9 +395,13 @@ export default function ClipEditorModal({
   );
   // Counts applied trims (declared here because the fetches below key on it).
   const trimCountRef = useRef(0);
+  // A refused save (400 or 404) leaves the editor showing fixes the server does not have, so Post now
+  // and Schedule stop on it (with this text) until the fixes save or are reseeded from the server.
+  const refusedRef = useRef<string | null>(null);
   // Seeds the fixes list from a clip the server just gave us.
   const seedFixes = useCallback((fresh: VideoClip) => {
     const saved = fresh.captionConfig?.segmentOverrides ?? [];
+    refusedRef.current = null;
     setSavedOverrides(saved);
     setSegmentEdits(new Map(saved.map((o) => [o.index, o.text])));
   }, []);
@@ -541,6 +545,10 @@ export default function ClipEditorModal({
   // instead of showing it: saveBeforePost throws it as the one message, with "Nothing was posted."
   const postWaitRef = useRef(false);
   const postMessageRef = useRef<string | null>(null);
+  // A post that stopped because the last edit didn't save already said so: if the editor then closes
+  // and the retries run out, the closed give-up stays quiet, so the edit gets one message. A newer
+  // edit or a save that lands clears it.
+  const postToldUnsavedRef = useRef(false);
   const reportSave = useCallback((kind: 'warning' | 'error', text: string) => {
     if (postWaitRef.current) {
       if (postMessageRef.current === null) postMessageRef.current = text;
@@ -624,8 +632,14 @@ export default function ClipEditorModal({
         if (revRef.current !== undefined) payload.expectedCaptionRev = revRef.current;
         try {
           const r = await api.clips.updateClip(uploadId, clipProp.id, payload);
-          noteSaved(r?.data?.clip);
-          if (p.overrides !== undefined) setSavedOverrides(p.overrides);
+          // A trim that landed in this tab while this was out makes its read-back the newer copy: this
+          // answer describes the clip before the trim (its rev and its fix indexes), so keep it out.
+          if (trimCountRef.current === sentTrimCount) {
+            noteSaved(r?.data?.clip);
+            if (p.overrides !== undefined) setSavedOverrides(p.overrides);
+          }
+          if (p.overrides !== undefined) refusedRef.current = null;
+          postToldUnsavedRef.current = false;
           setSaveCount((n) => n + 1);
           attemptsRef.current = 0;
           failedRef.current = false;
@@ -636,6 +650,9 @@ export default function ClipEditorModal({
           if (info.status === 409 && info.code === 'CAPTION_CONFLICT' && info.freshClip) {
             const fresh = info.freshClip;
             const before = sentWith;
+            // What the editor holds as the answer comes: the trimmed clip already, when a trim landed
+            // here while this was out and was read back.
+            const held = liveRef.current;
             applyFresh(fresh);
             if (resent) {
               // Lost the race twice: show what the server has and say so.
@@ -649,6 +666,23 @@ export default function ClipEditorModal({
               return false;
             }
             resent = true;
+            if (trimStateDiffers(before, fresh) && trimCountRef.current !== sentTrimCount && !trimStateDiffers(held, fresh)) {
+              // That trim landed in this tab and the editor already shows its lines: only this request's
+              // fixes were made on the old ones. Drop those; what waits was typed on the new lines.
+              const rest: PendingSave = { ...p };
+              delete rest.overrides;
+              if (p.overrides !== undefined) {
+                reportSave('warning', 'A caption fix you just made was dropped because the clip was trimmed. Make it again on the new lines.');
+                saveReportedRef.current = true;
+                saveDroppedFixesRef.current = true;
+              }
+              if (!hasPendingSave(rest)) {
+                endRun();
+                return true;
+              }
+              p = rest;
+              continue;
+            }
             if (trimStateDiffers(before, fresh)) {
               // A trim moved the lines under the fixes: they cannot be placed, so drop them.
               // Position and size do not depend on the lines and are sent again.
@@ -691,12 +725,12 @@ export default function ClipEditorModal({
           if (info.status === 400 || info.status === 404) {
             // The server will never accept this body: say why and drop it.
             // The server's text is a field path; show plain copy instead.
-            reportSave(
-              'error',
+            const refusal =
               info.status === 400
                 ? 'That change could not be saved. Check the caption and try again.'
-                : "Your caption edits couldn't be saved.",
-            );
+                : "Your caption edits couldn't be saved.";
+            reportSave('error', refusal);
+            refusedRef.current = refusal;
             saveReportedRef.current = true;
             endRun();
             return false;
@@ -731,7 +765,8 @@ export default function ClipEditorModal({
               // While a post waits, its own "nothing was posted" is the one message.
               pendingRef.current = {};
               failedRef.current = false;
-              reportSave('error', 'Your caption change was not saved. Open the clip and try again.');
+              if (postToldUnsavedRef.current) postToldUnsavedRef.current = false;
+              else reportSave('error', 'Your caption change was not saved. Open the clip and try again.');
               syncBusy();
             }
           } else {
@@ -845,8 +880,11 @@ export default function ClipEditorModal({
         throw new Error(`${said} Nothing was posted.`);
       }
       if (!saved) {
+        postToldUnsavedRef.current = true;
         throw new Error("Your last caption edit didn't save, so nothing was posted. Try again.");
       }
+      // A refusal said earlier: the editor still shows fixes the server does not have.
+      if (refusedRef.current) throw new Error(`${refusedRef.current} Nothing was posted.`);
     } finally {
       postWaitRef.current = false;
       postMessageRef.current = null;
@@ -855,6 +893,7 @@ export default function ClipEditorModal({
   const persistEdits = useCallback(
     (patch: PendingSave) => {
       pendingRef.current = { ...pendingRef.current, ...patch };
+      postToldUnsavedRef.current = false;
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(() => {
         void flushPending();
@@ -1033,7 +1072,10 @@ export default function ClipEditorModal({
       const droppedFix = pendingRef.current.overrides !== undefined;
       pendingRef.current = { ...pendingRef.current, overrides: undefined };
       if (droppedFix) {
-        toast.warning('A caption fix you just made was dropped because the clip was trimmed. Make it again on the new lines.');
+        // Through reportSave, so a waiting Post now or Schedule stops with it as its one message.
+        reportSave('warning', 'A caption fix you just made was dropped because the clip was trimmed. Make it again on the new lines.');
+        saveReportedRef.current = true;
+        saveDroppedFixesRef.current = true;
       }
       if (!hasPendingSave(pendingRef.current) && !inflightRef.current) {
         // Nothing is left to retry, so the chip and the held reload go too.
@@ -1052,7 +1094,7 @@ export default function ClipEditorModal({
       setTrimRunningClip(null);
       refreshAfterTrim(count);
     },
-    [refreshAfterTrim, syncBusy],
+    [refreshAfterTrim, syncBusy, reportSave],
   );
   // Retry whichever half of the reload failed; the typo list stays locked until both land.
   const retryTrimReload = useCallback(() => {
