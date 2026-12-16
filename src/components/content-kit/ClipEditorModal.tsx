@@ -9,6 +9,7 @@
 
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { X, Download, Film, RotateCcw } from 'lucide-react';
+import { toast } from 'sonner';
 import { api, type VideoClip } from '@/lib/api-client';
 import { selectClipVideoSrc } from './clip-video-src';
 import { clipPlayDuration } from './clip-duration';
@@ -382,43 +383,80 @@ export default function ClipEditorModal({
     posXY?: { x: number; y: number } | null;
     scale?: number;
   }>({});
-  /** Sends whatever is waiting now. Safe to call twice: the second call finds nothing. */
-  const flushPending = useCallback(async () => {
+  // The save request that is on the wire right now. It never rejects and resolves
+  // to true when that request saved. Export and close wait for it, because it
+  // already took its edits out of pendingRef.
+  const inflightRef = useRef<Promise<boolean> | null>(null);
+  /**
+   * Waits for a save already in flight, then sends whatever is still waiting.
+   * Resolves to true when what it was responsible for is saved: its own send if
+   * it sent something, else the last in-flight request it waited for, else true.
+   * Never throws.
+   */
+  const flushPending = useCallback(async (): Promise<boolean> => {
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
+    let waitedResult = true;
+    while (inflightRef.current) {
+      const running = inflightRef.current;
+      waitedResult = await running;
+      if (inflightRef.current === running) inflightRef.current = null;
+    }
     const pending = pendingRef.current;
-    if (pending.overrides === undefined && pending.posXY === undefined && pending.scale === undefined) return;
+    if (pending.overrides === undefined && pending.posXY === undefined && pending.scale === undefined) return waitedResult;
     pendingRef.current = {};
     setSaving(true);
-    try {
-      const payload: Parameters<typeof api.clips.updateClip>[2] = {};
-      if (pending.overrides !== undefined) payload.segmentOverrides = pending.overrides;
-      if (pending.posXY !== undefined) payload.captionPositionXY = pending.posXY;
-      if (pending.scale !== undefined) payload.captionSizeScale = pending.scale;
-      await api.clips.updateClip(uploadId, clip.id, payload);
-      if (pending.overrides !== undefined) setSavedOverrides(pending.overrides);
-      setSaveCount((n) => n + 1);
-    } catch (err) {
-      // Keep what failed to save, unless a newer edit already replaced it.
-      pendingRef.current = { ...pending, ...pendingRef.current };
-      console.error('Failed to save caption edits', err);
-    } finally {
-      setSaving(false);
-    }
+    const request = (async () => {
+      try {
+        const payload: Parameters<typeof api.clips.updateClip>[2] = {};
+        if (pending.overrides !== undefined) payload.segmentOverrides = pending.overrides;
+        if (pending.posXY !== undefined) payload.captionPositionXY = pending.posXY;
+        if (pending.scale !== undefined) payload.captionSizeScale = pending.scale;
+        await api.clips.updateClip(uploadId, clip.id, payload);
+        if (pending.overrides !== undefined) setSavedOverrides(pending.overrides);
+        setSaveCount((n) => n + 1);
+        return true;
+      } catch (err) {
+        // Keep what failed to save, unless a newer edit already replaced it.
+        pendingRef.current = { ...pending, ...pendingRef.current };
+        console.error('Failed to save caption edits', err);
+        return false;
+      } finally {
+        setSaving(false);
+      }
+    })();
+    inflightRef.current = request;
+    const saved = await request;
+    if (inflightRef.current === request) inflightRef.current = null;
+    return saved;
   }, [uploadId, clip.id]);
+  // The ref is the real guard (it flips synchronously); the state mirrors it so
+  // the Download buttons can show that a save is being waited on.
   const exportWaitingRef = useRef(false);
+  const [exportWaiting, setExportWaiting] = useState(false);
   /** Export reads position, size and fixes from the DB, so save what is waiting first. */
   const exportAfterSave = useCallback(
     async (skipCaptions: boolean) => {
       // A second click while the first still waits on the save must not export twice.
       if (exportWaitingRef.current) return;
       exportWaitingRef.current = true;
+      setExportWaiting(true);
+      let saved = true;
       try {
-        await flushPending();
+        saved = await flushPending();
+        // A failed save re-queues its edits. Try once more: this waits for any
+        // retry already in flight (such as the timer's), then resends what is left.
+        if (!saved) saved = await flushPending();
       } finally {
         exportWaitingRef.current = false;
+        setExportWaiting(false);
+      }
+      if (!saved) {
+        // The save failed twice. Export anyway, but say what the file may lack.
+        // Edits made after the click do not count here.
+        toast.warning("Your last caption edit didn't save, so this download may not include it.");
       }
       onExport(clip.id, viewMode, captionStyle, skipCaptions);
     },
@@ -443,11 +481,27 @@ export default function ClipEditorModal({
   // typist editing the post caption doesn't queue up segment-edit saves and
   // vice versa. Same 600ms cadence for consistency.
   const captionSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const handlePostCaptionChange = useCallback((next: string) => {
-    setPostCaption(next);
-    if (captionSaveTimerRef.current) clearTimeout(captionSaveTimerRef.current);
-    captionSaveTimerRef.current = setTimeout(async () => {
-      setSavingCaption(true);
+  // Text waiting for the debounce. Taken out (set to null) the moment it is sent,
+  // so the timer, close and unmount can never send the same text twice.
+  const pendingCaptionRef = useRef<string | null>(null);
+  // The caption request on the wire. Saves go one at a time, so the newest text
+  // always lands last. It never rejects.
+  const captionInflightRef = useRef<Promise<void> | null>(null);
+  const flushPostCaption = useCallback(async () => {
+    if (captionSaveTimerRef.current) {
+      clearTimeout(captionSaveTimerRef.current);
+      captionSaveTimerRef.current = null;
+    }
+    while (captionInflightRef.current) {
+      const running = captionInflightRef.current;
+      await running;
+      if (captionInflightRef.current === running) captionInflightRef.current = null;
+    }
+    const next = pendingCaptionRef.current;
+    if (next === null) return;
+    pendingCaptionRef.current = null;
+    setSavingCaption(true);
+    const request = (async () => {
       try {
         await api.clips.updateClip(uploadId, clip.id, { suggestedCaption: next });
       } catch (err) {
@@ -455,8 +509,19 @@ export default function ClipEditorModal({
       } finally {
         setSavingCaption(false);
       }
-    }, 600);
+    })();
+    captionInflightRef.current = request;
+    await request;
+    if (captionInflightRef.current === request) captionInflightRef.current = null;
   }, [uploadId, clip.id]);
+  const handlePostCaptionChange = useCallback((next: string) => {
+    setPostCaption(next);
+    pendingCaptionRef.current = next;
+    if (captionSaveTimerRef.current) clearTimeout(captionSaveTimerRef.current);
+    captionSaveTimerRef.current = setTimeout(() => {
+      void flushPostCaption();
+    }, 600);
+  }, [flushPostCaption]);
 
   const persistStyle = useCallback(async (style: CaptionStylePreset) => {
     setSaving(true);
@@ -571,19 +636,22 @@ export default function ClipEditorModal({
   // Closing sends what is still waiting, so a quick close does not lose edits.
   const handleClose = useCallback(() => {
     void flushPending();
+    void flushPostCaption();
     onClose();
-  }, [flushPending, onClose]);
+  }, [flushPending, flushPostCaption, onClose]);
 
   // Unmounting without a close (parent drops the modal) flushes too; after a
   // close the pending set is already empty, so nothing is sent twice.
   const flushRef = useRef(flushPending);
+  const flushCaptionRef = useRef(flushPostCaption);
   useEffect(() => {
     flushRef.current = flushPending;
-  }, [flushPending]);
+    flushCaptionRef.current = flushPostCaption;
+  }, [flushPending, flushPostCaption]);
   useEffect(() => {
     return () => {
       void flushRef.current();
-      if (captionSaveTimerRef.current) clearTimeout(captionSaveTimerRef.current);
+      void flushCaptionRef.current();
     };
   }, []);
 
@@ -894,18 +962,20 @@ export default function ClipEditorModal({
               <button
                 type="button"
                 onClick={() => void exportAfterSave(canBurnCaptions && !addCaptions)}
-                className="w-full flex items-center justify-center gap-2 rounded-lg bg-primary-interactive px-4 py-2.5 text-sm font-medium text-white hover:opacity-90 transition-opacity"
+                disabled={exportWaiting}
+                className="w-full flex items-center justify-center gap-2 rounded-lg bg-primary-interactive px-4 py-2.5 text-sm font-medium text-white hover:opacity-90 transition-opacity disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <Download className="h-4 w-4" />
-                Download 1080p
+                {exportWaiting ? 'Saving…' : 'Download 1080p'}
               </button>
               <button
                 type="button"
                 onClick={() => void exportAfterSave(true)}
-                className="w-full text-xs text-muted-foreground hover:text-foreground underline-offset-2 hover:underline transition-colors"
+                disabled={exportWaiting}
+                className="w-full text-xs text-muted-foreground hover:text-foreground underline-offset-2 hover:underline transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                 title="Download the clip without captions burned in — useful if you'll caption it elsewhere"
               >
-                Download without captions
+                {exportWaiting ? 'Saving…' : 'Download without captions'}
               </button>
 
               {/* Multi-platform post actions — after the user has reviewed the clip
