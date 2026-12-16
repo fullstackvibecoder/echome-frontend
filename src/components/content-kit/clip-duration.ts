@@ -13,11 +13,14 @@ export function clipPlayDuration(
     endTime: number;
     duration?: number | null;
     sourceRanges?: Array<{ start: number; end: number }> | null;
+    /** The master's cuts: a clip with one cut left is still a clip joined from several. */
+    originalSourceRanges?: Array<{ start: number; end: number }> | null;
   },
   trim?: { startTime: number; endTime: number } | null,
 ): number {
   const ranges = clip.sourceRanges;
-  if (ranges && ranges.length > 1) {
+  const masterCuts = (clip.originalSourceRanges ?? ranges)?.length ?? 0;
+  if (ranges && masterCuts > 1) {
     // Trimmed or not, the bounds are a span over several cuts: the stored duration is the length.
     if (clip.duration && clip.duration > 0) return clip.duration;
     return ranges.reduce((sum, r) => sum + Math.max(0, r.end - r.start), 0);
