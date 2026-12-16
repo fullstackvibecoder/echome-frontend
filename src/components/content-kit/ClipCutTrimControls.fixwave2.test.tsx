@@ -8,30 +8,17 @@ const getTrimStatus = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api-client', () => ({ api: { clips: { trim, resetTrim, getTrimStatus } } }));
 vi.mock('sonner', () => ({ toast: { warning: vi.fn(), error: vi.fn() } }));
 
-import { ClipCutTrimControls, resetCutsSessionForTests } from './ClipCutTrimControls';
+import { ClipCutTrimControls } from './ClipCutTrimControls';
+import { CUTS_TRIM_POLL_MAX_MS } from './useTrimJob';
+import { cut, status as statusOf, baseProps, resetCutsSession } from './__fixtures__/cutPanel';
 
-const cut = (n: number, start: number, end: number, removed = false) => ({
-  n, start, end, removed, originalStart: 10 + (n - 1) * 20, originalEnd: 20 + (n - 1) * 20,
-});
 const words = (n: number) => {
   const base = 10 + (n - 1) * 20;
   return ['one', 'two', 'three', 'four'].map((w, i) => ({ word: `${w}${n}`, start: base + i * 2.5, end: base + i * 2.5 + 2 }));
 };
-const status = (cuts: ReturnType<typeof cut>[], extra: Record<string, unknown> = {}) => ({
-  data: {
-    trimStatus: 'idle', trimError: null, trimNotes: null, isTrimmed: false,
-    startTime: 10, endTime: 60, originalStartTime: 10, originalEndTime: 60, duration: 30,
-    media: { url: 'u', thumbnailUrl: null }, rangeTrim: true, captionRev: 1, cuts, ...extra,
-  },
-});
+const status = (cuts: ReturnType<typeof cut>[], extra: Record<string, unknown> = {}) => statusOf({ cuts, ...extra });
 const fullCuts = () => [cut(1, 10, 20), cut(2, 30, 40), cut(3, 50, 60)];
 const timeline = () => ({ cuts: [1, 2, 3].map((n) => ({ n, words: words(n) })) });
-const baseProps = () => ({
-  uploadId: 'upload-1', clipId: 'clip-1', refreshKey: 0, isTrimmed: false,
-  trimStatus: 'idle' as 'idle' | 'processing' | 'failed',
-  videoRef: { current: null } as React.RefObject<HTMLVideoElement | null>,
-  onTrimApplied: vi.fn(), onOpenChange: vi.fn(), onTrimStart: vi.fn(), onTrimFailed: vi.fn(),
-});
 const defaultRead = async (_u: string, _c: string, o?: { includeTimeline?: boolean }) =>
   status(fullCuts(), o?.includeTimeline ? { timeline: timeline() } : {});
 const card = (n: number) => screen.getByTestId(`cut-${n}`);
@@ -44,7 +31,7 @@ const openPanel = async (props = baseProps()) => {
 };
 
 beforeEach(() => {
-  resetCutsSessionForTests();
+  resetCutsSession();
   trim.mockReset().mockResolvedValue({ success: true });
   resetTrim.mockReset().mockResolvedValue({ success: true });
   getTrimStatus.mockReset().mockImplementation(defaultRead);
@@ -106,7 +93,7 @@ describe('S1: the panel can always be left and never trusts a stale status', () 
     );
     fireEvent.click(inCard(2, /Remove cut 2/)!);
     fireEvent.click(screen.getByRole('button', { name: /^apply cuts$/i }));
-    await act(async () => { await vi.advanceTimersByTimeAsync(7 * 60 * 1000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(CUTS_TRIM_POLL_MAX_MS + 60 * 1000); });
     expect(screen.getByText(/still processing/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^done$/i })).toBeInTheDocument();
   });

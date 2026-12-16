@@ -18,6 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, RotateCcw, Scissors } from 'lucide-react';
 import { api, type ClipTrimCut, type ClipTrimStatus } from '@/lib/api-client';
 import { CUTS_TRIM_POLL_MAX_MS, CUTS_TRIM_SLOW_POLL_MS, extractApiError, trimMarkOf, useTrimJob } from './useTrimJob';
+import { cutsSession } from './cutsSession';
 
 interface ClipCutTrimControlsProps {
   uploadId: string;
@@ -35,15 +36,6 @@ interface ClipCutTrimControlsProps {
   onTrimApplied: (media: { url: string; thumbnailUrl: string | null }, bounds: { startTime: number; endTime: number }) => void;
 }
 
-/**
- * What the last read in this session said about the per-cut editor for this user. Until a read
- * says it is on, a failed read says nothing (the user may not have the editor), and the retry line
- * stays hidden.
- */
-let sawRangeTrimThisSession = false;
-export function resetCutsSessionForTests() {
-  sawRangeTrimThisSession = false;
-}
 /** How long a first read that failed waits before its one quiet second try. */
 const QUIET_RETRY_MS = 2000;
 
@@ -171,7 +163,7 @@ export function ClipCutTrimControls({
       hasInfoRef.current = true;
       quietRetriedRef.current = false;
       // Follows every read: after the kill switch, a later failed read says nothing again.
-      sawRangeTrimThisSession = rangeTrim;
+      cutsSession.sawRangeTrim = rangeTrim;
       setLoadFailed(false);
       setInfo({ rangeTrim, cuts, isTrimmed: trimmed });
       setEdits(editsFrom(cuts));
@@ -268,7 +260,7 @@ export function ClipCutTrimControls({
         if (token !== loadTokenRef.current || !mountedRef.current) return;
         // Keep the last good cuts. Only a first read that never loaded has nothing to show.
         if (hasInfoRef.current) return;
-        if (sawRangeTrimThisSession) {
+        if (cutsSession.sawRangeTrim) {
           setLoadFailed(true);
         } else if (!quietRetriedRef.current) {
           // Not known to have the editor: say nothing, and try once more in a moment.

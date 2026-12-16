@@ -3,6 +3,7 @@
 import type { RefObject } from 'react';
 import { act } from '@testing-library/react';
 import { vi } from 'vitest';
+import { cutsSession } from '../cutsSession';
 
 /** Cut n of the untrimmed clip spans 10 + (n - 1) * 20 to 20 + (n - 1) * 20. */
 export const cut = (n: number, start: number, end: number, removed = false) => ({
@@ -29,6 +30,11 @@ export const baseProps = () => ({
   videoRef: { current: null } as RefObject<HTMLVideoElement | null>,
   onTrimApplied: vi.fn(), onOpenChange: vi.fn(), onTrimStart: vi.fn(), onTrimFailed: vi.fn(),
 });
+
+/** Forgets what earlier reads said about the per-cut editor (module state shared across a file's tests). */
+export const resetCutsSession = () => {
+  cutsSession.sawRangeTrim = false;
+};
 
 /** Moves fake time on by `ms` in one step. */
 export const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });

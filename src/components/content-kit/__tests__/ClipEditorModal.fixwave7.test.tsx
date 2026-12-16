@@ -92,7 +92,7 @@ vi.mock('../PostCaptionBlock', () => ({ PostCaptionBlock: () => null }));
 vi.mock('@/components/tour/tours/clip-editor', () => ({ ClipEditorTour: () => null }));
 
 import ClipEditorModal from '../ClipEditorModal';
-import { resetCutsSessionForTests } from '../ClipCutTrimControls';
+import { resetCutsSession } from '../__fixtures__/cutPanel';
 import type { VideoClip } from '@/lib/api-client';
 
 // ---- the fake server ----
@@ -273,7 +273,7 @@ const PAST_THE_CAP = 6 * 60 * 1000 + 10000;
 
 async function setup(job: JobState = 'idle') {
   resetServer();
-  resetCutsSessionForTests();
+  resetCutsSession();
   h.tells.length = 0;
   h.toasts.length = 0;
   h.player = null;
