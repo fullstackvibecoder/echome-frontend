@@ -6,6 +6,7 @@ const getCaptions = vi.hoisted(() => vi.fn());
 const getClip = vi.hoisted(() => vi.fn());
 const updateClip = vi.hoisted(() => vi.fn());
 const playerProps = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
+const postProps = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
 const cutProps = vi.hoisted(() => ({ current: null as null | Record<string, (...a: unknown[]) => void> }));
 
 vi.mock('@/lib/api-client', () => ({ api: { clips: { getCaptions, getClip, updateClip } } }));
@@ -30,7 +31,12 @@ vi.mock('../ClipCutTrimControls', () => ({
 vi.mock('../ClipCleanBanner', () => ({ ClipCleanBanner: () => null }));
 vi.mock('../CaptionStylePopover', () => ({ CaptionStylePopover: () => null }));
 vi.mock('../PostCaptionBlock', () => ({ PostCaptionBlock: () => null }));
-vi.mock('../VisualPostActions', () => ({ VisualPostActions: () => null }));
+vi.mock('../VisualPostActions', () => ({
+  VisualPostActions: (p: Record<string, unknown>) => {
+    postProps.current = p;
+    return null;
+  },
+}));
 vi.mock('@/components/tour/tours/clip-editor', () => ({ ClipEditorTour: () => null }));
 
 import ClipEditorModal from '../ClipEditorModal';
@@ -120,5 +126,23 @@ describe('ClipEditorModal per-cut trim', () => {
     act(() => cutProps.current!.onTrimFailed());
     act(() => cutProps.current!.onTrimApplied({ url: 'https://x/new.mp4', thumbnailUrl: null }, { startTime: 10, endTime: 60 }));
     await waitFor(() => expect((cutProps.current!.refreshKey as unknown as number)).toBe(before + 1));
+  });
+
+  it('Post now and Schedule carry the clip\'s own video, never the master, while the cuts panel is open', async () => {
+    await mount(makeClip({ sourceRanges: [r(30, 40)], originalSourceRanges: three }));
+    expect(postProps.current.mediaUrls).toEqual(['https://x/trimmed.mp4']);
+    act(() => cutProps.current!.onOpenChange(true));
+    expect(playerProps.current.src).toBe('https://x/master.mp4'); // the preview does play the master
+    expect(postProps.current.mediaUrls).toEqual(['https://x/trimmed.mp4']);
+    expect(postProps.current.getMediaUrls).toBeUndefined();
+    act(() => cutProps.current!.onOpenChange(false));
+    expect(postProps.current.mediaUrls).toEqual(['https://x/trimmed.mp4']);
+  });
+
+  it('after a trim lands the post url is the new clip, also while the panel stays open', async () => {
+    await mount(makeClip({ sourceRanges: three }));
+    act(() => cutProps.current!.onOpenChange(true));
+    act(() => cutProps.current!.onTrimApplied({ url: 'https://x/new.mp4', thumbnailUrl: null }, { startTime: 10, endTime: 60 }));
+    expect(postProps.current.mediaUrls).toEqual(['https://x/new.mp4']);
   });
 });

@@ -67,4 +67,29 @@ describe('Post now and Schedule wait for a pending caption save', () => {
     expect(updateClip).toHaveBeenCalledTimes(1);
     expect(updateClip.mock.calls[0][2].segmentOverrides).toEqual([{ index: 0, text: 'line ZERO' }]);
   });
+
+  it('a save that fails twice rejects, so the post stops, and says the edit did not save', async () => {
+    render(<ClipEditorModal open onClose={() => {}} clip={clip} uploadId="u1" onExport={() => {}} />);
+    await waitFor(() => expect(typoInputs().length).toBe(2));
+    fireEvent.change(typoInputs()[0], { target: { value: 'line ZERO' } });
+    updateClip.mockReset().mockRejectedValue(new Error('network'));
+    let caught: unknown;
+    await act(async () => {
+      await postProps.current.beforeSubmit!().catch((e: unknown) => { caught = e; });
+    });
+    expect(updateClip).toHaveBeenCalledTimes(2); // one try and one retry
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).toMatch(/last caption edit didn't save/i);
+  });
+
+  it('a save that fails once and works on the retry lets the post go', async () => {
+    render(<ClipEditorModal open onClose={() => {}} clip={clip} uploadId="u1" onExport={() => {}} />);
+    await waitFor(() => expect(typoInputs().length).toBe(2));
+    fireEvent.change(typoInputs()[0], { target: { value: 'line ZERO' } });
+    updateClip.mockReset().mockRejectedValueOnce(new Error('network')).mockResolvedValue({ data: { clip: { captionRev: 2 } } });
+    await act(async () => {
+      await postProps.current.beforeSubmit!();
+    });
+    expect(updateClip).toHaveBeenCalledTimes(2);
+  });
 });
