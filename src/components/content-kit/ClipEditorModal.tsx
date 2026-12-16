@@ -374,6 +374,11 @@ export default function ClipEditorModal({
     setSavedOverrides(saved);
     setSegmentEdits(new Map(saved.map((o) => [o.index, o.text])));
   }, []);
+  // Seeds the caption position and size from a clip the server just gave us.
+  const seedPlacement = useCallback((fresh: VideoClip) => {
+    setCaptionPositionXY(fresh.captionConfig?.positionXY);
+    setCaptionSizeScale(typeof fresh.captionConfig?.sizeScale === 'number' ? fresh.captionConfig.sizeScale : undefined);
+  }, []);
   /** Takes the server's copy as the truth: the clip, its rev, and the parent's copy. */
   const applyFresh = useCallback((fresh: VideoClip, notify = true) => {
     liveRef.current = fresh;
@@ -403,13 +408,24 @@ export default function ClipEditorModal({
         if (!fresh) throw new Error('No clip in the response');
         // A trim started meanwhile owns the list from here (its own reload reseeds).
         if (trimCountRef.current === 0) {
-          applyFresh(fresh, false);
-          seedFixes(fresh);
-          if (pendingRef.current.posXY === undefined) setCaptionPositionXY(fresh.captionConfig?.positionXY);
-          if (pendingRef.current.scale === undefined) {
-            setCaptionSizeScale(typeof fresh.captionConfig?.sizeScale === 'number' ? fresh.captionConfig.sizeScale : undefined);
+          // A read that started before a save landed is older than what we hold: skip it.
+          const olderThanHeld =
+            typeof fresh.captionRev === 'number' && typeof revRef.current === 'number' && fresh.captionRev < revRef.current;
+          if (!olderThanHeld) {
+            // Anything waiting, on the wire, queued for retry or failed is newer than this read.
+            const localEdits =
+              hasPendingSave(pendingRef.current) ||
+              !!inflightRef.current ||
+              !!saveTimerRef.current ||
+              !!retryTimerRef.current ||
+              failedRef.current;
+            applyFresh(fresh, false);
+            if (!localEdits) {
+              seedFixes(fresh);
+              seedPlacement(fresh);
+            }
+            if (!styleTouchedRef.current && fresh.captionStyle) setCaptionStyle(fresh.captionStyle);
           }
-          if (!styleTouchedRef.current && fresh.captionStyle) setCaptionStyle(fresh.captionStyle);
         }
         setLiveStatus('ready');
       })
@@ -526,6 +542,14 @@ export default function ClipEditorModal({
     liveRef.current = merged;
     onClipUpdatedRef.current?.(merged);
   }, []);
+  // A save without caption keys (post caption, style) is not checked or bumped by the
+  // server, so its response says nothing about the lines the editor shows. Tell the
+  // parent only: the rev and trim state the editor holds stay as they were, so the next
+  // typo save still meets the 409 check if a trim happened elsewhere.
+  const noteSavedNoCaptionKeys = useCallback((saved: Partial<VideoClip> | undefined) => {
+    if (!saved || typeof saved !== 'object') return;
+    onClipUpdatedRef.current?.({ ...liveRef.current, ...saved } as VideoClip);
+  }, []);
   /**
    * Sends what is waiting, with the rev the editor last saw. Everything it needs
    * comes from refs, so it keeps working after the modal closed: a 409 gets one
@@ -537,6 +561,13 @@ export default function ClipEditorModal({
     async (pending: PendingSave): Promise<boolean> => {
       let p = pending;
       let resent = false;
+      // A run that ended for good (saved, dropped or refused): clear the retry chip and the held reload.
+      const endRun = () => {
+        attemptsRef.current = 0;
+        failedRef.current = false;
+        setSaveState('ok');
+        syncBusy();
+      };
       for (;;) {
         const payload: Parameters<typeof api.clips.updateClip>[2] = {};
         if (p.overrides !== undefined) payload.segmentOverrides = p.overrides;
@@ -561,7 +592,9 @@ export default function ClipEditorModal({
             if (resent) {
               // Lost the race twice: show what the server has and say so.
               seedFixes(fresh);
+              seedPlacement(fresh);
               toast.warning('This clip changed while you were editing, so your last edit was not saved. The latest version is showing.');
+              endRun();
               return false;
             }
             resent = true;
@@ -580,7 +613,10 @@ export default function ClipEditorModal({
               if (overrides !== undefined) {
                 toast.warning('This clip was trimmed, so your typo fixes were removed. Your caption position and size were kept.');
               }
-              if (!hasPendingSave(rest)) return true;
+              if (!hasPendingSave(rest)) {
+                endRun();
+                return true;
+              }
               p = rest;
             }
             continue;
@@ -593,7 +629,7 @@ export default function ClipEditorModal({
                 ? 'That change could not be saved. Check the caption and try again.'
                 : "Your caption edits couldn't be saved.",
             );
-            attemptsRef.current = 0;
+            endRun();
             return false;
           }
           // Network error, timeout or 5xx: keep what failed to save (unless a newer edit
@@ -609,6 +645,7 @@ export default function ClipEditorModal({
             } else {
               // The modal is gone, so there is no chip or Retry button: say it and let go.
               pendingRef.current = {};
+              failedRef.current = false;
               toast.error('Your caption change was not saved. Open the clip and try again.');
               syncBusy();
             }
@@ -623,7 +660,7 @@ export default function ClipEditorModal({
         }
       }
     },
-    [uploadId, clipProp.id, noteSaved, applyFresh, seedFixes, syncBusy],
+    [uploadId, clipProp.id, noteSaved, applyFresh, seedFixes, seedPlacement, syncBusy],
   );
   /**
    * Waits for a save already in flight, then sends whatever is still waiting.
@@ -744,7 +781,7 @@ export default function ClipEditorModal({
     const request = (async () => {
       try {
         const r = await api.clips.updateClip(uploadId, clip.id, { suggestedCaption: next });
-        noteSaved(r?.data?.clip);
+        noteSavedNoCaptionKeys(r?.data?.clip);
       } catch (err) {
         console.error('Failed to save post caption', err);
       } finally {
@@ -756,7 +793,7 @@ export default function ClipEditorModal({
     await request;
     if (captionInflightRef.current === request) captionInflightRef.current = null;
     syncBusy();
-  }, [uploadId, clip.id, syncBusy, noteSaved]);
+  }, [uploadId, clip.id, syncBusy, noteSavedNoCaptionKeys]);
   const handlePostCaptionChange = useCallback((next: string) => {
     setPostCaption(next);
     pendingCaptionRef.current = next;
@@ -771,14 +808,14 @@ export default function ClipEditorModal({
     setSaving(true);
     try {
       const r = await api.clips.updateClip(uploadId, clip.id, { captionStyle: style });
-      noteSaved(r?.data?.clip);
+      noteSavedNoCaptionKeys(r?.data?.clip);
       setSaveCount((n) => n + 1);
     } catch (err) {
       console.error('Failed to save caption style', err);
     } finally {
       setSaving(false);
     }
-  }, [uploadId, clip.id, noteSaved]);
+  }, [uploadId, clip.id, noteSavedNoCaptionKeys]);
 
   const handleStyleChange = (style: CaptionStylePreset) => {
     styleTouchedRef.current = true;
@@ -875,14 +912,31 @@ export default function ClipEditorModal({
       };
       liveRef.current = next;
       setLive(next);
+      // A typo fix still waiting (for the debounce or a retry) was written against the old
+      // lines: drop it, and say so.
+      const droppedFix = pendingRef.current.overrides !== undefined;
       pendingRef.current = { ...pendingRef.current, overrides: undefined };
+      if (droppedFix) {
+        toast.warning('A caption fix you just made was dropped because the clip was trimmed. Make it again on the new lines.');
+      }
+      if (!hasPendingSave(pendingRef.current) && !inflightRef.current) {
+        // Nothing is left to retry, so the chip and the held reload go too.
+        if (retryTimerRef.current) {
+          clearTimeout(retryTimerRef.current);
+          retryTimerRef.current = null;
+        }
+        attemptsRef.current = 0;
+        failedRef.current = false;
+        setSaveState('ok');
+        syncBusy();
+      }
       const count = trimCountRef.current + 1;
       trimCountRef.current = count;
       setTrimCount(count);
       setTrimRunningClip(null);
       refreshAfterTrim(count);
     },
-    [refreshAfterTrim],
+    [refreshAfterTrim, syncBusy],
   );
   // Retry whichever half of the reload failed; the typo list stays locked until both land.
   const retryTrimReload = useCallback(() => {
