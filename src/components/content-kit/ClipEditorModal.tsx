@@ -654,6 +654,8 @@ export default function ClipEditorModal({
         const sentWith = liveRef.current;
         // A trim that lands in this tab while the request is out moves the lines under its typo fixes.
         const sentTrimCount = trimCountRef.current;
+        // The rev this request was sent against. A save and a trim each bump it once.
+        const sentRev = revRef.current;
         const payload: Parameters<typeof api.clips.updateClip>[2] = {};
         if (p.overrides !== undefined) payload.segmentOverrides = p.overrides;
         if (p.posXY !== undefined) payload.captionPositionXY = p.posXY;
@@ -769,7 +771,12 @@ export default function ClipEditorModal({
             // and cannot go again. Say so once; position, size and what waits are still sent. Unless the
             // list read back after the trim already shows them: the server took this before the trim and
             // only the answer was lost, so nothing was dropped.
-            const kept = fixesInPlace(p.overrides, sentWith, seededForRef.current);
+            const after = seededForRef.current;
+            // Kept only if the rev moved twice (this save, then the trim). A text match alone can come from
+            // another fix that the trim shortened to the same words.
+            const kept =
+              fixesInPlace(p.overrides, sentWith, after) &&
+              typeof sentRev === 'number' && typeof after.captionRev === 'number' && after.captionRev >= sentRev + 2;
             const rest: PendingSave = { ...p };
             delete rest.overrides;
             p = rest;
