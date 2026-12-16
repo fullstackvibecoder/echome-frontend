@@ -332,7 +332,7 @@ describe('second line size control', () => {
     expect((radio('Large') as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('when the slide counts differ the size response is not folded and the slides are refetched', async () => {
+  it('when the size answer has a different slide count, the editor takes the server list as it is instead of folding by position', async () => {
     setSecondLineSize.mockResolvedValueOnce({
       success: true,
       data: { secondLineSize: 'large', changed: true, slides: sizedSlides('large').slice(0, 3) },
@@ -354,6 +354,9 @@ describe('second line size control', () => {
     const thumb = () => screen.getByRole('button', { name: 'Slide 1' }).querySelector('img')!.getAttribute('src');
     // The server's list becomes the local list, so no old-size url is kept.
     expect(thumb()).toBe('https://x/1-large.png');
+    // A fold by position would also give 1-large on slide 1, but keep 4 slides.
+    expect(screen.getByRole('button', { name: 'Slide 3' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Slide 4' })).toBeNull();
     expect(onUpdate).toHaveBeenCalled();
   });
 
