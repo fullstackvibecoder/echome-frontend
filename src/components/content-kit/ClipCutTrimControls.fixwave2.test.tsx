@@ -8,7 +8,7 @@ const getTrimStatus = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api-client', () => ({ api: { clips: { trim, resetTrim, getTrimStatus } } }));
 vi.mock('sonner', () => ({ toast: { warning: vi.fn(), error: vi.fn() } }));
 
-import { ClipCutTrimControls } from './ClipCutTrimControls';
+import { ClipCutTrimControls, resetCutsSessionForTests } from './ClipCutTrimControls';
 
 const cut = (n: number, start: number, end: number, removed = false) => ({
   n, start, end, removed, originalStart: 10 + (n - 1) * 20, originalEnd: 20 + (n - 1) * 20,
@@ -44,6 +44,7 @@ const openPanel = async (props = baseProps()) => {
 };
 
 beforeEach(() => {
+  resetCutsSessionForTests();
   trim.mockReset().mockResolvedValue({ success: true });
   resetTrim.mockReset().mockResolvedValue({ success: true });
   getTrimStatus.mockReset().mockImplementation(defaultRead);
@@ -130,7 +131,10 @@ describe('S1: the panel can always be left and never trusts a stale status', () 
     expect(props.onOpenChange).toHaveBeenLastCalledWith(false);
   });
 
-  it('a failed first read shows a retry instead of nothing', async () => {
+  it('a failed first read shows a retry instead of nothing, once this session has seen the editor', async () => {
+    const first = render(<ClipCutTrimControls {...baseProps()} />);
+    await screen.findByRole('button', { name: /adjust cuts/i });
+    first.unmount();
     getTrimStatus.mockRejectedValueOnce(new Error('network'));
     render(<ClipCutTrimControls {...baseProps()} />);
     const retry = await screen.findByRole('button', { name: /try again/i });
