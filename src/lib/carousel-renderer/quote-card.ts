@@ -16,7 +16,7 @@
  * Decorative marks + ornaments + CTA: terra-cotta.
  */
 
-import { SlideConfig, StructuredFields } from './types';
+import { SlideConfig, StructuredFields, secondLinePx } from './types';
 
 // Palette — locked. Mirror in backend canvas-quote-card-template.ts.
 const COLOR_BG = '#FAF6EF';
@@ -207,7 +207,7 @@ export function renderQuoteCardBody(
   const headlineLines = wrapLines(ctx, headlineRaw, contentWidth, headlineFont);
   const headlineBlockHeight = headlineLines.length * headlineLineHeight;
 
-  const bodyFontSize = 26;
+  const bodyFontSize = secondLinePx(26, config.secondLineSize);
   const bodyFont = `400 ${bodyFontSize}px "Inter", "Noto Sans", sans-serif`;
   const bodyLineHeight = bodyFontSize * 1.5;
   const bodyLines = bodyRaw ? wrapLines(ctx, bodyRaw, contentWidth, bodyFont) : [];
@@ -285,7 +285,7 @@ export function renderQuoteCardLast(
     ctx.fillStyle = COLOR_ACCENT;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    const formatted = ctaRaw.toUpperCase().split('').join(' ');
+    const formatted = ctaRaw.toUpperCase().split('').join('\u2009');
     ctx.fillText(formatted, centerX, ornamentTopY + 48 + headlineBlockHeight + 56);
   }
 
