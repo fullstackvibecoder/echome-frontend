@@ -54,6 +54,8 @@ export function adaptKit(data: KitData) {
         // With both ids the card fetches the burned pages, as the panel list does.
         uploadId: c.videoUploadId || kit.videoUploadId,
         clipId: c.id,
+        captionRev: c.captionRev,
+        updatedAt: c.updatedAt,
         captionsBurnedIn: c.captionsBurnedIn,
         hasCaptions: c.hasCaptions,
       }))

@@ -7,7 +7,7 @@
  * written content, carousels, and share options.
  */
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useContentKitDetail } from '@/hooks/useContentKit';
@@ -96,6 +96,15 @@ export default function ContentKitDetailContent() {
   const [reelEditorOpen, setReelEditorOpen] = useState(false);
   const [substackModalOpen, setSubstackModalOpen] = useState(false);
   const [clipEditorOpen, setClipEditorOpen] = useState(false);
+  // The editor's latest copy of a clip it changed. `detail.clips` is the pre-edit list, so
+  // cards, the next open and the export read the newer of the two. No refetch: a refetch
+  // flips the page to its loader and unmounts unsaved post text.
+  const [updatedClips, setUpdatedClips] = useState<Record<string, any>>({});
+  const onClipUpdated = useCallback((c: any) => setUpdatedClips((prev) => ({ ...prev, [c.id]: c })), []);
+  const newestClip = (c: any) => {
+    const u = updatedClips[c.id];
+    return u && (u.updatedAt ?? '') >= (c.updatedAt ?? '') ? u : c;
+  };
   const [carouselEditorOpen, setCarouselEditorOpen] = useState(false);
   const [activeClipForEditor, setActiveClipForEditor] = useState<any>(null);
   const [carouselError, setCarouselError] = useState<string | null>(null);
@@ -576,7 +585,7 @@ export default function ContentKitDetailContent() {
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3">
                 {/* Clip cards */}
-                {detail?.clips?.map((clip: any, index: number) => (
+                {detail?.clips?.map(newestClip).map((clip: any, index: number) => (
                   <OutputCard
                     key={clip.id}
                     title={clip.title || `Clip ${index + 1}`}
@@ -819,14 +828,18 @@ export default function ContentKitDetailContent() {
       {activeClipForEditor && (
         <ClipEditorModal
           open={clipEditorOpen}
-          onClose={() => { setClipEditorOpen(false); setActiveClipForEditor(null); }}
-          clip={activeClipForEditor}
+          onClipUpdated={onClipUpdated}
+          onClose={() => {
+            setClipEditorOpen(false);
+            setActiveClipForEditor(null);
+          }}
+          clip={newestClip(activeClipForEditor)}
           uploadId={detail?.clips?.[0]?.videoUploadId || (detail as any)?.uploadId || id}
           onExport={(clipId, viewMode, modalCaptionStyle, skipCaptions) => {
             // Capture the clip object before we close the modal — once
             // setActiveClipForEditor(null) fires, we lose the reference.
             const clipForExport = activeClipForEditor && activeClipForEditor.id === clipId
-              ? activeClipForEditor
+              ? newestClip(activeClipForEditor)
               : null;
             setClipEditorOpen(false);
             setActiveClipForEditor(null);
