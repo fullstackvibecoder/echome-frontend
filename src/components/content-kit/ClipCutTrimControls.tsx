@@ -134,6 +134,8 @@ export function ClipCutTrimControls({
   const quietRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Bumped when an Apply or Reset goes out. A read sent before it is older than the job and is ignored.
   const applySeqRef = useRef(0);
+  // The clip the modal was told has a trim running (onTrimStart), until that job lands or fails.
+  const toldRunningRef = useRef<string | null>(null);
   const openRef = useRef(false);
   const mountedRef = useRef(true);
   const loadTokenRef = useRef(0);
@@ -190,8 +192,12 @@ export function ClipCutTrimControls({
     trimStatus,
     isTrimmed,
     pollMaxMs: CUTS_TRIM_POLL_MAX_MS,
-    onFailed: onTrimFailed,
+    onFailed: () => {
+      toldRunningRef.current = null;
+      onTrimFailed?.();
+    },
     onApplied: (data: ClipTrimStatus) => {
+      toldRunningRef.current = null;
       if (data.cuts) takeServerCuts(data.cuts, data.isTrimmed, data.rangeTrim !== false);
       setApplied(true);
       onTrimApplied(data.media, { startTime: data.startTime, endTime: data.endTime });
@@ -216,9 +222,13 @@ export function ClipCutTrimControls({
         takeServerCuts(d.cuts ?? [], d.isTrimmed, d.rangeTrim === true && Array.isArray(d.cuts));
         if (d.trimStatus === 'processing') {
           // A job already running (started in an earlier session or another tab): follow it,
-          // and lock the typo list the way a job started here does.
+          // and lock the typo list the way a job started here does. A re-read of a job the modal
+          // already knows about does not tell it again.
           job.setStatus('processing');
-          onTrimStart?.();
+          if (toldRunningRef.current !== clipId) {
+            toldRunningRef.current = clipId;
+            onTrimStart?.();
+          }
           startPolling();
         } else {
           // The server's word beats the parent's copy, which can be stale after a save during a trim.
@@ -404,6 +414,7 @@ export function ClipCutTrimControls({
   const handleApply = useCallback(async () => {
     applySeqRef.current += 1;
     begin();
+    toldRunningRef.current = clipId;
     onTrimStart?.();
     try {
       await api.clips.trim(uploadId, clipId, {
@@ -421,6 +432,7 @@ export function ClipCutTrimControls({
   const handleReset = useCallback(async () => {
     applySeqRef.current += 1;
     begin();
+    toldRunningRef.current = clipId;
     onTrimStart?.();
     try {
       await api.clips.resetTrim(uploadId, clipId);
