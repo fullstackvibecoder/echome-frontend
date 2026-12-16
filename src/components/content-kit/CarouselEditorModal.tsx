@@ -27,11 +27,17 @@ import {
   foldRenderedSlides,
   showsSecondLineControl,
   sizeSaveErrorMessage,
-  slideListConflictMessage,
+  sizeSaveMayHaveLanded,
+  slideListFailureMessage,
+  type RenderedSlideInput,
+  slideListChangedMessage,
+  sendBlockedMessage,
+  toEditorSlide,
+  type SlideListSync,
 } from './carousel-editor-rules';
 import { RedWordPicker } from './RedWordPicker';
 import { PostCaptionBlock } from './PostCaptionBlock';
-import { VisualPostActions } from './VisualPostActions';
+import { VisualPostActions, type FinalizationRecipe } from './VisualPostActions';
 import { CarouselEditorTour } from '@/components/tour/tours/carousel-editor';
 import { api } from '@/lib/api-client';
 import { markBusy } from '@/lib/deploy-version';
@@ -67,6 +73,9 @@ export interface CarouselSlide {
 }
 
 interface SlideEdit {
+  /** Which slide this is, for the life of the editor. Never its text or its number:
+   *  added slides all have blank text, and a failed save renumbers them. */
+  id: number;
   text: string;
   position: { x: number; y: number };
   /** Per-slide photo override from the photo picker. Undefined = leave as-is. */
@@ -139,7 +148,7 @@ const TEMPLATE_TEXT_STYLES: Record<string, {
 
 /** Seed one slide's edit from a server slide. Used on open and after any
  *  server rebuild (restyle, enable-drag) so structured copy stays editable. */
-function seedEditFromSlide(s: CarouselSlide): SlideEdit {
+function seedEditFromSlide(s: CarouselSlide, id: number): SlideEdit {
   // Seed redKeyword from any existing **word** marker in the slide text
   // so AI-chosen emphasis doesn't silently disappear the moment a user
   // edits anything else. Only applies to cover and last templates per
@@ -148,12 +157,52 @@ function seedEditFromSlide(s: CarouselSlide): SlideEdit {
     s.template === 'branded-overlay-cover' || s.template === 'branded-overlay-last';
   const markerMatch = isCoverOrLast ? s.text.match(/\*\*(.+?)\*\*/) : null;
   return {
+    id,
     text: s.text,
     position: { x: 0.5, y: 0.5 },
     backgroundImageUrl: s.backgroundImageUrl,
     redKeyword: markerMatch?.[1],
     structured: s.structured,
   };
+}
+
+/** True when the user changed this slide since its edit was seeded from `s`. */
+function editChanged(e: SlideEdit, s: CarouselSlide | undefined): boolean {
+  if (!s) return true;
+  const seed = seedEditFromSlide(s, e.id);
+  return (
+    e.text !== seed.text ||
+    JSON.stringify(e.structured ?? null) !== JSON.stringify(seed.structured ?? null) ||
+    (e.backgroundImageUrl ?? '') !== (seed.backgroundImageUrl ?? '') ||
+    (e.redKeyword ?? '') !== (seed.redKeyword ?? '') ||
+    e.position.x !== seed.position.x ||
+    e.position.y !== seed.position.y
+  );
+}
+
+/** What a field save sends for this edit: the fields, or the text box of a slide without them. */
+function fieldSavePatch(e: SlideEdit): { structured?: StructuredFields; text?: string } {
+  return e.structured ? { structured: e.structured } : { text: e.text };
+}
+
+/** True when the server's copy of a slide is not what the editor's edit would save. */
+function serverLacksEdit(e: SlideEdit, server: CarouselSlide): boolean {
+  return e.structured
+    ? JSON.stringify(e.structured) !== JSON.stringify(server.structured ?? null)
+    : e.text !== server.text;
+}
+
+/** True when two lists hold the same slides in the same order (a lost answer to a save that landed). */
+function sameSlideList(a: CarouselSlide[], b: CarouselSlide[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (s, i) =>
+        (s.publicUrl ?? '') === (b[i].publicUrl ?? '') &&
+        (s.text ?? '') === (b[i].text ?? '') &&
+        JSON.stringify(s.structured ?? null) === JSON.stringify(b[i].structured ?? null),
+    )
+  );
 }
 
 const SAVE_ERROR_MESSAGE = 'Could not save changes. Try again.';
@@ -207,6 +256,8 @@ export default function CarouselEditorModal({
   // can trigger it without forward-reference ordering issues.
   const editsRef = useRef<SlideEdit[]>([]);
   const scheduleRebakeRef = useRef<() => void>(() => {});
+  // Same for scheduleSlideSave, which a reset (defined above it) calls.
+  const scheduleSlideSaveRef = useRef<(id: number) => void>(() => {});
   const applyPhotoToAllRef = useRef<(photoUrl?: string) => void>(() => {});
   const rebakeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rebakeInFlight = useRef(false);
@@ -217,20 +268,40 @@ export default function CarouselEditorModal({
   // created it (queued writes, debounce timers). Structural ops assign these
   // eagerly so a write built right after an op already sees its result.
   const slidesRef = useRef<CarouselSlide[]>(initialSlides);
-  // Unfired field saves, keyed by slideNumber. `fire` hands the write to the
+  // Unfired field saves, keyed by slide id. `fire` hands the write to the
   // queue; unmount calls it instead of dropping the edit.
   const slideSaveTimersRef = useRef<
     Record<number, { timer: ReturnType<typeof setTimeout>; fire: () => void }>
   >({});
-  // Bumped on every reorder/insert/delete/restyle. A compose response is
+  // Bumped on every reorder/insert/delete/restyle/reset. A compose response is
   // only trusted to replace `slides` when this has not moved since the
   // request was sent: compose never decides slide order.
   const structVersionRef = useRef(0);
 
+  // Slide identity. `serverIdsRef` lists the server's slides, by id and in the
+  // server's order, as of the last write that reached it (set on open, on a
+  // restyle, after a slide-list save lands, and by every reset). Writes are
+  // serial, so a write that runs finds its slide's place on the server there.
+  // `staleRef` is true when a write failed and the server could not be read
+  // back: until it is read, nothing keyed by slide position is sent.
+  const nextIdRef = useRef(1);
+  const serverIdsRef = useRef<number[]>([]);
+  const staleRef = useRef(false);
+  // Bumped when a reset changes the slide list the user sees, so a send that
+  // waited across one can refuse to go out.
+  const resetSeqRef = useRef(0);
+  // Lets memoized callbacks reach the latest server check and send guard
+  // (set after each render, below readyToSend).
+  const syncFnsRef = useRef<{
+    confirmServerList: () => Promise<boolean>;
+    readyToSend: (outcome: string) => Promise<void>;
+  }>({ confirmServerList: async () => true, readyToSend: async () => {} });
+  const newIds = (count: number) => Array.from({ length: count }, () => nextIdRef.current++);
+
   // Every carousel write from this modal goes through ONE promise chain so
-  // the server sees them in the order the user made them. Field saves are
-  // keyed by slideNumber and the server renumbers 1..N on a structural
-  // write, so an out-of-order write lands on the wrong slide.
+  // the server sees them in the order the user made them. Field saves look
+  // their slide up when they run, and the server renumbers 1..N on a
+  // structural write, so an out-of-order write would land on the wrong slide.
   const queueRef = useRef<Promise<unknown>>(Promise.resolve());
   const inFlightWrites = useRef(0);
   // True while the last thing in the queue is a structural write that has not
@@ -288,6 +359,151 @@ export default function CarouselEditorModal({
     [syncBusy],
   );
 
+  // True when the editor shows the server's slide list, in the server's order.
+  function inSync() {
+    const local = editsRef.current;
+    const server = serverIdsRef.current;
+    return (
+      !staleRef.current &&
+      local.length === server.length &&
+      local.every((e, i) => e.id === server[i])
+    );
+  }
+
+  /**
+   * THE INVARIANT. After any slide-list save fails, and after any size pick or
+   * restyle, the editor's slides are the server's slides for this kit at its
+   * current size. The user's unsaved typed text is mapped onto the slide it
+   * was typed on, by identity (SlideEdit.id), never by text match or slide
+   * number. Post now, Schedule and Download send exactly that. Never: post
+   * another slide's copy, post an empty slide the user did not make, post a
+   * slide twice, or silently drop typed text.
+   *
+   * This takes `serverSlides` (the server's list, in its order) as the
+   * editor's list. Server slide i is the slide that sat at i at the last sync
+   * (`serverIdsRef`): a slide whose delete was refused comes back, a slide
+   * whose insert was refused goes, and every kept slide keeps what the user
+   * typed on it. Typed text the server lacks is saved again. Only another
+   * writer can change the count; then nothing can be matched, so the
+   * server's slides load as they are ('reloaded'). Callers show ONE toast
+   * when the result is 'changed' or 'reloaded'.
+   */
+  function takeServerSlides(serverSlides: CarouselSlide[]): SlideListSync {
+    const prevSlides = slidesRef.current;
+    const prevEdits = editsRef.current;
+    const synced = serverIdsRef.current;
+    const matched = serverSlides.length === synced.length;
+    const ids = matched ? [...synced] : newIds(serverSlides.length);
+    const local = new Map(prevEdits.map((e, i) => [e.id, { edit: e, slide: prevSlides[i] }]));
+    const resave: number[] = [];
+    const nextEdits = serverSlides.map((srv, i) => {
+      const mine = matched ? local.get(ids[i]) : undefined;
+      if (!mine || !editChanged(mine.edit, mine.slide)) return seedEditFromSlide(srv, ids[i]);
+      if (serverLacksEdit(mine.edit, srv)) resave.push(ids[i]);
+      return mine.edit;
+    });
+    const sameList =
+      prevEdits.length === ids.length && prevEdits.every((e, i) => e.id === ids[i]);
+    // Field saves waiting for a slide that is gone would find nothing; drop them.
+    for (const key of Object.keys(slideSaveTimersRef.current)) {
+      if (ids.includes(Number(key))) continue;
+      clearTimeout(slideSaveTimersRef.current[Number(key)].timer);
+      delete slideSaveTimersRef.current[Number(key)];
+    }
+    syncBusy();
+    structVersionRef.current += 1;
+    serverIdsRef.current = ids;
+    staleRef.current = false;
+    slidesRef.current = serverSlides;
+    editsRef.current = nextEdits;
+    setSlides(serverSlides);
+    setEdits(nextEdits);
+    // Stay on the slide the user was on, by identity.
+    setActiveIndex((prev) => {
+      const at = ids.indexOf(prevEdits[prev]?.id ?? -1);
+      return at >= 0 ? at : Math.min(prev, Math.max(serverSlides.length - 1, 0));
+    });
+    for (const id of resave) scheduleSlideSaveRef.current(id);
+    if (sameList) return 'same';
+    resetSeqRef.current += 1;
+    return matched ? 'changed' : 'reloaded';
+  }
+
+  // The server's slides and size, or null when they cannot be read.
+  async function readServerCarousel(): Promise<{ slides: CarouselSlide[]; size?: SecondLineSize } | null> {
+    try {
+      const res = await api.contentKits.get(contentKitId);
+      const carousel = res?.data?.carousel;
+      if (!res?.success || !Array.isArray(carousel?.slides) || carousel.slides.length === 0) {
+        throw new Error('The kit came back without slides');
+      }
+      return {
+        slides: carousel.slides.map(
+          (s: Parameters<typeof toEditorSlide>[0]) => toEditorSlide(s) as CarouselSlide,
+        ),
+        size: carousel.secondLineSize,
+      };
+    } catch (err) {
+      console.error('[carousel] could not read the slides back', err);
+      return null;
+    }
+  }
+
+  // Take a read of the server: its size (unless a size write of this editor is
+  // waiting) and its slides, by identity. No read leaves the editor stale.
+  function takeServerRead(read: { slides: CarouselSlide[]; size?: SecondLineSize } | null): SlideListSync {
+    if (!read) {
+      staleRef.current = true;
+      return 'failed';
+    }
+    if (read.size && sizePendingRef.current === 0) {
+      savedSizeRef.current = read.size;
+      desiredSizeRef.current = read.size;
+      setSecondLineSize(read.size);
+    }
+    return takeServerSlides(read.slides);
+  }
+
+  async function reconcileWithServer(): Promise<SlideListSync> {
+    return takeServerRead(await readServerCarousel());
+  }
+
+  // Inside a queued write: when the editor is stale, read the server first.
+  // False means the server still could not be read, so the write must not go.
+  async function confirmServerList(): Promise<boolean> {
+    if (!staleRef.current) return true;
+    const sync = await reconcileWithServer();
+    const changed = slideListChangedMessage(sync);
+    if (changed) showErrorToast(changed);
+    return sync !== 'failed';
+  }
+
+  // Wait until no write is queued or running (a running write can queue more).
+  async function settleQueue() {
+    let current: Promise<unknown>;
+    do {
+      current = queueRef.current;
+      await current;
+    } while (current !== queueRef.current);
+  }
+
+  // Before Post now, Schedule, Download, a restyle or a rebuild: wait for every
+  // write, then make sure the editor holds the server's list. Throws (and the
+  // caller sends nothing) when the server cannot be read, or when the list
+  // changed while this waited: the user has not seen what would go out.
+  async function readyToSend(outcome: string) {
+    const seq = resetSeqRef.current;
+    await settleQueue();
+    if (!inSync()) {
+      const sync = await enqueueWrite(() => reconcileWithServer());
+      if (sync === 'failed') throw new Error(sendBlockedMessage('failed', outcome));
+    }
+    if (resetSeqRef.current !== seq) throw new Error(sendBlockedMessage('changed', outcome));
+  }
+  useEffect(() => {
+    syncFnsRef.current = { confirmServerList, readyToSend };
+  });
+
   function enqueueStructuralPersist() {
     if (structuralTailRef.current) return;
     enqueueWrite(async () => {
@@ -295,19 +511,47 @@ export default function CarouselEditorModal({
       // inside the queue, so no later field save can overtake it.
       await new Promise((resolve) => setTimeout(resolve, 300));
       structuralTailRef.current = false;
+      if (staleRef.current) {
+        // An earlier failure left the server unread: read it first. The list
+        // it brings back replaces this change, so there is nothing to send.
+        const sync = await reconcileWithServer();
+        const message =
+          sync === 'failed'
+            ? SAVE_ERROR_MESSAGE
+            : slideListFailureMessage(null, sync) ?? null;
+        if (message) {
+          setSlideSaveError(message);
+          showErrorToast(message);
+        }
+        return;
+      }
+      const sentIds = editsRef.current.map((e) => e.id);
       const payload = mergeEditsIntoSlides(slidesRef.current, editsRef.current);
-      await api.contentKits.updateCarouselSlides(
-        contentKitId,
-        payload as unknown as Parameters<typeof api.contentKits.updateCarouselSlides>[1],
-      );
-    }).catch((err) => {
-      // The queue already moved on (enqueueWrite swallows rejections for the
-      // next task); tell the user so the UI and the server do not silently
-      // disagree.
-      console.error('[carousel] failed to persist slide order', err);
-      const conflict = slideListConflictMessage(err);
-      setSlideSaveError(conflict ?? SAVE_ERROR_MESSAGE);
-      showErrorToast(conflict ?? SAVE_ERROR_MESSAGE);
+      try {
+        await api.contentKits.updateCarouselSlides(
+          contentKitId,
+          payload as unknown as Parameters<typeof api.contentKits.updateCarouselSlides>[1],
+        );
+      } catch (err) {
+        console.error('[carousel] failed to persist slide order', err);
+        // Read the server back now, inside this write, so nothing queued after
+        // it runs on a list the server does not have.
+        const read = await readServerCarousel();
+        if (read && sameSlideList(read.slides, payload)) {
+          // The answer was lost after the server saved: it holds what was sent.
+          serverIdsRef.current = sentIds;
+          onCarouselUpdate();
+          return;
+        }
+        const sync = takeServerRead(read);
+        const message = slideListFailureMessage(err, sync) ?? SAVE_ERROR_MESSAGE;
+        setSlideSaveError(message);
+        showErrorToast(message);
+        return;
+      }
+      serverIdsRef.current = sentIds;
+      // The page under the editor re-reads the kit, so a reopen starts from it.
+      onCarouselUpdate();
     });
     structuralTailRef.current = true;
   }
@@ -348,6 +592,7 @@ export default function CarouselEditorModal({
       } as unknown as CarouselSlide);
     const next = insertBlankSlide(slidesRef.current, index, makeBlank, currentPreset) as CarouselSlide[];
     const blankEdit: SlideEdit = {
+      id: newIds(1)[0],
       text: '',
       position: { x: 0.5, y: 0.5 },
       backgroundImageUrl: undefined,
@@ -394,54 +639,53 @@ export default function CarouselEditorModal({
       attemptedSize = target;
       if (!force && target === savedSizeRef.current) return;
       const startVersion = structVersionRef.current;
-      const response = await api.contentKits.setSecondLineSize(contentKitId, target);
+      let rendered: RenderedSlideInput[] | undefined;
+      try {
+        const response = await api.contentKits.setSecondLineSize(contentKitId, target);
+        rendered = response?.data?.slides;
+      } catch (err) {
+        // No clear answer (a dropped connection or the long timeout): the
+        // server may have saved the size anyway. Read it back. If it did,
+        // carry on as if the answer had come; if not, report the failure.
+        if (!sizeSaveMayHaveLanded(err)) throw err;
+        const read = await readServerCarousel();
+        if (!read || read.size !== target) {
+          if (!read) staleRef.current = true;
+          else if (!inSync()) {
+            const changed = slideListChangedMessage(takeServerSlides(read.slides));
+            if (changed) showErrorToast(changed);
+          }
+          throw err;
+        }
+        rendered = read.slides;
+      }
       savedSizeRef.current = target;
-      const rendered = response?.data?.slides;
+      let sync: SlideListSync = 'same';
       if (
         rendered &&
         structVersionRef.current === startVersion &&
+        inSync() &&
         rendered.length === slidesRef.current.length
       ) {
+        // The editor holds the server's list in the server's order, so the
+        // new images fold in by position.
         const folded = foldRenderedSlides(slidesRef.current, rendered);
         slidesRef.current = folded;
         setSlides(folded);
-        onCarouselUpdate();
       } else if (rendered && structVersionRef.current === startVersion) {
-        // Local and server slide counts differ (an earlier structural write
-        // failed), so the response cannot be folded by index. The parent's
-        // refetch does not reset local slides when the count is unchanged, so
-        // take the server's full list as local state (as a reopen would):
-        // otherwise old-size urls reach Post, Download and the next
-        // structural write. Typed text on slides that are still the same slide
-        // on the server survives; the rest is what the server refused.
-        const serverSlides = rendered.map((raw) => normalizeServerSlide(raw as RestyledSlide));
-        const prevSlides = slidesRef.current;
-        const prevEdits = editsRef.current;
-        const keptNumbers = new Set<number>();
-        const nextEdits = serverSlides.map((srv) => {
-          const at = prevSlides.findIndex(
-            (p) => p.slideNumber === srv.slideNumber && p.text === srv.text,
-          );
-          if (at >= 0 && prevEdits[at]) {
-            keptNumbers.add(srv.slideNumber);
-            return prevEdits[at];
-          }
-          return seedEditFromSlide(srv);
-        });
-        structVersionRef.current += 1;
-        for (const [num, t] of Object.entries(slideSaveTimersRef.current)) {
-          if (keptNumbers.has(Number(num))) continue;
-          clearTimeout(t.timer);
-          delete slideSaveTimersRef.current[Number(num)];
-        }
-        syncBusy();
-        slidesRef.current = serverSlides;
-        editsRef.current = nextEdits;
-        setSlides(serverSlides);
-        setEdits(nextEdits);
-        setActiveIndex((prev) => Math.min(prev, Math.max(serverSlides.length - 1, 0)));
-        onCarouselUpdate();
+        // The editor's list is not the server's (an earlier slide-list save
+        // failed and the server could not be read then). Folding by position
+        // would pair images and copy from different slides, so take the
+        // server's slides by identity instead (see takeServerSlides).
+        sync = takeServerSlides(rendered.map((raw) => normalizeServerSlide(raw as RestyledSlide)));
+      } else {
+        // No slides in the answer, or a restyle landed while the size
+        // rendered (this answer may be older than it): read the server.
+        sync = await reconcileWithServer();
       }
+      const changed = slideListChangedMessage(sync);
+      if (changed) showErrorToast(changed);
+      onCarouselUpdate();
     })
       .catch((err) => {
         console.error('[carousel] failed to change the second line size', err);
@@ -485,9 +729,37 @@ export default function CarouselEditorModal({
   // wait counts (the click-time hasEdits would be stale).
   hasEditsRef.current = hasEdits;
 
+  const seededForRef = useRef<{ open: boolean; kit: string } | null>(null);
   useEffect(() => {
+    const prev = seededForRef.current;
+    seededForRef.current = { open, kit: contentKitId };
+    // Seeded while closed too, so the first render after opening has its slides.
+    const reopened = !prev || prev.open !== open || prev.kit !== contentKitId;
+    // Only the count changed while open, and it matches the server's list as
+    // this editor last saw it: the parent re-read the server after this
+    // editor's own write. Keep local state, or unsaved typing would be wiped.
+    if (!reopened && initialSlides.length === serverIdsRef.current.length) return;
+    // Typing still waiting on its debounce goes out first, as typed.
+    const waiting = Object.values(slideSaveTimersRef.current);
+    slideSaveTimersRef.current = {};
+    for (const t of waiting) {
+      clearTimeout(t.timer);
+      t.fire();
+    }
+    // Same count as the server list the editor knew: keep those ids, so a
+    // field save still waiting in the queue finds its slide.
+    const ids =
+      initialSlides.length === serverIdsRef.current.length
+        ? [...serverIdsRef.current]
+        : newIds(initialSlides.length);
+    const seeded = initialSlides.map((s, i) => seedEditFromSlide(s, ids[i]));
+    structVersionRef.current += 1;
+    serverIdsRef.current = ids;
+    staleRef.current = false;
+    slidesRef.current = initialSlides;
+    editsRef.current = seeded;
     setSlides(initialSlides);
-    setEdits(initialSlides.map(seedEditFromSlide));
+    setEdits(seeded);
     // Clamp activeIndex when slides shrink (e.g., post-restyle: original 10
     // branded-overlay → user picks Tweet Card → regenerate returns 5 slides
     // via text-parsing fallback). Without this, activeIndex stays out of
@@ -542,67 +814,85 @@ export default function CarouselEditorModal({
   // Debounced PATCH for per-slide edits (structured fields, or the legacy
   // text box). 600ms cadence matches the post-caption pattern; long enough
   // for a fast typist to finish a thought, short enough that "Saving…"
-  // feedback feels real. Timers are keyed by slideNumber. A timer that fires
-  // hands its write to the shared queue; structural ops cancel unfired ones.
+  // feedback feels real. Timers are keyed by slide id. A timer that fires
+  // takes the slide's text as typed and hands the write to the shared queue;
+  // the write finds the slide's place on the server when it runs (earlier
+  // writes in the queue can move it). Structural ops cancel unfired timers:
+  // their text rides in the slide-list save. `savingSlide` holds a slide id.
   const [savingSlide, setSavingSlide] = useState<number | null>(null);
   const [slideSaveError, setSlideSaveError] = useState<string | null>(null);
 
   const scheduleSlideSave = useCallback(
-    (slideNumber: number, patch: { structured?: StructuredFields; text?: string }) => {
-      const existing = slideSaveTimersRef.current[slideNumber];
+    (id: number) => {
+      const existing = slideSaveTimersRef.current[id];
       if (existing) clearTimeout(existing.timer);
       const fire = () => {
+        const edit = editsRef.current.find((e) => e.id === id);
+        if (!edit) return;
+        const patch = fieldSavePatch(edit);
         void enqueueWrite(async () => {
-          setSavingSlide(slideNumber);
+          if (!(await syncFnsRef.current.confirmServerList())) return;
+          // Not on the server (an added slide whose save has not landed, or a
+          // slide the server no longer has): nothing to address. Its text
+          // rides in the next slide-list save, or the reset kept it locally.
+          const at = serverIdsRef.current.indexOf(id);
+          if (at < 0) return;
+          setSavingSlide(id);
           setSlideSaveError(null);
           try {
-            await api.contentKits.updateSlide(contentKitId, slideNumber, patch);
+            await api.contentKits.updateSlide(contentKitId, at + 1, patch);
           } catch (err) {
             console.error('Failed to save slide edit', err);
             setSlideSaveError(SAVE_ERROR_MESSAGE);
           } finally {
-            setSavingSlide((curr) => (curr === slideNumber ? null : curr));
+            setSavingSlide((curr) => (curr === id ? null : curr));
           }
         });
       };
       const timer = setTimeout(() => {
-        delete slideSaveTimersRef.current[slideNumber];
+        delete slideSaveTimersRef.current[id];
         fire();
       }, 600);
-      slideSaveTimersRef.current[slideNumber] = { timer, fire };
+      slideSaveTimersRef.current[id] = { timer, fire };
       syncBusy();
     },
     [contentKitId, enqueueWrite, syncBusy],
   );
+  useEffect(() => {
+    scheduleSlideSaveRef.current = scheduleSlideSave;
+  }, [scheduleSlideSave]);
 
   const handleStructuredFieldChange = useCallback(
     (slideIndex: number, field: keyof StructuredFields, value: string) => {
-      const slide = slides[slideIndex];
-      if (!slide) return;
+      const edit = edits[slideIndex];
+      if (!edit) return;
 
       const merged: StructuredFields = {
-        ...(edits[slideIndex]?.structured || {}),
+        ...(edit.structured || {}),
         [field]: value,
       };
       updateEdit(slideIndex, { structured: merged });
+      // The timer reads the edit when it fires, so the ref must have it now.
+      editsRef.current = editsRef.current.map((e) => (e.id === edit.id ? { ...e, structured: merged } : e));
       // Re-bake the displayed/exported PNG after the jsonb PATCH settles so
       // the filmstrip + export reflect the copy edit instead of going stale.
       scheduleRebakeRef.current();
-      scheduleSlideSave(slide.slideNumber, { structured: merged });
+      scheduleSlideSave(edit.id);
     },
-    [slides, edits, scheduleSlideSave],
+    [edits, scheduleSlideSave],
   );
 
   // Legacy (non-structured) slides edit one text box. It used to be local
   // state only, so the edit vanished on refresh.
   const handleLegacyTextChange = useCallback(
     (slideIndex: number, value: string) => {
-      const slide = slides[slideIndex];
-      if (!slide) return;
+      const edit = edits[slideIndex];
+      if (!edit) return;
       updateEdit(slideIndex, { text: value });
-      scheduleSlideSave(slide.slideNumber, { text: value });
+      editsRef.current = editsRef.current.map((e) => (e.id === edit.id ? { ...e, text: value } : e));
+      scheduleSlideSave(edit.id);
     },
-    [slides, scheduleSlideSave],
+    [edits, scheduleSlideSave],
   );
 
   // On unmount, send every unfired field save into the queue instead of
@@ -743,7 +1033,17 @@ export default function CarouselEditorModal({
     try {
       // Queued so it never reads the server before a pending save or
       // structural write has landed; overrides are rebuilt at send time.
-      await enqueueWrite(() => runComposeOnlyRefresh(buildOverrides()));
+      await enqueueWrite(async () => {
+        // Compose pairs overrides with the server's slides by position: never
+        // send it while the editor's list is not the server's.
+        if (!(await syncFnsRef.current.confirmServerList())) return;
+        if (!inSync()) {
+          // A slide-list save is queued behind this bake: bake after it.
+          rebakeDirty.current = true;
+          return;
+        }
+        return runComposeOnlyRefresh(buildOverrides());
+      });
     } catch (err) {
       console.error('Failed to refresh carousel preview', err);
     } finally {
@@ -893,11 +1193,13 @@ export default function CarouselEditorModal({
 
     setPreparing(true);
     try {
+      // Overrides pair with the server's slides by position.
+      await syncFnsRef.current.readyToSend('the editor was not prepared');
       const response = await api.contentKits.regenerateCarousel(contentKitId, {
         designPreset: (currentPreset as any) || 'auto',
         // Without overrides the server rebuilds from stored content and the
         // user's edits are lost.
-        slideOverrides: edits.map((e) => ({ text: e.text, structured: e.structured })),
+        slideOverrides: editsRef.current.map((e) => ({ text: e.text, structured: e.structured })),
       });
       if (controller.signal.aborted) return;
       if (response.success && response.data?.carousel?.slides) {
@@ -906,8 +1208,11 @@ export default function CarouselEditorModal({
         cancelPendingFieldSaves();
         slidesRef.current = newSlides;
         setSlides(newSlides);
-        const newEdits = newSlides.map(seedEditFromSlide);
+        const ids = newIds(newSlides.length);
+        const newEdits = newSlides.map((s: CarouselSlide, i: number) => seedEditFromSlide(s, ids[i]));
         editsRef.current = newEdits;
+        serverIdsRef.current = ids;
+        staleRef.current = false;
         setEdits(newEdits);
         onCarouselUpdate();
         if (newSlides.some((s: CarouselSlide) => s.backgroundUrl)) {
@@ -919,7 +1224,7 @@ export default function CarouselEditorModal({
     } finally {
       if (!controller.signal.aborted) setPreparing(false);
     }
-  }, [preparing, hasBackground, contentKitId, currentPreset, onCarouselUpdate, edits, cancelPendingFieldSaves]);
+  }, [preparing, hasBackground, contentKitId, currentPreset, onCarouselUpdate, cancelPendingFieldSaves]);
 
   /**
    * Refresh preview for single-pass templates (tweet-style). Calls the
@@ -932,6 +1237,8 @@ export default function CarouselEditorModal({
     if (refreshingPreview) return;
     setRefreshingPreview(true);
     try {
+      // Overrides pair with the server's slides by position.
+      await readyToSend('the preview was not refreshed');
       // Queued behind pending saves and structural writes, and overrides are
       // read at send time, so the rebuild uses what the server now holds.
       let startVersion = structVersionRef.current;
@@ -977,9 +1284,16 @@ export default function CarouselEditorModal({
   // updateSlide PATCH hasn't landed yet. Backend prefers override.structured over
   // the persisted slide.structured at render time.
   const handleDownload = async (slideIndex?: number) => {
-    // A pending size save lands first, so the stored images downloaded are the re-rendered ones.
+    // Every queued write lands first (a pending size save re-renders the stored
+    // images), and the editor must hold the server's list.
     setDownloading(true);
-    await queueRef.current;
+    try {
+      await readyToSend('nothing was downloaded');
+    } catch (err) {
+      showErrorToast(err, 'downloading carousel');
+      setDownloading(false);
+      return;
+    }
     const strategy = chooseDownloadStrategy(slidesRef.current, buildOverrides(), hasEditsRef.current);
     const startVersion = structVersionRef.current;
     // Still download what was rendered, but never let a response from before a
@@ -1053,6 +1367,38 @@ export default function CarouselEditorModal({
     }
   };
 
+  // A restyle rebuilds the slides from what the server holds: send typed text
+  // still waiting on its debounce first, and make sure the list is the server's.
+  const prepareRestyle = async () => {
+    const waiting = Object.values(slideSaveTimersRef.current);
+    slideSaveTimersRef.current = {};
+    for (const t of waiting) {
+      clearTimeout(t.timer);
+      t.fire();
+    }
+    syncBusy();
+    await readyToSend('the style was not changed');
+  };
+
+  // What Post now and Schedule hand the finalizer: one override per slide of
+  // `list`, in order. Read after the send guard, so it is the server's list.
+  const buildRecipe = (list: SlideEdit[]): FinalizationRecipe => ({
+    kind: 'carousel',
+    kit_id: contentKitId,
+    design_preset: (currentPreset === 'photo-overlay' ? 'auto' : currentPreset) as 'auto' | 'tweet-style' | 'text-box' | 'branded-overlay' | 'quote-card' | 'stats-card',
+    // Flush every editable field. Backend finalizer prefers
+    // override-wins precedence so a click between editing and
+    // posting still ships the right pixels even before the
+    // debounced updateSlide PATCH lands.
+    slide_overrides: list.map((e) => ({
+      text: e.text,
+      text_position: e.position,
+      structured: e.structured,
+      backgroundImageUrl: e.backgroundImageUrl,
+      redKeyword: e.redKeyword,
+    })),
+  });
+
   const handleRestyleComplete = (carousel: {
     slides: RestyledSlide[];
     designPreset?: string;
@@ -1070,8 +1416,12 @@ export default function CarouselEditorModal({
     cancelPendingFieldSaves();
     slidesRef.current = newSlides;
     setSlides(newSlides);
-    const newEdits = newSlides.map(seedEditFromSlide);
+    const ids = newIds(newSlides.length);
+    const newEdits = newSlides.map((s, i) => seedEditFromSlide(s, ids[i]));
     editsRef.current = newEdits;
+    serverIdsRef.current = ids;
+    staleRef.current = false;
+    resetSeqRef.current += 1;
     setEdits(newEdits);
     // Clamp activeIndex so we don't end up out of bounds when the new
     // carousel has fewer slides than the old one (Tweet Card text-parsing
@@ -1208,7 +1558,7 @@ export default function CarouselEditorModal({
                     Slide {activeSlide.slideNumber} content
                   </label>
                   <span className="text-[11px] text-muted-foreground tabular-nums">
-                    {savingSlide === activeSlide.slideNumber
+                    {savingSlide === activeEdit.id
                       ? 'Saving…'
                       : rebaking
                       ? 'Updating preview…'
@@ -1310,7 +1660,7 @@ export default function CarouselEditorModal({
                 <div className="flex items-center justify-between">
                   <label className="text-sm font-medium text-foreground">Slide {activeSlide.slideNumber} Text</label>
                   <span className="text-[11px] text-muted-foreground tabular-nums">
-                    {savingSlide === activeSlide.slideNumber
+                    {savingSlide === activeEdit.id
                       ? 'Saving…'
                       : slideSaveError
                       ? <span className="text-red-500">{slideSaveError}</span>
@@ -1473,7 +1823,7 @@ export default function CarouselEditorModal({
             )}
 
             {/* Style editor */}
-            <CarouselStyleEditor kitId={contentKitId} currentDesignPreset={currentPreset} uploadId={uploadId} slideCount={slides.length} onRestyleComplete={handleRestyleComplete} />
+            <CarouselStyleEditor kitId={contentKitId} currentDesignPreset={currentPreset} uploadId={uploadId} slideCount={slides.length} onRestyleComplete={handleRestyleComplete} beforeApply={prepareRestyle} />
 
             {/* Post caption — the text to paste into Instagram when uploading.
                 Editable: typing persists to generated_carousels.suggested_caption
@@ -1517,27 +1867,13 @@ export default function CarouselEditorModal({
               mediaUrls={slides.map((s) => s.publicUrl).filter(Boolean)}
               getMediaUrls={() => slidesRef.current.map((s) => s.publicUrl).filter(Boolean)}
               outputKind="carousel"
-              beforeSubmit={() => queueRef.current}
+              beforeSubmit={() => readyToSend('nothing was sent')}
               disabledReasons={{
                 youtube: 'YouTube posting supports vertical video clips, not carousels.',
                 tiktok: 'TikTok only takes video. Schedule a clip to TikTok instead.',
               }}
-              finalizationRecipe={{
-                kind: 'carousel',
-                kit_id: contentKitId,
-                design_preset: (currentPreset === 'photo-overlay' ? 'auto' : currentPreset) as 'auto' | 'tweet-style' | 'text-box' | 'branded-overlay' | 'quote-card' | 'stats-card',
-                // Flush every editable field. Backend finalizer prefers
-                // override-wins precedence so a click between editing and
-                // posting still ships the right pixels even before the
-                // debounced updateSlide PATCH lands.
-                slide_overrides: edits.map((e) => ({
-                  text: e.text,
-                  text_position: e.position,
-                  structured: e.structured,
-                  backgroundImageUrl: e.backgroundImageUrl,
-                  redKeyword: e.redKeyword,
-                })),
-              }}
+              finalizationRecipe={buildRecipe(edits)}
+              getFinalizationRecipe={() => buildRecipe(editsRef.current)}
             />
 
           </div>
