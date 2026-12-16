@@ -137,6 +137,7 @@ beforeEach(() => {
   readBacks = [];
   install();
 });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 /**
  * A request A carries what was typed; the trim starts; A is answered (taken by the server, or not)
