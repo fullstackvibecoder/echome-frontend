@@ -249,7 +249,9 @@ export function CaptionOverlay({
         setLockedWidthPx(innerBlockRef.current.offsetWidth);
       }
       setIsDragging(true);
-      const startXY = positionXY ?? { x: 0.5, y: 0.85 };
+      // Undragged: start from where the caption is drawn now (the measured
+      // centre of the block), so it does not jump when the drag begins.
+      const startXY = positionXY ?? measuredCentre(innerBlockRef.current, frameRef.current) ?? { x: 0.5, y: 0.85 };
       dragStartRef.current = {
         pointerX: e.clientX,
         pointerY: e.clientY,
@@ -272,8 +274,11 @@ export function CaptionOverlay({
       // positions in the outer 5-15% strip force wrap windows < ~250px
       // wide where text degenerates into 1-2 word lines. The tighter
       // range keeps rendered output legible at any user-chosen position.
-      const newX = Math.min(0.85, Math.max(0.15, dragStartRef.current.startPos.x + deltaX / rect.width));
-      const newY = Math.min(0.85, Math.max(0.15, dragStartRef.current.startPos.y + deltaY / rect.height));
+      // The range always includes where the drag started: a caption drawn
+      // outside it (top or split-bottom presets) must not jump on the first move.
+      const { startPos } = dragStartRef.current;
+      const newX = Math.min(Math.max(0.85, startPos.x), Math.max(Math.min(0.15, startPos.x), startPos.x + deltaX / rect.width));
+      const newY = Math.min(Math.max(0.85, startPos.y), Math.max(Math.min(0.15, startPos.y), startPos.y + deltaY / rect.height));
       onPositionChange({ x: newX, y: newY });
     },
     [containerRef, onPositionChange],
@@ -371,11 +376,12 @@ export function CaptionOverlay({
       : '0';
 
   // Position priority: positionXY (drag-to-position) > position enum > viewMode default.
-  // In draggable mode, ALWAYS use positionXY anchoring (default to bottom-center
-  // if user hasn't set one yet) so drag math is consistent regardless of mode.
+  // Undragged captions (also in the editor) are placed by captionPlacement, the
+  // mirror of the burn's resolvePlacement, so the editor shows where the export
+  // burns them. A drag starts from the measured centre and then sets positionXY.
   let positionStyle: React.CSSProperties;
   let wrapperClasses: string;
-  const effectiveXY = draggable ? (positionXY ?? { x: 0.5, y: 0.85 }) : positionXY;
+  const effectiveXY = positionXY;
   if (effectiveXY) {
     positionStyle = {
       left: `${effectiveXY.x * 100}%`,
@@ -401,6 +407,7 @@ export function CaptionOverlay({
           ? { top: `${marginPx}px` }
           : { top: '50%', transform: 'translateY(-50%)' }),
     };
+    // The wrapper spans the frame width; only the block takes pointer events.
     wrapperClasses = 'absolute flex justify-center pointer-events-none z-20';
   }
 
@@ -446,6 +453,7 @@ export function CaptionOverlay({
               : { maxWidth: '85%' as const }),
           // Draggable affordance: dashed outline + grab cursor when edit mode
           ...(draggable ? {
+            pointerEvents: 'auto' as const,
             cursor: isResizing ? 'nwse-resize' : isDragging ? 'grabbing' : 'grab',
             outline: isInteracting ? '2px dashed rgba(0,212,255,0.7)' : '1px dashed rgba(255,255,255,0.4)',
             outlineOffset: '4px',
@@ -528,7 +536,25 @@ function activePageWordIndex(page: CaptionPage, style: CaptionStylePreset, t: nu
     const i = page.lines.flat().findIndex((w) => w.start === page.start && w.end === page.end);
     if (i >= 0) return i;
   }
+  // highlight and underline light a word only while it is spoken; the burn lights nothing in the gaps.
+  if (style === 'highlight' || style === 'underline') return getActivePageWordIndex(page, t, 'none');
   return getActivePageWordIndex(page, t);
+}
+
+/** Centre of the caption block as a share of the frame, or null when either box has no size (not laid out). */
+function measuredCentre(
+  block: HTMLElement | null,
+  frame: HTMLElement | null,
+): { x: number; y: number } | null {
+  if (!block || !frame) return null;
+  const b = block.getBoundingClientRect();
+  const f = frame.getBoundingClientRect();
+  if (!(f.width > 0 && f.height > 0 && b.width > 0 && b.height > 0)) return null;
+  const clamp = (v: number) => Math.min(1, Math.max(0, v));
+  return {
+    x: clamp((b.left + b.width / 2 - f.left) / f.width),
+    y: clamp((b.top + b.height / 2 - f.top) / f.height),
+  };
 }
 
 /**
@@ -655,7 +681,8 @@ function PageWords({
                   // libass grows the whole line to the scaled word; keep the line box in step.
                   wordStyle.lineHeight = `${linePx * 1.2}px`;
                 } else {
-                  wordStyle.opacity = DIM_OPACITY;
+                  // The burn fades the fill only (\1a); outline and shadow stay solid.
+                  wordStyle.color = `rgba(255, 255, 255, ${DIM_OPACITY})`;
                 }
               }
 

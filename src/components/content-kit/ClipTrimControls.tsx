@@ -38,13 +38,21 @@ interface ClipTrimControlsProps {
   transcriptWords?: TrimTranscriptWord[];
   /** The modal's underlying <video> element, used to read the playhead for "Set at playhead". */
   videoRef: React.RefObject<HTMLVideoElement | null>;
+  /** A trim or reset job was started (the request is about to go out). */
+  onTrimStart?: () => void;
+  /** The job did not start or finished as failed: nothing changed. */
+  onTrimFailed?: () => void;
   onTrimApplied: (media: { url: string; thumbnailUrl: string | null }, bounds: { startTime: number; endTime: number }) => void;
 }
 
 /** Minimum kept duration, in seconds. */
 const MIN_DURATION = 3;
+/** Matches the server's NO_CHANGE_TOLERANCE_SECONDS (clip-trim-service.ts). */
+const NO_CHANGE_TOLERANCE_SECONDS = 0.01;
 const POLL_INTERVAL_MS = 1500;
 const POLL_MAX_MS = 3 * 60 * 1000;
+/** Backoff after a failed status poll: 1.5s, 3s, 6s, then 8s. */
+const POLL_ERROR_MAX_MS = 8000;
 
 function clamp(value: number, lo: number, hi: number): number {
   return Math.min(Math.max(value, lo), hi);
@@ -91,6 +99,8 @@ export function ClipTrimControls({
   trimStatus,
   transcriptWords,
   videoRef,
+  onTrimStart,
+  onTrimFailed,
   onTrimApplied,
 }: ClipTrimControlsProps) {
   const [inTime, setInTime] = useState(startTime);
@@ -110,6 +120,7 @@ export function ClipTrimControls({
   const barRef = useRef<HTMLDivElement>(null);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollStartedAtRef = useRef(0);
+  const pollErrorsRef = useRef(0);
   // Guards against setState/onTrimApplied firing after unmount, for a
   // getTrimStatus request that was already in flight.
   const mountedRef = useRef(true);
@@ -154,9 +165,10 @@ export function ClipTrimControls({
     stopPolling();
     setTimedOut(false);
     pollStartedAtRef.current = Date.now();
+    pollErrorsRef.current = 0;
     const token = pollTokenRef.current;
 
-    const tick = () => {
+    const tick = (delay: number = POLL_INTERVAL_MS) => {
       pollTimerRef.current = setTimeout(async () => {
         // A newer poll loop started, or stopPolling ran, while this tick
         // was waiting — bail without touching state or scheduling again.
@@ -174,6 +186,7 @@ export function ClipTrimControls({
           // poll loop was stopped/superseded while it was pending.
           if (token !== pollTokenRef.current || !mountedRef.current) return;
 
+          pollErrorsRef.current = 0;
           const data = res.data;
           if (data.trimStatus === 'processing') {
             tick();
@@ -184,23 +197,26 @@ export function ClipTrimControls({
           setError(data.trimError);
           setNotes(data.trimNotes);
           setTrimmedFlag(data.isTrimmed);
+          if (data.trimStatus === 'failed') onTrimFailed?.();
           if (data.trimStatus === 'idle') {
             setInTime(data.startTime);
             setOutTime(data.endTime);
             setApplied(true);
             onTrimApplied(data.media, { startTime: data.startTime, endTime: data.endTime });
           }
-        } catch (err) {
+        } catch {
           if (token !== pollTokenRef.current || !mountedRef.current) return;
-          stopPolling();
-          setStatus('failed');
-          setError(extractApiError(err, 'Failed to check trim status').message);
+          // One failed poll does not mean the job failed: it may well have
+          // landed. Keep polling with a short backoff; the overall timeout
+          // still applies and ends the loop.
+          pollErrorsRef.current += 1;
+          tick(Math.min(POLL_INTERVAL_MS * 2 ** (pollErrorsRef.current - 1), POLL_ERROR_MAX_MS));
         }
-      }, POLL_INTERVAL_MS);
+      }, delay);
     };
 
     tick();
-  }, [uploadId, clipId, stopPolling, onTrimApplied]);
+  }, [uploadId, clipId, stopPolling, onTrimApplied, onTrimFailed]);
 
   const applyIn = useCallback(
     (candidate: number) => {
@@ -306,46 +322,56 @@ export function ClipTrimControls({
   const handleStartError = useCallback(
     (err: unknown, fallback: string) => {
       const { message, code, status } = extractApiError(err, fallback);
-      if (status === 409 || code === 'IN_PROGRESS') {
-        setError('A trim is already running.');
+      // NO_CHANGE and NOT_TRIMMED mean the server already holds the state we
+      // asked for (an earlier request landed while its poll was lost). Treat
+      // them like IN_PROGRESS: poll, so the landed state reaches onTrimApplied.
+      if (status === 409 || code === 'IN_PROGRESS' || code === 'NO_CHANGE' || code === 'NOT_TRIMMED') {
+        setError(code === 'NO_CHANGE' || code === 'NOT_TRIMMED' ? null : 'A trim is already running.');
         setStatus('processing');
         startPolling();
         return;
       }
       setStatus('failed');
       setError(message);
+      onTrimFailed?.();
     },
-    [startPolling],
+    [startPolling, onTrimFailed],
   );
 
   const handleApply = useCallback(async () => {
     setError(null);
     setNotes(null);
     setStatus('processing');
+    onTrimStart?.();
     try {
       await api.clips.trim(uploadId, clipId, { startTime: inTime, endTime: outTime });
       startPolling();
     } catch (err) {
       handleStartError(err, 'Failed to start trim');
     }
-  }, [uploadId, clipId, inTime, outTime, startPolling, handleStartError]);
+  }, [uploadId, clipId, inTime, outTime, startPolling, handleStartError, onTrimStart]);
 
   const handleResetToOriginal = useCallback(async () => {
     setError(null);
     setNotes(null);
     setStatus('processing');
+    onTrimStart?.();
     try {
       await api.clips.resetTrim(uploadId, clipId);
       startPolling();
     } catch (err) {
       handleStartError(err, 'Failed to reset trim');
     }
-  }, [uploadId, clipId, startPolling, handleStartError]);
+  }, [uploadId, clipId, startPolling, handleStartError, onTrimStart]);
 
   const range = Math.max(originalEndTime - originalStartTime, 0.001);
   const inPct = ((inTime - originalStartTime) / range) * 100;
   const outPct = ((outTime - originalStartTime) / range) * 100;
-  const unchanged = inTime === startTime && outTime === endTime;
+  // Same 0.01 s tolerance as the server's NO_CHANGE check, so float drift
+  // (0.3 + 0.1 - 0.1) keeps Apply disabled instead of round-tripping a no-op.
+  const unchanged =
+    Math.abs(inTime - startTime) <= NO_CHANGE_TOLERANCE_SECONDS &&
+    Math.abs(outTime - endTime) <= NO_CHANGE_TOLERANCE_SECONDS;
   const kept = outTime - inTime;
 
   const words = useMemo(() => transcriptWords ?? [], [transcriptWords]);
@@ -465,7 +491,16 @@ export function ClipTrimControls({
       )}
 
       {timedOut && (
-        <p className="text-[11px] text-muted-foreground">Still processing, check back shortly.</p>
+        <p className="flex items-center gap-2 text-[11px] text-muted-foreground">
+          Still processing, check back shortly.
+          <button
+            type="button"
+            onClick={startPolling}
+            className="underline-offset-2 hover:text-foreground hover:underline"
+          >
+            Check again
+          </button>
+        </p>
       )}
 
       {applied && status === 'idle' && (

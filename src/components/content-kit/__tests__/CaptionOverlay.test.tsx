@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { render } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { render, act, cleanup } from '@testing-library/react';
 import { CaptionOverlay } from '../CaptionOverlay';
 import type { CaptionPage } from '@/lib/caption-geometry';
 
@@ -206,8 +206,11 @@ describe('CaptionOverlay word-level looks mirror the burn', () => {
     const { get } = wordsOf('word_by_word', 1.5);
     expect(get('beta').style.color).toBe('rgb(255, 255, 0)');
     expect(get('beta').style.fontSize).toBe('120%');
-    expect(parseFloat(get('alpha').style.opacity)).toBeCloseTo(0.69, 1);
-    expect(parseFloat(get('gamma').style.opacity)).toBeCloseTo(0.69, 1);
+    // The burn fades the fill only (\1a&H50&): the fill colour is translucent white, the word itself stays opaque.
+    expect(get('alpha').style.color).toMatch(/^rgba\(255, 255, 255, 0\.6\d*\)$/);
+    expect(get('gamma').style.color).toMatch(/^rgba\(255, 255, 255, 0\.6\d*\)$/);
+    expect(get('alpha').style.opacity).toBe('');
+    expect(get('gamma').style.opacity).toBe('');
     expect(get('alpha').style.fontSize).toBe('');
   });
 
@@ -344,5 +347,136 @@ describe('CaptionOverlay split view placement mirrors the burn', () => {
 
   it('center is the middle for line-level too', () => {
     expect(placeSplit('modern', 'center', 1080, 1920).style.top).toBe('50%');
+  });
+});
+
+
+describe('CaptionOverlay draggable and undragged placement', () => {
+  const one: CaptionPage[] = [{ start: 0, end: 4, lines: [[{ text: 'hello', start: 0, end: 1 }, { text: 'there', start: 1, end: 2 }], [{ text: 'friend', start: 2, end: 4 }]] }];
+  const wrapper = (c: HTMLElement) => c.querySelector('[data-tour="clip-editor-caption"]') as HTMLElement;
+  const place = (w: HTMLElement) => ({ top: w.style.top, bottom: w.style.bottom, transform: w.style.transform, pl: w.style.paddingLeft });
+
+  const cases: Array<[string, 'modern' | 'highlight' | 'classic' | 'bold', 'top' | 'center' | 'bottom', number, number, boolean, Record<string, string>]> = [
+    // label, style, position, frameW, frameH, split, expected px / css
+    ['portrait bottom modern', 'modern', 'bottom', 1080, 1920, false, { bottom: '350px' }],
+    ['portrait top modern', 'modern', 'top', 1080, 1920, false, { top: '100px' }],
+    ['portrait top word-level', 'highlight', 'top', 1080, 1920, false, { top: '350px' }],
+    ['portrait center', 'modern', 'center', 1080, 1920, false, { top: '50%', transform: 'translateY(-50%)' }],
+    ['landscape bottom modern', 'modern', 'bottom', 1920, 1080, false, { bottom: '196.875px' }],
+    ['landscape bottom bold', 'bold', 'bottom', 1920, 1080, false, { bottom: '225px' }],
+    ['landscape top classic', 'classic', 'top', 1920, 1080, false, { top: '61.3125px' }],
+    ['landscape center', 'modern', 'center', 1920, 1080, false, { top: '50%', transform: 'translateY(-50%)' }],
+    ['split bottom line-level', 'modern', 'bottom', 1080, 1920, true, { bottom: '150px' }],
+    ['split top line-level', 'modern', 'top', 1080, 1920, true, { top: '200px' }],
+    ['split word-level sits on the seam', 'highlight', 'bottom', 1080, 1920, true, { top: '50%', transform: 'translateY(-50%)' }],
+  ];
+
+  it.each(cases)('draggable but never dragged: %s is placed like the burn', (_l, style, position, fw, fh, split, expected) => {
+    const { container } = render(
+      <CaptionOverlay
+        segments={segs} pages={one} currentTime={1} isVisible style={style} viewMode={split ? 'split' : 'single'}
+        position={position} frameWidth={fw} frameHeight={fh} draggable onPositionChange={() => {}} onSizeChange={() => {}}
+      />,
+    );
+    const w = wrapper(container);
+    for (const [k, v] of Object.entries(expected)) expect((w.style as unknown as Record<string, string>)[k]).toBe(v);
+    // Not the old 85 percent anchor.
+    expect(w.style.left).toBe('0px');
+    expect(w.style.left).not.toBe('50%');
+  });
+
+  it.each(cases)('draggable and non-draggable agree: %s', (_l, style, position, fw, fh, split) => {
+    const props = { segments: segs, pages: one, currentTime: 1, isVisible: true, style, viewMode: (split ? 'split' : 'single') as 'single' | 'split', position, frameWidth: fw, frameHeight: fh };
+    const a = render(<CaptionOverlay {...props} />);
+    const b = render(<CaptionOverlay {...props} draggable onPositionChange={() => {}} />);
+    expect(place(wrapper(b.container))).toEqual(place(wrapper(a.container)));
+  });
+
+  it('a dragged caption keeps the positionXY anchor', () => {
+    const { container } = render(
+      <CaptionOverlay segments={segs} pages={one} currentTime={1} isVisible style="modern" viewMode="single"
+        frameWidth={1080} frameHeight={1920} draggable onPositionChange={() => {}} positionXY={{ x: 0.3, y: 0.6 }} />,
+    );
+    const w = wrapper(container);
+    expect(w.style.left).toBe('30%');
+    expect(w.style.top).toBe('60%');
+    expect(w.style.transform).toBe('translate(-50%, -50%)');
+  });
+
+  it('starts a drag from the measured centre of the caption, not from 85 percent', () => {
+    const onPositionChange = vi.fn();
+    const rect = (l: number, t: number, w: number, h: number) =>
+      ({ left: l, top: t, width: w, height: h, right: l + w, bottom: t + h, x: l, y: t, toJSON: () => ({}) }) as DOMRect;
+    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.hasAttribute('data-caption-frame')) return rect(100, 50, 300, 600);
+      if (this.parentElement?.getAttribute('data-tour') === 'clip-editor-caption') return rect(150, 300, 200, 100); // centre 250, 350 -> 0.5, 0.5
+      return rect(0, 0, 0, 0);
+    });
+    const { container } = render(
+      <CaptionOverlay segments={segs} pages={one} currentTime={1} isVisible style="modern" viewMode="single"
+        position="center" frameWidth={300} frameHeight={600} draggable onPositionChange={onPositionChange} />,
+    );
+    const w = wrapper(container);
+    (w as unknown as { setPointerCapture: () => void }).setPointerCapture = () => {};
+    // jsdom has no PointerEvent: a MouseEvent of the same name carries the coordinates.
+    const pointer = (el: HTMLElement, type: string, x: number, y: number) => {
+      const ev = new MouseEvent(type, { clientX: x, clientY: y, bubbles: true, cancelable: true });
+      Object.defineProperty(ev, 'pointerId', { value: 1 });
+      act(() => { el.dispatchEvent(ev); });
+    };
+    pointer(w.firstElementChild as HTMLElement, 'pointerdown', 250, 350);
+    pointer(w, 'pointermove', 280, 410); // +30 px of 300, +60 px of 600
+    expect(onPositionChange).toHaveBeenCalled();
+    const last = onPositionChange.mock.calls.at(-1)![0];
+    expect(last.x).toBeCloseTo(0.6, 5);
+    expect(last.y).toBeCloseTo(0.6, 5);
+    spy.mockRestore();
+  });
+
+  it.each([0.08, 0.88])('does not jump on the first move for a caption centred at y=%s', (cy) => {
+    const onPositionChange = vi.fn();
+    const rect = (l: number, t: number, w: number, h: number) =>
+      ({ left: l, top: t, width: w, height: h, right: l + w, bottom: t + h, x: l, y: t, toJSON: () => ({}) }) as DOMRect;
+    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.hasAttribute('data-caption-frame')) return rect(0, 0, 300, 600);
+      if (this.parentElement?.getAttribute('data-tour') === 'clip-editor-caption') return rect(100, cy * 600 - 20, 100, 40); // centre x 0.5
+      return rect(0, 0, 0, 0);
+    });
+    const { container } = render(
+      <CaptionOverlay segments={segs} pages={one} currentTime={1} isVisible style="modern" viewMode="single"
+        position="center" frameWidth={300} frameHeight={600} draggable onPositionChange={onPositionChange} />,
+    );
+    const w = wrapper(container);
+    (w as unknown as { setPointerCapture: () => void }).setPointerCapture = () => {};
+    const pointer = (el: HTMLElement, type: string, x: number, y: number) => {
+      const ev = new MouseEvent(type, { clientX: x, clientY: y, bubbles: true, cancelable: true });
+      Object.defineProperty(ev, 'pointerId', { value: 1 });
+      act(() => { el.dispatchEvent(ev); });
+    };
+    pointer(w.firstElementChild as HTMLElement, 'pointerdown', 150, cy * 600);
+    pointer(w, 'pointermove', 150, cy * 600); // zero movement
+    expect(onPositionChange.mock.calls.at(-1)![0].y).toBeCloseTo(cy, 5);
+    // Moving further out is still limited to the start; moving inward follows the pointer.
+    pointer(w, 'pointermove', 150, cy * 600 + (cy < 0.5 ? 60 : -60));
+    expect(onPositionChange.mock.calls.at(-1)![0].y).toBeCloseTo(cy + (cy < 0.5 ? 0.1 : -0.1), 5);
+    spy.mockRestore();
+  });
+
+  it('highlight and underline light no word in the gap between two words', () => {
+    const gapPage: CaptionPage = { start: 0, end: 3, lines: [[{ text: 'one', start: 0.2, end: 1 }, { text: 'two', start: 2, end: 3 }]] };
+    for (const style of ['highlight', 'underline'] as const) {
+      const { container } = render(
+        <CaptionOverlay segments={segs} pages={[gapPage]} currentTime={1.5} isVisible style={style} viewMode="single" frameHeight={1920} />,
+      );
+      for (const w of Array.from(container.querySelectorAll('[data-word]')) as HTMLElement[]) {
+        expect(w.style.color).toBe('');
+        expect(w.style.textDecoration).toBe('');
+      }
+      cleanup();
+    }
+    const { container } = render(
+      <CaptionOverlay segments={segs} pages={[gapPage]} currentTime={0.5} isVisible style="highlight" viewMode="single" frameHeight={1920} />,
+    );
+    expect((container.querySelector('[data-word="one"]') as HTMLElement).style.color).toBe('rgb(255, 255, 0)');
   });
 });

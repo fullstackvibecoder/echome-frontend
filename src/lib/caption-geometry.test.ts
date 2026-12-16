@@ -112,6 +112,24 @@ describe('getActivePageWordIndex', () => {
   });
 });
 
+describe('getActivePageWordIndex with gaps none (highlight, underline)', () => {
+  const gap: CaptionPage = {
+    start: 0, end: 3.5,
+    lines: [[{ text: 'a', start: 0.5, end: 1 }, { text: 'b', start: 2, end: 3 }]],
+  };
+  it('lights nothing before the first word, between words and after the last', () => {
+    expect(getActivePageWordIndex(gap, 0.1, 'none')).toBe(-1);
+    expect(getActivePageWordIndex(gap, 1.5, 'none')).toBe(-1);
+    expect(getActivePageWordIndex(gap, 3.2, 'none')).toBe(-1);
+  });
+  it('lights a word from its start up to, not including, its end', () => {
+    expect(getActivePageWordIndex(gap, 0.5, 'none')).toBe(0);
+    expect(getActivePageWordIndex(gap, 0.99, 'none')).toBe(0);
+    expect(getActivePageWordIndex(gap, 1, 'none')).toBe(-1);
+    expect(getActivePageWordIndex(gap, 2.5, 'none')).toBe(1);
+  });
+});
+
 describe('font em ratio', () => {
   it('turns the burn line height into a CSS em per family', () => {
     expect(FONT_EM_RATIO).toEqual({ inter: 0.8265, montserrat: 0.6402, bebas: 0.7692 });
