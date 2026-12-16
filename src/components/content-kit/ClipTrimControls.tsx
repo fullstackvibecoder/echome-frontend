@@ -47,6 +47,8 @@ interface ClipTrimControlsProps {
 
 /** Minimum kept duration, in seconds. */
 const MIN_DURATION = 3;
+/** Matches the server's NO_CHANGE_TOLERANCE_SECONDS (clip-trim-service.ts). */
+const NO_CHANGE_TOLERANCE_SECONDS = 0.01;
 const POLL_INTERVAL_MS = 1500;
 const POLL_MAX_MS = 3 * 60 * 1000;
 /** Backoff after a failed status poll: 1.5s, 3s, 6s, then 8s. */
@@ -365,7 +367,11 @@ export function ClipTrimControls({
   const range = Math.max(originalEndTime - originalStartTime, 0.001);
   const inPct = ((inTime - originalStartTime) / range) * 100;
   const outPct = ((outTime - originalStartTime) / range) * 100;
-  const unchanged = inTime === startTime && outTime === endTime;
+  // Same 0.01 s tolerance as the server's NO_CHANGE check, so float drift
+  // (0.3 + 0.1 - 0.1) keeps Apply disabled instead of round-tripping a no-op.
+  const unchanged =
+    Math.abs(inTime - startTime) <= NO_CHANGE_TOLERANCE_SECONDS &&
+    Math.abs(outTime - endTime) <= NO_CHANGE_TOLERANCE_SECONDS;
   const kept = outTime - inTime;
 
   const words = useMemo(() => transcriptWords ?? [], [transcriptWords]);
