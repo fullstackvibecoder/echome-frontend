@@ -232,6 +232,14 @@ describe('CaptionOverlay word-level looks mirror the burn', () => {
     expect(get('alpha').style.lineHeight).toBe('');
   });
 
+  it('word_by_word scales the active word letter spacing with its 120 percent, like libass scales Spacing by fscx', () => {
+    const { get, block } = wordsOf('word_by_word', 1.5);
+    // frame height 1920: the burn's 2 px Spacing, times 1.2 on the active word.
+    expect(block.style.letterSpacing).toBe('2px');
+    expect(parseFloat(get('beta').style.letterSpacing)).toBeCloseTo(2.4);
+    expect(get('alpha').style.letterSpacing).toBe('');
+  });
+
   it('word_by_word uses the page activeIndex, so two words with equal timings cannot swap', () => {
     const page: CaptionPage = {
       start: 1,
