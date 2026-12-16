@@ -50,6 +50,17 @@ export type { ReelTemplate, MusicTrackSummary, MusicTrack, TemplateSegment };
 // Re-export insights types for convenience
 export type { Scorecard };
 
+/** What a scheduled row tells the user about following kit edits (from GET /social-posting/calendar). */
+export type PlatformSyncState = 'updating' | 'updated' | 'too_late' | 'not_updated';
+export interface PlatformSync {
+  /** True only while the server is actually keeping this post in step with edits. */
+  follows_edits: boolean;
+  state: PlatformSyncState | null;
+  /** A short code or one of our own sentences. Never upstream text. */
+  note: string | null;
+  updated_at: string | null;
+}
+
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000/api';
 
@@ -4647,7 +4658,7 @@ export const api = {
     },
 
     /** Fanout-grouped calendar view. */
-    getCalendar: async (params?: { start?: string; end?: string; kit_id?: string }) => {
+    getCalendar: async (params?: { start?: string; end?: string; kit_id?: string; source_output_id?: string }) => {
       const response = await apiClient.get('/social-posting/calendar', { params });
       return response.data as ApiResponse<{
         events: Array<{
@@ -4667,6 +4678,10 @@ export const api = {
             posted_at?: string;
             platform_post_url?: string;
             error_message?: string;
+            /** Edit-following state for this row. Absent on rows the server does not track. */
+            sync?: PlatformSync;
+            /** ISO time. Present only on a held failed row: Retry is refused until then. */
+            held_until?: string;
           }>;
           aggregate_status: string;
           ai_suggested: boolean;
@@ -4674,6 +4689,8 @@ export const api = {
         }>;
         this_week: { scheduled: number; posted: number; failed: number };
         next_up?: { title: string; scheduled_at: string; platforms: string[] };
+        /** Drift first seen closer than this to post time is "already sending". */
+        sync_cutoff_minutes?: number;
       }>;
     },
 
