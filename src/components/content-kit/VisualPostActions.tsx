@@ -25,6 +25,7 @@ import { captionlessPlatforms, formatPlatformList } from '@/lib/caption-guard';
 import { buildFanoutFailureMessage } from './fanout-failures';
 import { Loader2, Send, CalendarClock, Sparkles } from 'lucide-react';
 import { PlatformMultiPicker, type PlatformId } from '@/components/scheduling/PlatformMultiPicker';
+import { isPostStopped } from './postStopped';
 
 /**
  * Finalization recipe describes how the backend should produce post-ready media.
@@ -224,8 +225,8 @@ export function VisualPostActions({ contentKitId, sourceOutputId, caption, media
         }
       }
     } catch (e: unknown) {
-      const msg = extractErrorMessage(e, 'Failed to post');
-      toast.error(msg);
+      // A pre-post step that already told the user what happened adds no second message.
+      if (!isPostStopped(e)) toast.error(extractErrorMessage(e, 'Failed to post'));
       console.error('[VisualPostActions] Post Now failed:', e);
     } finally {
       setSubmitting(false);
@@ -288,8 +289,7 @@ export function VisualPostActions({ contentKitId, sourceOutputId, caption, media
       setShowSchedule(false);
       setScheduledAt('');
     } catch (e: unknown) {
-      const msg = extractErrorMessage(e, 'Failed to schedule');
-      toast.error(msg);
+      if (!isPostStopped(e)) toast.error(extractErrorMessage(e, 'Failed to schedule'));
       console.error('[VisualPostActions] Schedule failed:', e);
     } finally {
       setSubmitting(false);

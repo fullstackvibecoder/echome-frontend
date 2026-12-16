@@ -24,6 +24,7 @@ vi.mock('@/components/scheduling/PlatformMultiPicker', () => ({
 }));
 
 import { VisualPostActions } from './VisualPostActions';
+import { postStoppedError } from './postStopped';
 
 function deferred() {
   let resolve!: () => void;
@@ -133,5 +134,45 @@ describe('VisualPostActions waits before reading media', () => {
     expect(createReminder).not.toHaveBeenCalled();
     expect(toastError).toHaveBeenCalledTimes(1);
     expect(toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it('Post now stops without a second message when the rejection says the save path already told the user', async () => {
+    render(
+      <VisualPostActions
+        contentKitId="kit1"
+        sourceOutputId="clip:c1"
+        caption="a caption"
+        mediaUrls={['https://x/clip.mp4']}
+        beforeSubmit={() => Promise.reject(postStoppedError())}
+      />,
+    );
+    await act(async () => {});
+    fireEvent.click(await screen.findByText('Post now'));
+    await act(async () => {});
+    expect(scheduleFanout).not.toHaveBeenCalled();
+    expect(toastError).not.toHaveBeenCalled();
+    expect(toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it('Schedule stops without a second message for the same rejection', async () => {
+    render(
+      <VisualPostActions
+        contentKitId="kit1"
+        sourceOutputId="clip:c1"
+        caption="a caption"
+        mediaUrls={['https://x/clip.mp4']}
+        beforeSubmit={() => Promise.reject(postStoppedError())}
+      />,
+    );
+    await act(async () => {});
+    fireEvent.click(await screen.findByText('pick'));
+    fireEvent.click(screen.getByText('Schedule'));
+    const input = document.querySelector('input[type="datetime-local"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '2030-01-01T10:00' } });
+    fireEvent.click(screen.getByText('Confirm schedule'));
+    await act(async () => {});
+    expect(scheduleFanout).not.toHaveBeenCalled();
+    expect(createReminder).not.toHaveBeenCalled();
+    expect(toastError).not.toHaveBeenCalled();
   });
 });
