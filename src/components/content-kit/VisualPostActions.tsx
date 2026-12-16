@@ -25,6 +25,7 @@ import { captionlessPlatforms, formatPlatformList } from '@/lib/caption-guard';
 import { buildFanoutFailureMessage } from './fanout-failures';
 import { Loader2, Send, CalendarClock, Sparkles } from 'lucide-react';
 import { PlatformMultiPicker, type PlatformId } from '@/components/scheduling/PlatformMultiPicker';
+import { ScheduledSyncNote } from '@/components/scheduling/ScheduledSyncNote';
 
 /**
  * Finalization recipe describes how the backend should produce post-ready media.
@@ -290,6 +291,7 @@ export function VisualPostActions({ contentKitId, sourceOutputId, caption, media
       }
       setShowSchedule(false);
       setScheduledAt('');
+      window.dispatchEvent(new Event('echome:scheduled-posts-changed'));
     } catch (e: unknown) {
       toast.error(extractErrorMessage(e, 'Failed to schedule'));
       console.error('[VisualPostActions] Schedule failed:', e);
@@ -371,6 +373,8 @@ export function VisualPostActions({ contentKitId, sourceOutputId, caption, media
           </button>
         </div>
       )}
+
+      <ScheduledSyncNote sourceOutputId={sourceOutputId} kitId={contentKitId} />
     </div>
   );
 }
