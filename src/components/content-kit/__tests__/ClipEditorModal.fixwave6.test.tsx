@@ -332,6 +332,8 @@ describe('F-R6: the poll gave up, the job landed unseen, a 409 re-reads the cuts
     jobState = 'idle';
     await act(async () => { (h.player!.onCaptionPositionChange as (p: XY) => void)({ x: 0.4, y: 0.6 }); });
     await advance(5000);
+    // The re-read polls once more; that poll lands the job (fix wave 7: only the landing tells the editor).
+    await advance(2000);
     expect(screen.queryByText(/Still processing/i)).toBeNull();
     expect(listInputs().length).toBeGreaterThan(0);
     expect(listInputs().map((i) => i.disabled)).toEqual(listInputs().map(() => false));
