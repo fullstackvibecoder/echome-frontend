@@ -245,6 +245,7 @@ export default function CarouselEditorModal({
   const savedSizeRef = useRef<SecondLineSize>(serverSecondLineSize ?? 'small');
   const desiredSizeRef = useRef<SecondLineSize>(serverSecondLineSize ?? 'small');
   const sizeTailRef = useRef(false);
+  const hasEditsRef = useRef(false);
   const sizePendingRef = useRef(0);
   // True while a size write is queued or running: slide-list edits are locked
   // (the server refuses them with 409 during a size render).
@@ -405,6 +406,11 @@ export default function CarouselEditorModal({
         slidesRef.current = folded;
         setSlides(folded);
         onCarouselUpdate();
+      } else if (rendered && structVersionRef.current === startVersion) {
+        // Local and server slide counts differ (an earlier structural write
+        // failed), so the response cannot be folded by index. Refetch instead of
+        // keeping old-size urls that the next structural write would persist.
+        onCarouselUpdate();
       }
     })
       .catch((err) => {
@@ -444,6 +450,10 @@ export default function CarouselEditorModal({
     }
     return false;
   });
+
+  // Download reads this after it waits for the queue, so text typed during the
+  // wait counts (the click-time hasEdits would be stale).
+  hasEditsRef.current = hasEdits;
 
   useEffect(() => {
     setSlides(initialSlides);
@@ -607,6 +617,13 @@ export default function CarouselEditorModal({
     [contentKitId],
   );
 
+  // A compose or regenerate response rendered at a size other than the saved
+  // one (another replica raced the size save) must not be folded in.
+  const rendersAtOtherSize = (carousel: unknown) => {
+    const size = (carousel as { secondLineSize?: string } | null | undefined)?.secondLineSize;
+    return size !== undefined && size !== savedSizeRef.current;
+  };
+
   /**
    * Run a compose-only regenerate using the given overrides and swap the
    * resulting slide URLs into local state. Shared by handlePhotoSelect
@@ -637,6 +654,7 @@ export default function CarouselEditorModal({
         // disagree (e.g. an insert whose write failed). Drop the response and
         // do NOT re-arm, or every bake would loop on the same mismatch.
         if (composed.length !== slidesRef.current.length) return;
+        if (rendersAtOtherSize(response.data.carousel)) return;
         setSlides((prev) => foldRenderedSlides(prev, composed));
         onCarouselUpdate();
       }
@@ -903,6 +921,10 @@ export default function CarouselEditorModal({
           onCarouselUpdate();
           return;
         }
+        if (rendersAtOtherSize(response.data.carousel)) {
+          onCarouselUpdate();
+          return;
+        }
         setSlides((prev) => foldRenderedSlides(prev, composed));
         toast.success('Preview updated');
         onCarouselUpdate();
@@ -924,7 +946,7 @@ export default function CarouselEditorModal({
     // A pending size save lands first, so the stored images downloaded are the re-rendered ones.
     setDownloading(true);
     await queueRef.current;
-    const strategy = chooseDownloadStrategy(slidesRef.current, buildOverrides(), hasEdits);
+    const strategy = chooseDownloadStrategy(slidesRef.current, buildOverrides(), hasEditsRef.current);
     const startVersion = structVersionRef.current;
     // Still download what was rendered, but never let a response from before a
     // structural change overwrite the current slide order.
@@ -953,7 +975,7 @@ export default function CarouselEditorModal({
           } else {
             for (const s of composed) await downloadImage(s.publicUrl, `carousel-slide-${s.slideNumber}.png`);
           }
-          if (!structureMoved(composed.length)) {
+          if (!structureMoved(composed.length) && !rendersAtOtherSize(response.data.carousel)) {
             setSlides((prev) => foldRenderedSlides(prev, composed));
           }
         }
@@ -976,7 +998,7 @@ export default function CarouselEditorModal({
           }
           // Update slides with new renders (structured included so the
           // refresh-banner dirty check clears — same as handleRefreshPreview)
-          if (!structureMoved(composed.length)) {
+          if (!structureMoved(composed.length) && !rendersAtOtherSize(response.data.carousel)) {
             setSlides((prev) => foldRenderedSlides(prev, composed));
           }
         }
@@ -1286,6 +1308,7 @@ export default function CarouselEditorModal({
                         role="radio"
                         aria-checked={selected}
                         onClick={() => handlePickSize(o.value)}
+                        disabled={downloading}
                         className={`min-h-[44px] rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
                           selected
                             ? 'border-primary-interactive bg-primary-interactive/10 text-foreground'
