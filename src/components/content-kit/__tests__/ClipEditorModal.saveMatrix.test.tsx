@@ -10,7 +10,9 @@
 //       says so in exactly one message that says nothing was posted and names its cause (never the
 //       generic fallback); a post with nothing lost or refused (no event, one network blip, or one
 //       rev-only 409) goes out, exactly once; and what goes out carries the video of the cut the
-//       server has at that moment, never the one from before a trim (fix wave 8);
+//       server has at that moment, never the one from before a trim (fix wave 8); and nothing goes out
+//       while this tab's own trim runs: a post whose wait ends then stops with the one plain message
+//       "Your trim is still running." (fix wave 9), never said when no job of this tab runs;
 //   (d) the save chip ends true: never "retrying" with nothing to retry, and its Retry saves;
 //   (e) nothing typed after a reseed is dropped;
 //   (f) one tell per trim job (invariant A): for each job the cut panel told the editor started, the
@@ -568,6 +570,7 @@ type Phase = 'pre' | 'during' | 'reseed' | 'after';
 type Edit = { kind: 'fix' | 'pos'; line: string; text: string; phase: Phase; seq: number; replaced?: boolean };
 const DIDNT_SAVE = "Your last caption edit didn't save, so nothing was posted. Try again.";
 const FALLBACK = 'Your caption edits were not saved.';
+const TRIM_RUNNING = 'Your trim is still running. Post when it finishes.';
 
 async function runCell(row: Row, event: Event, post: Post): Promise<string[]> {
   const problems: string[] = [];
@@ -1147,7 +1150,9 @@ async function runCell(row: Row, event: Event, post: Post): Promise<string[]> {
     const pre = edits.filter(
       (e) => e.phase === 'pre' && !e.replaced && !edits.some((x) => x.phase === 'pre' && x.line === e.line && x.seq > e.seq),
     );
-    const stopSaid = messages.filter((m) => /nothing was posted/i.test(m.text));
+    const stopSaid = messages.filter((m) => /nothing was posted/i.test(m.text) || m.text === TRIM_RUNNING);
+    /** This tab's job ran at `seq`: the editor was told it started, and no outcome came after that start. */
+    const jobRunsAt = (seq: number) => h.tells.reduce((on, t) => (t.seq < seq ? t.kind === 'start' : on), false);
     if (!wait) {
       problems.push('(c) the post never finished waiting');
     } else {
@@ -1162,12 +1167,16 @@ async function runCell(row: Row, event: Event, post: Post): Promise<string[]> {
           problems.push(`(c) went out with ${out.media.join(', ') || 'no video'} while the server had ${out.serverMedia}`);
         }
         if (stopSaid.length) problems.push('(c) said nothing was posted, but it posted');
+        if (jobRunsAt(wait.end)) problems.push("(c) went out while this tab's trim was still running");
       } else {
         if (wire.wentOut.length) problems.push('(c) stopped, yet it went out');
         if (stopSaid.length !== 1) problems.push(`(c) ${stopSaid.length} messages say nothing was posted: ${said}`);
         if (stopSaid.some((m) => m.text.startsWith(FALLBACK))) problems.push(`(c) the stop gave the generic text, not its cause: ${said}`);
         const unsavedAtStop = pre.filter((e) => !wait.server.includes(e.text));
-        if (unsavedAtStop.length === 0 && lost === 0) problems.push('(c) stopped with every edit saved');
+        // The trim stop names its own cause: this tab's job, still running when the wait ended.
+        const trimStop = stopSaid.some((m) => m.text === TRIM_RUNNING);
+        if (trimStop && !jobRunsAt(wait.end)) problems.push("(c) said the trim is still running, but no job of this tab ran");
+        if (!trimStop && unsavedAtStop.length === 0 && lost === 0) problems.push('(c) stopped with every edit saved');
       }
       // The late and slow trims (and every trim in a row with nothing on the wire) land inside the wait.
       const landsInWait = event === 'trimHere' || event === 'trimHere:slow' || event === 'trimHere:slow-net' ||

@@ -82,6 +82,11 @@ function saveErrorInfo(err: unknown): SaveErrorInfo {
   return { status: r?.status, code: r?.data?.error?.code, message: r?.data?.error?.message, freshClip: r?.data?.data?.clip };
 }
 
+/** Post now and Schedule while this tab's own trim or Reset is running: the cut is about to change. */
+const TRIM_RUNNING_STOP = 'Your trim is still running. Post when it finishes.';
+/** Reads of the clip before a post, when trims keep landing here while a read is out. */
+const POST_CHECK_MAX_READS = 3;
+
 /** How many cuts the clip's master has: the first trim keeps the original list, so this does not shrink when a cut is removed. */
 function masterCutCount(clip: Pick<VideoClip, 'sourceRanges' | 'originalSourceRanges'>): number {
   return (clip.originalSourceRanges ?? clip.sourceRanges)?.length ?? 0;
@@ -337,8 +342,15 @@ export default function ClipEditorModal({
   const [trimCount, setTrimCount] = useState(0);
   // A trim or reset job is running (from the start click until it lands or fails).
   // Held as the clip id so switching clips drops it without an effect.
-  const [trimRunningClip, setTrimRunningClip] = useState<string | null>(null);
+  const [trimRunningClip, setTrimRunningClipState] = useState<string | null>(null);
   const trimRunning = trimRunningClip === clip.id;
+  // The same, for Post now and Schedule: they stop while this tab's trim runs, and read it after their wait.
+  const trimRunningRef = useRef<string | null>(null);
+  const setTrimRunningClip = useCallback((id: string | null) => {
+    trimRunningRef.current = id;
+    setTrimRunningClipState(id);
+  }, []);
+  const trimRunsHere = useCallback(() => trimRunningRef.current !== null && trimRunningRef.current === liveRef.current.id, []);
   // The trim count whose saved fixes were read back from the server.
   const [readBackCount, setReadBackCount] = useState(0);
   const [readBackFailed, setReadBackFailed] = useState(false);
@@ -931,38 +943,68 @@ export default function ClipEditorModal({
   /**
    * Post now and Schedule send the video the editor holds, and the server burns the captions of the cut it
    * holds: they must be the same cut. A trim from MCP or another tab that no save ran into (no 409) never
-   * reaches the editor, so read the clip once and compare its cut with the one the editor holds. A trim
-   * that landed here during the wait is read back first, so it is not taken for one from elsewhere.
-   * When the cut moved, show the server's and stop: nothing is sent. A failed read posts as before.
+   * reaches the editor, so read the clip and compare its cut with the one the editor holds. A trim
+   * that landed here during the wait is read back first, so it is not taken for one from elsewhere, and
+   * one that lands while the read is out sends the read again: its answer is older than the editor's copy.
+   * When the cut moved, show the server's and stop: nothing is sent. A read lost on the network is tried
+   * once more; a read that still fails posts as before. While this tab's own trim runs nothing is
+   * compared: saveBeforePost stops on it.
    */
   const checkTrimBeforePost = useCallback(async () => {
-    while (readBackRef.current) await readBackRef.current;
-    let fresh: VideoClip | undefined;
-    try {
-      fresh = (await api.clips.getClip(uploadId, clipProp.id))?.data?.clip;
-    } catch {
-      return;
+    const readClip = async () => {
+      try {
+        return (await api.clips.getClip(uploadId, clipProp.id))?.data?.clip;
+      } catch (err) {
+        // No answer at all (network error, timeout): once more. An HTTP error is not tried again.
+        if (saveErrorInfo(err).status !== undefined) throw err;
+        return (await api.clips.getClip(uploadId, clipProp.id))?.data?.clip;
+      }
+    };
+    for (let reads = 1; ; reads += 1) {
+      while (readBackRef.current) await readBackRef.current;
+      if (trimRunsHere()) return;
+      const sentAt = trimCountRef.current;
+      let fresh: VideoClip | undefined;
+      try {
+        fresh = await readClip();
+      } catch {
+        return;
+      }
+      if (trimRunsHere()) return;
+      if (trimCountRef.current !== sentAt) {
+        // The editor took in a newer cut while the read was out: read again, never roll it back.
+        if (reads < POST_CHECK_MAX_READS) continue;
+        return;
+      }
+      if (!fresh || !trimStateDiffers(liveRef.current, fresh)) return;
+      // A trim that landed here and whose read-back failed: the new cut is this tab's own.
+      const own = pendingMediaRef.current !== null;
+      // Fixes still waiting were typed on the old lines: they cannot go with the new rev.
+      const waitingList = pendingRef.current.overrides;
+      const waiting = waitingList ? changedFixCount(waitingList, liveRef.current.captionConfig?.segmentOverrides ?? []) : 0;
+      pendingRef.current = { ...pendingRef.current, overrides: undefined };
+      applyFresh(fresh);
+      seedFixes(fresh);
+      // Like a 409 that shows a trim: the lists and the cut panel read again for the new cut.
+      const count = trimCountRef.current + 1;
+      trimCountRef.current = count;
+      setTrimCount(count);
+      setReadBackCount(count);
+      setReadBackFailed(false);
+      setPendingMedia(null);
+      syncBusy();
+      const dropped = waiting > 0 ? ' A typo fix you just made was dropped because it was on the old lines.' : '';
+      throw new Error(
+        own
+          ? `Your re-cut just finished.${dropped} Check it, then post again.`
+          : `This clip was just re-cut, so nothing was posted.${dropped} Check it, then post again.`,
+      );
     }
-    if (!fresh || !trimStateDiffers(liveRef.current, fresh)) return;
-    // Fixes still waiting were typed on the old lines: they cannot go with the new rev.
-    const waitingList = pendingRef.current.overrides;
-    const waiting = waitingList ? changedFixCount(waitingList, liveRef.current.captionConfig?.segmentOverrides ?? []) : 0;
-    pendingRef.current = { ...pendingRef.current, overrides: undefined };
-    applyFresh(fresh);
-    seedFixes(fresh);
-    // Like a 409 that shows a trim: the lists and the cut panel read again for the new cut.
-    const count = trimCountRef.current + 1;
-    trimCountRef.current = count;
-    setTrimCount(count);
-    setReadBackCount(count);
-    setReadBackFailed(false);
-    setPendingMedia(null);
-    syncBusy();
-    const dropped = waiting > 0 ? ' A typo fix you just made was dropped because it was on the old lines.' : '';
-    throw new Error(`This clip was just re-cut, so nothing was posted.${dropped} Check it, then post again.`);
-  }, [uploadId, clipProp.id, applyFresh, seedFixes, setPendingMedia, syncBusy]);
+  }, [uploadId, clipProp.id, applyFresh, seedFixes, setPendingMedia, syncBusy, trimRunsHere]);
   /** Post now and Schedule read caption_config on the server: save what is waiting, retry once, else stop. */
   const saveBeforePost = useCallback(async () => {
+    // This tab's own trim or Reset is running: the cut is about to change, so nothing goes out yet.
+    if (trimRunsHere()) throw new Error(TRIM_RUNNING_STOP);
     saveReportedRef.current = false;
     saveDroppedFixesRef.current = false;
     postMessageRef.current = null;
@@ -992,11 +1034,13 @@ export default function ClipEditorModal({
       await checkTrimBeforePost();
       // A save answered during that read can still have dropped a fix.
       stopOnSaveReport();
+      // A trim started here during the wait is still running.
+      if (trimRunsHere()) throw new Error(TRIM_RUNNING_STOP);
     } finally {
       postWaitRef.current = false;
       postMessageRef.current = null;
     }
-  }, [flushPending, checkTrimBeforePost]);
+  }, [flushPending, checkTrimBeforePost, trimRunsHere]);
   // Post now and Schedule read the video after their wait: a trim that landed during it changed it.
   const postMediaUrls = useCallback(() => {
     const url = pendingMediaRef.current?.url ?? selectClipVideoSrc(liveRef.current, viewMode, showOriginal);
@@ -1134,11 +1178,11 @@ export default function ClipEditorModal({
   // through trimCount.
   const handleTrimStart = useCallback(() => {
     setTrimRunningClip(clip.id);
-  }, [clip.id]);
+  }, [clip.id, setTrimRunningClip]);
   // The job did not start or failed: nothing changed, so the old list is still right.
   const handleTrimFailed = useCallback(() => {
     setTrimRunningClip(null);
-  }, []);
+  }, [setTrimRunningClip]);
   const refreshAfterTrim = useCallback(
     (count: number) => {
       setReadBackFailed(false);
@@ -1210,7 +1254,7 @@ export default function ClipEditorModal({
       setTrimRunningClip(null);
       refreshAfterTrim(count);
     },
-    [refreshAfterTrim, syncBusy, reportSave, setPendingMedia],
+    [refreshAfterTrim, syncBusy, reportSave, setPendingMedia, setTrimRunningClip],
   );
   // Retry whichever half of the reload failed; the typo list stays locked until both land.
   const retryTrimReload = useCallback(() => {

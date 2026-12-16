@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import React from 'react';
 
 const trim = vi.hoisted(() => vi.fn());
@@ -33,6 +33,7 @@ describe('ClipTrimControls start and failure callbacks', () => {
     trim.mockReset();
     getTrimStatus.mockReset();
   });
+  afterEach(() => vi.useRealTimers());
 
   it('reports the start, and a start the server refused', async () => {
     trim.mockRejectedValue({ response: { status: 400, data: { error: { code: 'TOO_SHORT', message: 'nope' } } } });
@@ -64,7 +65,10 @@ describe('ClipTrimControls start and failure callbacks', () => {
     expect(onTrimFailed).not.toHaveBeenCalled();
   });
 
+  // Fix wave 9: a read that shows nothing moved is followed by 3 more (1.5 s apart) before it says failed,
+  // so this one runs on fake timers.
   it('a start whose answer was lost, and which never ran, lands failed once and says why', async () => {
+    vi.useFakeTimers();
     trim.mockRejectedValue(new Error('Network Error'));
     getTrimStatus.mockResolvedValue({
       data: {
@@ -76,7 +80,10 @@ describe('ClipTrimControls start and failure callbacks', () => {
     dragIn();
     fireEvent.click(screen.getByRole('button', { name: /apply/i }));
     expect(onTrimFailed).not.toHaveBeenCalled();
-    await waitFor(() => expect(onTrimFailed).toHaveBeenCalledTimes(1), { timeout: 4000 });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(onTrimFailed).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(onTrimFailed).toHaveBeenCalledTimes(1);
     expect(onTrimApplied).not.toHaveBeenCalled();
     expect(screen.getByText('Network Error')).toBeInTheDocument();
   });
