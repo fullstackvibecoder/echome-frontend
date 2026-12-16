@@ -8,6 +8,10 @@
  * The poll survives a failed request (a job may well have landed), ignores
  * answers that arrive after a stop or unmount, and ends at `pollMaxMs`, or,
  * with `slowPollMs`, says "Still processing" there and keeps a slow check.
+ *
+ * A start or Reset whose answer never came may have reached the server, so it is
+ * followed like a running job: its landing says applied only if the read shows
+ * the clip's cut moved since the request went out, and failed otherwise.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -42,6 +46,40 @@ function noteCount(notes: string[] | null | undefined, name: string): number {
 export const droppedTypoFixes = (notes: string[] | null | undefined) => noteCount(notes, 'typo_fixes_dropped');
 /** `cut_fixes_dropped:<n>` in the trim notes: fixes that sat on a cut that was removed. */
 export const droppedCutFixes = (notes: string[] | null | undefined) => noteCount(notes, 'cut_fixes_dropped');
+
+/**
+ * The clip's cut as a status read gave it, taken before a start or Reset goes out. A commit always moves
+ * it: every trim renders to a new video URL and new bounds or cuts, and a Reset clears the trim. The
+ * caption rev is left out on purpose: a caption save moves it too, which would read as a trim.
+ */
+export interface TrimMark {
+  startTime: number;
+  endTime: number;
+  isTrimmed: boolean;
+  /** The video the read pointed at, when the caller has a read (the per-cut editor does). */
+  mediaUrl?: string | null;
+  /** The cuts the read gave, when the caller has them. */
+  cuts?: ClipTrimStatus['cuts'];
+}
+
+/** The mark of a status read. */
+export function trimMarkOf(d: ClipTrimStatus): TrimMark {
+  return { startTime: d.startTime, endTime: d.endTime, isTrimmed: d.isTrimmed, mediaUrl: d.media?.url ?? null, cuts: d.cuts };
+}
+
+/** Same tolerance as the server's NO_CHANGE check. */
+const MARK_TOLERANCE = 0.01;
+const cutsKey = (cuts: ClipTrimStatus['cuts']) =>
+  JSON.stringify((cuts ?? []).map((c) => [c.n, c.removed, Math.round(c.start * 1000), Math.round(c.end * 1000)]));
+
+/** True when `d` shows a trim or Reset committed since `before` was taken. */
+export function trimMoved(before: TrimMark, d: ClipTrimStatus): boolean {
+  if (d.isTrimmed !== before.isTrimmed) return true;
+  if (Math.abs(d.startTime - before.startTime) > MARK_TOLERANCE || Math.abs(d.endTime - before.endTime) > MARK_TOLERANCE) return true;
+  if (before.mediaUrl !== undefined && (d.media?.url ?? null) !== before.mediaUrl) return true;
+  if (before.cuts !== undefined && cutsKey(d.cuts) !== cutsKey(before.cuts)) return true;
+  return false;
+}
 
 export interface ApiErrorInfo {
   message: string;
@@ -104,6 +142,11 @@ export function useTrimJob({ uploadId, clipId, trimStatus, isTrimmed, pollMaxMs,
   // Bumped on every stop/start. A request captures it when issued; if it moved on
   // by the time the answer arrives, the stale answer is discarded.
   const pollTokenRef = useRef(0);
+  // The clip's cut before this tab's start or Reset went out (from `begin`).
+  const beforeRef = useRef<TrimMark | null>(null);
+  // Set when that request's answer never came: the job may be running, so the poll follows it and its
+  // landing checks the mark. Holds the request's error, said if nothing moved.
+  const lostRef = useRef<{ before: TrimMark | null; message: string } | null>(null);
   const onAppliedRef = useRef(onApplied);
   const onFailedRef = useRef(onFailed);
   useEffect(() => {
@@ -127,8 +170,12 @@ export function useTrimJob({ uploadId, clipId, trimStatus, isTrimmed, pollMaxMs,
     };
   }, [stopPolling]);
 
-  // A different clip in the same instance: start from that clip's state.
+  // A different clip in the same instance: start from that clip's state. The old clip's poll stops
+  // here, so its landing (cuts, notes, outcome) never reaches the new clip.
   useEffect(() => {
+    stopPolling();
+    beforeRef.current = null;
+    lostRef.current = null;
     setStatus(trimStatus);
     setError(null);
     setNotes(null);
@@ -170,6 +217,17 @@ export function useTrimJob({ uploadId, clipId, trimStatus, isTrimmed, pollMaxMs,
             return;
           }
           stopPolling();
+          const lost = lostRef.current;
+          lostRef.current = null;
+          if (lost && data.trimStatus === 'idle' && !(lost.before && trimMoved(lost.before, data))) {
+            // The request whose answer was lost never ran: nothing moved since it went out.
+            setStatus('failed');
+            setError(lost.message);
+            setNotes(null);
+            setTrimmedFlag(data.isTrimmed);
+            onFailedRef.current?.();
+            return;
+          }
           setStatus(data.trimStatus);
           setError(data.trimError);
           setNotes(data.trimNotes);
@@ -205,12 +263,20 @@ export function useTrimJob({ uploadId, clipId, trimStatus, isTrimmed, pollMaxMs,
     tick();
   }, [uploadId, clipId, stopPolling, pollMaxMs, slowPollMs, setStatus]);
 
-  /** Call right before the start request goes out. */
-  const begin = useCallback(() => {
-    setError(null);
-    setNotes(null);
-    setStatus('processing');
-  }, [setStatus]);
+  /**
+   * Call right before the start request goes out, with the clip's cut as the caller last read it
+   * (null when it has none: a lost answer then lands failed unless a job is seen running).
+   */
+  const begin = useCallback(
+    (before: TrimMark | null) => {
+      beforeRef.current = before;
+      lostRef.current = null;
+      setError(null);
+      setNotes(null);
+      setStatus('processing');
+    },
+    [setStatus],
+  );
 
   // A second trim/reset while one is already running comes back as 400 or 409
   // IN_PROGRESS depending on the route: a job really is running server-side, so
@@ -222,6 +288,14 @@ export function useTrimJob({ uploadId, clipId, trimStatus, isTrimmed, pollMaxMs,
       const { message, code, status: http } = extractApiError(err, fallback);
       if (http === 409 || code === 'IN_PROGRESS' || code === 'NO_CHANGE' || code === 'NOT_TRIMMED') {
         setError(code === 'NO_CHANGE' || code === 'NOT_TRIMMED' ? null : 'A trim is already running.');
+        setStatus('processing');
+        startPolling();
+        return;
+      }
+      if (http === undefined) {
+        // No answer at all (network error, timeout): the server may have taken the request and claimed
+        // the job, so this is unknown, not failed. Follow it like IN_PROGRESS; the landing decides.
+        lostRef.current = { before: beforeRef.current, message };
         setStatus('processing');
         startPolling();
         return;

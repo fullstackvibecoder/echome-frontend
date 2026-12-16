@@ -17,7 +17,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, RotateCcw, Scissors } from 'lucide-react';
 import { api, type ClipTrimCut, type ClipTrimStatus } from '@/lib/api-client';
-import { CUTS_TRIM_POLL_MAX_MS, CUTS_TRIM_SLOW_POLL_MS, extractApiError, useTrimJob } from './useTrimJob';
+import { CUTS_TRIM_POLL_MAX_MS, CUTS_TRIM_SLOW_POLL_MS, extractApiError, trimMarkOf, useTrimJob } from './useTrimJob';
 
 interface ClipCutTrimControlsProps {
   uploadId: string;
@@ -136,6 +136,11 @@ export function ClipCutTrimControls({
   const applySeqRef = useRef(0);
   // The clip the modal was told has a trim running (onTrimStart), until that job lands or fails.
   const toldRunningRef = useRef<string | null>(null);
+  // How many outcomes tellEnded has told. A read takes it when sent: a "processing" answer to a read sent
+  // before the last outcome saw the job that ended, and must not open it again.
+  const tellCountRef = useRef(0);
+  // The last status the server gave (a read or a landing): the clip's cut before the next Apply or Reset.
+  const lastReadRef = useRef<ClipTrimStatus | null>(null);
   // The clip whose Apply or Reset request is out. Until the server answers it, a read cannot tell this
   // tab's job from the state before the claim, so a read's job status is ignored: the answer starts the poll.
   const startingRef = useRef<string | null>(null);
@@ -191,10 +196,12 @@ export function ClipCutTrimControls({
 
   // The one place the modal hears how a job ended, and only for the job it was told started: at most one
   // outcome per onTrimStart. The poll's landing (or a start that fails) is the only caller, so every path
-  // that sees a job end (the poll, a re-read after a 409, Check again) ends up here once, with the notes.
+  // that sees a job end (the poll, a re-read after a 409, Check again) ends up here once per start, with
+  // the notes. The count lets a read sent before this tell drop a stale "processing" (follow-up 2).
   const tellEnded = (tell: () => void) => {
     if (toldRunningRef.current !== clipId) return;
     toldRunningRef.current = null;
+    tellCountRef.current += 1;
     tell();
   };
   const job = useTrimJob({
@@ -207,6 +214,7 @@ export function ClipCutTrimControls({
     slowPollMs: CUTS_TRIM_SLOW_POLL_MS,
     onFailed: () => tellEnded(() => onTrimFailed?.()),
     onApplied: (data: ClipTrimStatus) => {
+      lastReadRef.current = data;
       if (data.cuts) takeServerCuts(data.cuts, data.isTrimmed, data.rangeTrim !== false);
       setApplied(true);
       tellEnded(() => onTrimApplied(data.media, { startTime: data.startTime, endTime: data.endTime }));
@@ -219,6 +227,7 @@ export function ClipCutTrimControls({
     mountedRef.current = true;
     const token = ++loadTokenRef.current;
     const sentAtSeq = applySeqRef.current;
+    const sentAtTells = tellCountRef.current;
     hasInfoRef.current = false;
     (async () => {
       try {
@@ -228,10 +237,14 @@ export function ClipCutTrimControls({
         if (sentAtSeq !== applySeqRef.current) return;
         const d = r?.data;
         if (!d) throw new Error('No status in the response');
+        lastReadRef.current = d;
         takeServerCuts(d.cuts ?? [], d.isTrimmed, d.rangeTrim === true && Array.isArray(d.cuts));
         // This tab's start request is still out: an idle or failed read may predate the claim.
         if (startingRef.current === clipId) return;
         if (d.trimStatus === 'processing') {
+          // Sent before the last outcome was told: the job it saw running has ended since. Following it
+          // would tell the modal a second start and outcome for it (S6).
+          if (tellCountRef.current !== sentAtTells) return;
           // A job already running (started in an earlier session or another tab): follow it,
           // and lock the typo list the way a job started here does. A re-read of a job the modal
           // already knows about does not tell it again.
@@ -435,7 +448,7 @@ export function ClipCutTrimControls({
 
   const handleApply = useCallback(async () => {
     applySeqRef.current += 1;
-    begin();
+    begin(lastReadRef.current ? trimMarkOf(lastReadRef.current) : null);
     toldRunningRef.current = clipId;
     startingRef.current = clipId;
     onTrimStart?.();
@@ -456,7 +469,7 @@ export function ClipCutTrimControls({
 
   const handleReset = useCallback(async () => {
     applySeqRef.current += 1;
-    begin();
+    begin(lastReadRef.current ? trimMarkOf(lastReadRef.current) : null);
     toldRunningRef.current = clipId;
     startingRef.current = clipId;
     onTrimStart?.();

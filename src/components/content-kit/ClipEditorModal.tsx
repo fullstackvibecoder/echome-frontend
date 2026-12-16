@@ -277,7 +277,13 @@ export default function ClipEditorModal({
 
   // The new trim's video, from the moment a trim or reset lands until the fresh
   // clip (GET clip) arrives. After that everything reads `live`.
-  const [pendingMedia, setPendingMedia] = useState<{ url: string } | null>(null);
+  const [pendingMedia, setPendingMediaState] = useState<{ url: string } | null>(null);
+  // The same, for Post now and Schedule: they read the video after their wait, and a trim can land during it.
+  const pendingMediaRef = useRef<{ url: string } | null>(null);
+  const setPendingMedia = useCallback((media: { url: string } | null) => {
+    pendingMediaRef.current = media;
+    setPendingMediaState(media);
+  }, []);
   const effectiveStartTime = live.startTime;
   const effectiveEndTime = live.endTime;
   const effectiveDuration = clipPlayDuration(live);
@@ -336,6 +342,9 @@ export default function ClipEditorModal({
   // The trim count whose saved fixes were read back from the server.
   const [readBackCount, setReadBackCount] = useState(0);
   const [readBackFailed, setReadBackFailed] = useState(false);
+  // The read-back (GET clip after a landing) while it is out: until it answers, the editor's copy of the
+  // clip has the new bounds but not the new video or cuts, so a post waits for it before comparing.
+  const readBackRef = useRef<Promise<void> | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const capsFresh = capsFor?.clipId === clip.id && capsFor.trimCount === trimCount;
   const serverEdit = capsFresh ? capsFor.editSegments : null;
@@ -838,7 +847,7 @@ export default function ClipEditorModal({
         }
       }
     },
-    [uploadId, clipProp.id, noteSaved, applyFresh, seedFixes, seedPlacement, syncBusy, reportSave],
+    [uploadId, clipProp.id, noteSaved, applyFresh, seedFixes, seedPlacement, syncBusy, reportSave, setPendingMedia],
   );
   /**
    * Waits for a save already in flight, then sends whatever is still waiting.
@@ -919,6 +928,39 @@ export default function ClipEditorModal({
     },
     [flushPending, onExport, clip.id, viewMode, captionStyle],
   );
+  /**
+   * Post now and Schedule send the video the editor holds, and the server burns the captions of the cut it
+   * holds: they must be the same cut. A trim from MCP or another tab that no save ran into (no 409) never
+   * reaches the editor, so read the clip once and compare its cut with the one the editor holds. A trim
+   * that landed here during the wait is read back first, so it is not taken for one from elsewhere.
+   * When the cut moved, show the server's and stop: nothing is sent. A failed read posts as before.
+   */
+  const checkTrimBeforePost = useCallback(async () => {
+    while (readBackRef.current) await readBackRef.current;
+    let fresh: VideoClip | undefined;
+    try {
+      fresh = (await api.clips.getClip(uploadId, clipProp.id))?.data?.clip;
+    } catch {
+      return;
+    }
+    if (!fresh || !trimStateDiffers(liveRef.current, fresh)) return;
+    // Fixes still waiting were typed on the old lines: they cannot go with the new rev.
+    const waitingList = pendingRef.current.overrides;
+    const waiting = waitingList ? changedFixCount(waitingList, liveRef.current.captionConfig?.segmentOverrides ?? []) : 0;
+    pendingRef.current = { ...pendingRef.current, overrides: undefined };
+    applyFresh(fresh);
+    seedFixes(fresh);
+    // Like a 409 that shows a trim: the lists and the cut panel read again for the new cut.
+    const count = trimCountRef.current + 1;
+    trimCountRef.current = count;
+    setTrimCount(count);
+    setReadBackCount(count);
+    setReadBackFailed(false);
+    setPendingMedia(null);
+    syncBusy();
+    const dropped = waiting > 0 ? ' A typo fix you just made was dropped because it was on the old lines.' : '';
+    throw new Error(`This clip was just re-cut, so nothing was posted.${dropped} Check it, then post again.`);
+  }, [uploadId, clipProp.id, applyFresh, seedFixes, setPendingMedia, syncBusy]);
   /** Post now and Schedule read caption_config on the server: save what is waiting, retry once, else stop. */
   const saveBeforePost = useCallback(async () => {
     saveReportedRef.current = false;
@@ -933,21 +975,33 @@ export default function ClipEditorModal({
       if (!saved && stillWaiting()) saved = await flushPending();
       // A refused save, a trim that dropped the typo fixes, or a reseed stops the post, with the
       // save path's own text as the one message. The captions can then be looked at first.
-      if (saveReportedRef.current || saveDroppedFixesRef.current) {
-        const said = postMessageRef.current ?? 'Your caption edits were not saved.';
-        throw new Error(`${said} Nothing was posted.`);
-      }
+      const stopOnSaveReport = () => {
+        if (saveReportedRef.current || saveDroppedFixesRef.current) {
+          const said = postMessageRef.current ?? 'Your caption edits were not saved.';
+          throw new Error(`${said} Nothing was posted.`);
+        }
+      };
+      stopOnSaveReport();
       if (!saved) {
         postToldUnsavedRef.current = true;
         throw new Error("Your last caption edit didn't save, so nothing was posted. Try again.");
       }
       // A refusal said earlier: the editor still shows fixes the server does not have.
       if (refusedRef.current) throw new Error(`${refusedRef.current} Nothing was posted.`);
+      // The post goes out with the cut the server has (follow-up 1).
+      await checkTrimBeforePost();
+      // A save answered during that read can still have dropped a fix.
+      stopOnSaveReport();
     } finally {
       postWaitRef.current = false;
       postMessageRef.current = null;
     }
-  }, [flushPending]);
+  }, [flushPending, checkTrimBeforePost]);
+  // Post now and Schedule read the video after their wait: a trim that landed during it changed it.
+  const postMediaUrls = useCallback(() => {
+    const url = pendingMediaRef.current?.url ?? selectClipVideoSrc(liveRef.current, viewMode, showOriginal);
+    return url ? [url] : [];
+  }, [viewMode, showOriginal]);
   const persistEdits = useCallback(
     (patch: PendingSave) => {
       pendingRef.current = { ...pendingRef.current, ...patch };
@@ -1088,7 +1142,7 @@ export default function ClipEditorModal({
   const refreshAfterTrim = useCallback(
     (count: number) => {
       setReadBackFailed(false);
-      Promise.resolve()
+      const readBack: Promise<void> = Promise.resolve()
         .then(() => api.clips.getClip(uploadId, clip.id))
         .then((r) => {
           if (count !== trimCountRef.current) return;
@@ -1101,9 +1155,13 @@ export default function ClipEditorModal({
         })
         .catch(() => {
           if (count === trimCountRef.current) setReadBackFailed(true);
+        })
+        .finally(() => {
+          if (readBackRef.current === readBack) readBackRef.current = null;
         });
+      readBackRef.current = readBack;
     },
-    [uploadId, clip.id, applyFresh, seedFixes],
+    [uploadId, clip.id, applyFresh, seedFixes, setPendingMedia],
   );
   const handleTrimApplied = useCallback(
     (media: { url: string; thumbnailUrl: string | null }, bounds: { startTime: number; endTime: number }) => {
@@ -1152,7 +1210,7 @@ export default function ClipEditorModal({
       setTrimRunningClip(null);
       refreshAfterTrim(count);
     },
-    [refreshAfterTrim, syncBusy, reportSave],
+    [refreshAfterTrim, syncBusy, reportSave, setPendingMedia],
   );
   // Retry whichever half of the reload failed; the typo list stays locked until both land.
   const retryTrimReload = useCallback(() => {
@@ -1554,6 +1612,7 @@ export default function ClipEditorModal({
                 sourceOutputId={`clip:${clip.id}`}
                 caption={postCaption.trim() || instagramCaption || ''}
                 mediaUrls={clipVideoSrc ? [clipVideoSrc] : []}
+                getMediaUrls={postMediaUrls}
                 outputKind="clip"
                 disabledReasons={youtubeDisabledReasons}
                 // The post burns captions from the saved caption_config: send a pending typo fix first.
