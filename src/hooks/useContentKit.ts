@@ -341,9 +341,10 @@ export function useContentKitDetail(options: UseContentKitDetailOptions): UseCon
 
       throw new Error('Content not found');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load content');
+      // A newer request owns error and loading; a dropped older one must not touch them.
+      if (latest()) setError(err instanceof Error ? err.message : 'Failed to load content');
     } finally {
-      setLoading(false);
+      if (latest()) setLoading(false);
     }
   }, [id, sourceType]);
 

@@ -58,4 +58,38 @@ describe('useContentKitDetail refresh ordering', () => {
     await act(async () => { resolveOld(withSize('large')); await p1; });
     expect((result.current.detail?.carousel as { secondLineSize?: string } | null)?.secondLineSize).toBe('medium');
   });
+
+  it('an older refresh that fails late sets no error over a newer success', async () => {
+    get.mockResolvedValueOnce(kitResponse());
+    const { result } = renderHook(() => useContentKitDetail({ id: 'kit-1' }));
+    await waitFor(() => expect(result.current.detail).not.toBeNull());
+    let rejectOld!: (e: unknown) => void;
+    let resolveNew!: (v: unknown) => void;
+    get.mockReturnValueOnce(new Promise((_r, rej) => { rejectOld = rej; }));
+    get.mockReturnValueOnce(new Promise((r) => { resolveNew = r; }));
+    let p1!: Promise<void>;
+    let p2!: Promise<void>;
+    act(() => { p1 = result.current.refresh(); p2 = result.current.refresh(); });
+    await act(async () => { resolveNew(kitResponse()); await p2; });
+    await act(async () => { rejectOld(new Error('network down')); await p1; });
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(false);
+  });
+
+  it('an older refresh that ends first does not end loading while the newer one runs', async () => {
+    get.mockResolvedValueOnce(kitResponse());
+    const { result } = renderHook(() => useContentKitDetail({ id: 'kit-1' }));
+    await waitFor(() => expect(result.current.detail).not.toBeNull());
+    let resolveOld!: (v: unknown) => void;
+    let resolveNew!: (v: unknown) => void;
+    get.mockReturnValueOnce(new Promise((r) => { resolveOld = r; }));
+    get.mockReturnValueOnce(new Promise((r) => { resolveNew = r; }));
+    let p1!: Promise<void>;
+    let p2!: Promise<void>;
+    act(() => { p1 = result.current.refresh(); p2 = result.current.refresh(); });
+    await act(async () => { resolveOld(kitResponse()); await p1; });
+    expect(result.current.loading).toBe(true);
+    await act(async () => { resolveNew(kitResponse()); await p2; });
+    expect(result.current.loading).toBe(false);
+  });
 });
