@@ -26,7 +26,6 @@ import type { CaptionSegment } from '@/lib/caption-parser';
 import { pageSettingsMatch, type CaptionPageSettings, type CaptionPagesByStyle } from '@/lib/caption-geometry';
 import { PostCaptionBlock } from './PostCaptionBlock';
 import { VisualPostActions } from './VisualPostActions';
-import { postStoppedError } from './postStopped';
 import { youtubeShortBlockReason } from '@/components/scheduling/youtube-short-eligibility';
 import { ClipEditorTour } from '@/components/tour/tours/clip-editor';
 
@@ -529,6 +528,17 @@ export default function ClipEditorModal({
   // Schedule read them to stop without adding a second message. Reset at the start of each post wait.
   const saveReportedRef = useRef(false);
   const saveDroppedFixesRef = useRef(false);
+  // While a Post now or Schedule waits on the save, the save path records its message here
+  // instead of showing it: saveBeforePost throws it as the one message, with "Nothing was posted."
+  const postWaitRef = useRef(false);
+  const postMessageRef = useRef<string | null>(null);
+  const reportSave = useCallback((kind: 'warning' | 'error', text: string) => {
+    if (postWaitRef.current) {
+      if (postMessageRef.current === null) postMessageRef.current = text;
+    } else {
+      toast[kind](text);
+    }
+  }, []);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const failedRef = useRef(false);
   // False once the modal closed or unmounted: saves still run from refs then, but nothing shows.
@@ -620,8 +630,10 @@ export default function ClipEditorModal({
               // Lost the race twice: show what the server has and say so.
               seedFixes(fresh);
               seedPlacement(fresh);
-              toast.warning('This clip changed while you were editing, so your last edit was not saved. The latest version is showing.');
+              reportSave('warning', 'This clip changed while you were editing, so your last edit was not saved. The latest version is showing.');
               saveReportedRef.current = true;
+              // Everything still waiting was made against the version just replaced.
+              pendingRef.current = {};
               endRun();
               return false;
             }
@@ -638,8 +650,16 @@ export default function ClipEditorModal({
               // The trim's own refetch is superseded by this count, so drop its stand-in video.
               setPendingMedia(null);
               const { overrides, ...rest } = p;
-              if (overrides !== undefined) {
-                toast.warning('This clip was trimmed, so your typo fixes were removed. Your caption position and size were kept.');
+              // Fixes still waiting were written against the old lines too: drop them with these.
+              const waiting = pendingRef.current.overrides?.length ?? 0;
+              pendingRef.current = { ...pendingRef.current, overrides: undefined };
+              if (overrides !== undefined || waiting > 0) {
+                reportSave(
+                  'warning',
+                  `This clip was trimmed, so your typo fixes were removed${
+                    waiting > 0 ? ` (${waiting} waiting ${waiting === 1 ? 'fix was' : 'fixes were'} dropped too)` : ''
+                  }. Your caption position and size were kept.`,
+                );
                 saveReportedRef.current = true;
                 saveDroppedFixesRef.current = true;
               }
@@ -654,7 +674,8 @@ export default function ClipEditorModal({
           if (info.status === 400 || info.status === 404) {
             // The server will never accept this body: say why and drop it.
             // The server's text is a field path; show plain copy instead.
-            toast.error(
+            reportSave(
+              'error',
               info.status === 400
                 ? 'That change could not be saved. Check the caption and try again.'
                 : "Your caption edits couldn't be saved.",
@@ -691,7 +712,7 @@ export default function ClipEditorModal({
         }
       }
     },
-    [uploadId, clipProp.id, noteSaved, applyFresh, seedFixes, seedPlacement, syncBusy],
+    [uploadId, clipProp.id, noteSaved, applyFresh, seedFixes, seedPlacement, syncBusy, reportSave],
   );
   /**
    * Waits for a save already in flight, then sends whatever is still waiting.
@@ -776,17 +797,26 @@ export default function ClipEditorModal({
   const saveBeforePost = useCallback(async () => {
     saveReportedRef.current = false;
     saveDroppedFixesRef.current = false;
-    // Something is still waiting: a pending save, one in flight, or a retry timer.
-    const stillWaiting = () => hasPendingSave(pendingRef.current) || !!inflightRef.current || !!retryTimerRef.current;
-    let saved = await flushPending();
-    // Retry only while the edit can still go out. A save the server refused for good is gone: no point.
-    if (!saved && stillWaiting()) saved = await flushPending();
-    // Typo fixes dropped by a trim: the post waits so the captions can be looked at first.
-    // The save path's toast already said what happened, so this stop adds no message.
-    if (saveDroppedFixesRef.current) throw postStoppedError();
-    if (!saved) {
-      if (saveReportedRef.current) throw postStoppedError();
-      throw new Error("Your last caption edit didn't save, so nothing was posted. Try again.");
+    postMessageRef.current = null;
+    postWaitRef.current = true;
+    try {
+      // Something is still waiting: a pending save, one in flight, or a retry timer.
+      const stillWaiting = () => hasPendingSave(pendingRef.current) || !!inflightRef.current || !!retryTimerRef.current;
+      let saved = await flushPending();
+      // Retry only while the edit can still go out. A save the server refused for good is gone: no point.
+      if (!saved && stillWaiting()) saved = await flushPending();
+      // A refused save, a trim that dropped the typo fixes, or a reseed stops the post, with the
+      // save path's own text as the one message. The captions can then be looked at first.
+      if (saveReportedRef.current || saveDroppedFixesRef.current) {
+        const said = postMessageRef.current ?? 'Your caption edits were not saved.';
+        throw new Error(`${said} Nothing was posted.`);
+      }
+      if (!saved) {
+        throw new Error("Your last caption edit didn't save, so nothing was posted. Try again.");
+      }
+    } finally {
+      postWaitRef.current = false;
+      postMessageRef.current = null;
     }
   }, [flushPending]);
   const persistEdits = useCallback(
@@ -964,6 +994,9 @@ export default function ClipEditorModal({
       setLive(next);
       // A typo fix still waiting (for the debounce or a retry) was written against the old
       // lines: drop it, and say so.
+      // Keep the explicit `overrides: undefined`: if a save in flight fails on the network after this,
+      // its re-queue merges as { ...old, ...pendingRef.current }, and this key is what stops the
+      // old-list fixes from being re-sent with the new rev (pinned by ClipEditorModal.fixwave3 R2).
       const droppedFix = pendingRef.current.overrides !== undefined;
       pendingRef.current = { ...pendingRef.current, overrides: undefined };
       if (droppedFix) {
