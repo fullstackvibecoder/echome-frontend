@@ -96,6 +96,9 @@ export default function ContentKitDetailContent() {
   const [reelEditorOpen, setReelEditorOpen] = useState(false);
   const [substackModalOpen, setSubstackModalOpen] = useState(false);
   const [clipEditorOpen, setClipEditorOpen] = useState(false);
+  // Set when the editor saved or trimmed something: the kit is refetched when it closes,
+  // so the cards and the next open do not show the pre-edit clip.
+  const clipEditedRef = useRef(false);
   const [carouselEditorOpen, setCarouselEditorOpen] = useState(false);
   const [activeClipForEditor, setActiveClipForEditor] = useState<any>(null);
   const [carouselError, setCarouselError] = useState<string | null>(null);
@@ -819,7 +822,15 @@ export default function ContentKitDetailContent() {
       {activeClipForEditor && (
         <ClipEditorModal
           open={clipEditorOpen}
-          onClose={() => { setClipEditorOpen(false); setActiveClipForEditor(null); }}
+          onClipUpdated={() => { clipEditedRef.current = true; }}
+          onClose={() => {
+            setClipEditorOpen(false);
+            setActiveClipForEditor(null);
+            if (clipEditedRef.current) {
+              clipEditedRef.current = false;
+              refresh();
+            }
+          }}
           clip={activeClipForEditor}
           uploadId={detail?.clips?.[0]?.videoUploadId || (detail as any)?.uploadId || id}
           onExport={(clipId, viewMode, modalCaptionStyle, skipCaptions) => {
@@ -830,6 +841,10 @@ export default function ContentKitDetailContent() {
               : null;
             setClipEditorOpen(false);
             setActiveClipForEditor(null);
+            if (clipEditedRef.current) {
+              clipEditedRef.current = false;
+              refresh();
+            }
             if (clipForExport) {
               // Both viewMode AND captionStyle come straight from the
               // modal's own state, so the user's picks win regardless of

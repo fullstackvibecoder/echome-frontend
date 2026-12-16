@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { OutputCard } from '@/components/content-kit/OutputCard';
 import ClipEditorModal from '@/components/content-kit/ClipEditorModal';
 import { ExportProgressModal } from '@/components/ExportProgressModal';
@@ -26,11 +26,19 @@ export function ClipList({
 }) {
   const [active, setActive] = useState<VideoClip | null>(null);
   const [exportingId, setExportingId] = useState<string | null>(null);
+  // The editor's latest copy of a clip it changed. The `clips` prop is the parent's
+  // pre-edit list, so cards and the next open read the newer of the two.
+  const [updated, setUpdated] = useState<Record<string, VideoClip>>({});
+  const onClipUpdated = useCallback((c: VideoClip) => setUpdated((prev) => ({ ...prev, [c.id]: c })), []);
+  const newest = (c: VideoClip): VideoClip => {
+    const u = updated[c.id];
+    return u && (u.updatedAt ?? '') >= (c.updatedAt ?? '') ? u : c;
+  };
 
   return (
     <>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(176px,1fr))] gap-3">
-        {clips.map((clip, index) => (
+        {clips.map(newest).map((clip, index) => (
           <OutputCard
             key={clip.id}
             title={clip.title || `Clip ${index + 1}`}
@@ -40,7 +48,7 @@ export function ClipList({
             platform="clip"
             variant="visual"
             onClick={() => {
-              if (!readOnly) setActive(clip);
+              if (!readOnly) setActive(newest(clip));
             }}
             overlay={
               <ClipCaptionLayer
@@ -52,6 +60,8 @@ export function ClipList({
                   captionConfig: clip.captionConfig,
                   uploadId: clip.videoUploadId || uploadId,
                   clipId: clip.id,
+                  captionRev: clip.captionRev,
+                  updatedAt: clip.updatedAt,
                   captionsBurnedIn: clip.captionsBurnedIn,
                   hasCaptions: clip.hasCaptions,
                 }}
@@ -64,7 +74,8 @@ export function ClipList({
         <ClipEditorModal
           open
           onClose={() => setActive(null)}
-          clip={active}
+          clip={newest(active)}
+          onClipUpdated={onClipUpdated}
           uploadId={active.videoUploadId || uploadId || ''}
           onExport={(clipId, viewMode, style: CaptionStylePreset, skipCaptions) => {
             const clip = active.id === clipId ? active : null;

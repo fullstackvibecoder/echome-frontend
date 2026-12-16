@@ -2463,6 +2463,18 @@ export const api = {
       };
     },
 
+    /**
+     * One clip, fresh from the server (with captionRev). The editor reads it on
+     * open instead of trusting a stale list copy, and after a trim or a 409.
+     */
+    getClip: async (uploadId: string, clipId: string) => {
+      const response = await apiClient.get(`/clips/${uploadId}/clips/${clipId}`);
+      return response.data as {
+        success: boolean;
+        data: { clip: VideoClip };
+      };
+    },
+
     /** Update a clip */
     updateClip: async (uploadId: string, clipId: string, data: {
       title?: string;
@@ -2477,6 +2489,11 @@ export const api = {
       segmentOverrides?: Array<{ index: number; text: string }>;
       /** Editable post caption — the text to paste alongside this clip when posting to socials. */
       suggestedCaption?: string;
+      /**
+       * The captionRev this editor last saw. A caption save whose rev no longer
+       * matches comes back 409 CAPTION_CONFLICT with the fresh clip.
+       */
+      expectedCaptionRev?: number;
     }) => {
       const response = await apiClient.patch(`/clips/${uploadId}/clips/${clipId}`, data);
       return response.data as {
@@ -2523,8 +2540,11 @@ export const api = {
      * server sends it) are the exact screens per caption style; older
      * servers omit it and the editor falls back to its own segments.
      */
-    getCaptions: async (uploadId: string, clipId: string) => {
-      const response = await apiClient.get(`/clips/${uploadId}/clips/${clipId}/captions`);
+    getCaptions: async (uploadId: string, clipId: string, options?: { style?: string }) => {
+      // `style` asks the server to build the pages of that one style only (a clip card shows one).
+      const response = await apiClient.get(`/clips/${uploadId}/clips/${clipId}/captions`, {
+        params: options?.style ? { style: options.style } : undefined,
+      });
       return response.data as {
         success: boolean;
         data: {
@@ -2537,6 +2557,8 @@ export const api = {
           pageSettings?: CaptionPageSettings;
           /** The exact list saved typo overrides index into (original text), in index order. */
           editSegments?: Array<{ start: number; end: number; text: string }>;
+          /** The caption version these lists were built at. */
+          captionRev?: number;
         };
       };
     },
@@ -5178,6 +5200,12 @@ export interface VideoClip {
    * Trim re-cuts one contiguous range, so it is not offered for them.
    */
   sourceRanges?: Array<{ start: number; end: number }> | null;
+  /** The master's cuts, written by the first trim. Null or absent means `sourceRanges`. */
+  originalSourceRanges?: Array<{ start: number; end: number }> | null;
+  /** The clip's own render after a trim (exports[0] stays the untrimmed master). */
+  trimmedUrl?: string | null;
+  /** Caption version: bumped by every caption save and every trim. Sent back as expectedCaptionRev. */
+  captionRev?: number;
 }
 
 export interface ClipExport {

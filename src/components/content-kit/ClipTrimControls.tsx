@@ -17,6 +17,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, RotateCcw, Scissors } from 'lucide-react';
+import { toast } from 'sonner';
 import { api } from '@/lib/api-client';
 
 export interface TrimTranscriptWord {
@@ -38,6 +39,11 @@ interface ClipTrimControlsProps {
   transcriptWords?: TrimTranscriptWord[];
   /** The modal's underlying <video> element, used to read the playhead for "Set at playhead". */
   videoRef: React.RefObject<HTMLVideoElement | null>;
+  /**
+   * The cleaned render is playing, whose timeline is shorter than the original's:
+   * the playhead no longer maps to a source time, so "Set at playhead" is off.
+   */
+  playheadDisabled?: boolean;
   /** A trim or reset job was started (the request is about to go out). */
   onTrimStart?: () => void;
   /** The job did not start or finished as failed: nothing changed. */
@@ -53,6 +59,15 @@ const POLL_INTERVAL_MS = 1500;
 const POLL_MAX_MS = 3 * 60 * 1000;
 /** Backoff after a failed status poll: 1.5s, 3s, 6s, then 8s. */
 const POLL_ERROR_MAX_MS = 8000;
+
+/** `typo_fixes_dropped:<n>` in the trim notes: how many typo fixes sat on words the trim removed. */
+function droppedTypoFixes(notes: string[] | null | undefined): number {
+  for (const note of notes ?? []) {
+    const m = /^typo_fixes_dropped:(\d+)$/.exec(note);
+    if (m) return Number(m[1]);
+  }
+  return 0;
+}
 
 function clamp(value: number, lo: number, hi: number): number {
   return Math.min(Math.max(value, lo), hi);
@@ -99,6 +114,7 @@ export function ClipTrimControls({
   trimStatus,
   transcriptWords,
   videoRef,
+  playheadDisabled = false,
   onTrimStart,
   onTrimFailed,
   onTrimApplied,
@@ -197,6 +213,14 @@ export function ClipTrimControls({
           setError(data.trimError);
           setNotes(data.trimNotes);
           setTrimmedFlag(data.isTrimmed);
+          const dropped = droppedTypoFixes(data.trimNotes);
+          if (dropped > 0) {
+            toast.warning(
+              dropped === 1
+                ? 'A typo fix was on words you trimmed, so it was removed.'
+                : `${dropped} typo fixes were on words you trimmed, so they were removed.`,
+            );
+          }
           if (data.trimStatus === 'failed') onTrimFailed?.();
           if (data.trimStatus === 'idle') {
             setInTime(data.startTime);
@@ -443,7 +467,7 @@ export function ClipTrimControls({
           <span className="text-muted-foreground">In {formatTrimTime(inTime)}</span>
           <button
             type="button"
-            disabled={disabled}
+            disabled={disabled || playheadDisabled}
             onClick={handleSetInAtPlayhead}
             className="text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline disabled:opacity-40"
           >
@@ -454,7 +478,7 @@ export function ClipTrimControls({
           <span className="text-muted-foreground">Out {formatTrimTime(outTime)}</span>
           <button
             type="button"
-            disabled={disabled}
+            disabled={disabled || playheadDisabled}
             onClick={handleSetOutAtPlayhead}
             className="text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline disabled:opacity-40"
           >
@@ -463,6 +487,9 @@ export function ClipTrimControls({
         </div>
         <span className="text-muted-foreground">{kept.toFixed(1)}s</span>
       </div>
+      {playheadDisabled && (
+        <p className="text-[11px] text-muted-foreground">Turn on Show original to set by playhead</p>
+      )}
 
       {words.length > 0 && (
         <div className="flex max-h-[80px] flex-wrap gap-x-1 gap-y-0.5 overflow-y-auto rounded-lg bg-background/50 border border-border p-2 text-xs">

@@ -4,8 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CaptionOverlay, type CaptionPosition } from '@/components/content-kit/CaptionOverlay';
 import type { CaptionSegment, CaptionStylePreset } from '@/lib/caption-parser';
 import { pageSettingsMatch, type CaptionPagesByStyle, type CaptionPageSettings } from '@/lib/caption-geometry';
-import { api } from '@/lib/api-client';
-import { loadClipCaptions } from '@/lib/just-echo/clip-captions';
+import { loadClipCaptions, loadClipPages } from '@/lib/just-echo/clip-captions';
 
 export type ClipCaptionSource = {
   /** Segments already in hand (the sample). */
@@ -21,6 +20,9 @@ export type ClipCaptionSource = {
   /** With clipId: the layer fetches the burned screens (GET captions `pages`) for a real clip. */
   uploadId?: string;
   clipId?: string;
+  /** The clip's caption version (captionRev) or last update; keys the cache of fetched pages. */
+  captionRev?: number;
+  updatedAt?: string;
   /** The video already carries its captions, so none are drawn on top. */
   captionsBurnedIn?: boolean;
   hasCaptions?: boolean;
@@ -81,19 +83,20 @@ export function ClipCaptionLayer({ clip, currentTime }: { clip: ClipCaptionSourc
   // Real clips: the exact screens the export burns, so the card draws them the same way the editor does.
   const { uploadId, clipId } = clip;
   const wantsServedPages = !clip.captionPages && !!uploadId && !!clipId;
+  const wantedStyle = clip.captionStyle ?? 'modern';
+  const version = clip.captionRev ?? clip.updatedAt ?? '';
   useEffect(() => {
     if (!near || !enabled || !wantsServedPages) return;
     let live = true;
-    api.clips
-      .getCaptions(uploadId as string, clipId as string)
-      .then((r) => {
-        if (live && r?.data?.pages) setServed({ pages: r.data.pages, settings: r.data.pageSettings ?? null });
-      })
-      .catch(() => {});
+    // One style per card: the server builds only that one, and a card reuses the
+    // response of any other card of the same clip, rev and style.
+    void loadClipPages(uploadId as string, clipId as string, version, wantedStyle).then((r) => {
+      if (live && r) setServed(r);
+    });
     return () => {
       live = false;
     };
-  }, [near, enabled, wantsServedPages, uploadId, clipId]);
+  }, [near, enabled, wantsServedPages, uploadId, clipId, version, wantedStyle]);
 
   if (!enabled) return null;
   const style = clip.captionStyle ?? 'modern';
