@@ -231,3 +231,52 @@ export function toEditorSlide(s: {
     structured: s.structured,
   };
 }
+
+/** Templates whose second line scales with the size setting. */
+const SECOND_LINE_FAMILY = /^(branded-overlay|quote-card|stats-card)-/;
+
+/**
+ * Show the "Second line size" control only when the server sent a size (an older
+ * server or the kill switch leaves it out) and at least one slide scales.
+ */
+export function showsSecondLineControl(
+  serverSize: string | undefined | null,
+  slides: Array<{ template?: string }>,
+): boolean {
+  if (!serverSize) return false;
+  return slides.some((s) => SECOND_LINE_FAMILY.test(s.template || ''));
+}
+
+function statusOf(err: unknown): number | null {
+  const status = (err as { response?: { status?: unknown } } | null)?.response?.status;
+  return typeof status === 'number' ? status : null;
+}
+
+/** Plain wording for the size route's refusals. Null means "use the generic toast". */
+export function sizeSaveErrorMessage(err: unknown): string | null {
+  switch (statusOf(err)) {
+    case 502:
+      return 'The slides could not be redrawn at that size. Nothing was changed. Try again.';
+    case 503:
+      return 'Text size changes are paused right now. Try again later.';
+    case 409:
+      return 'The carousel is busy with another change. Try again in a moment.';
+    default:
+      return null;
+  }
+}
+
+/** Backend wording of the size-render 409 (content-kits slide-list route). */
+const SIZE_RENDER_409 = /text size is still updating/i;
+
+/**
+ * The slide-list PATCH answers 409 for two reasons: a size render is running, or
+ * the save lost a race with another save. Only the first is about the text size.
+ */
+export function slideListConflictMessage(err: unknown): string | null {
+  if (statusOf(err) !== 409) return null;
+  const backend = (err as { response?: { data?: { error?: unknown } } } | null)?.response?.data?.error;
+  return typeof backend === 'string' && SIZE_RENDER_409.test(backend)
+    ? 'The text size is still updating, so your slide change was not saved. Try the change again in a moment.'
+    : 'The carousel changed at the same time, so your slide change was not saved. Try the change again in a moment.';
+}

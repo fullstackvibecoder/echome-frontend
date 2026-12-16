@@ -16,7 +16,7 @@
  */
 
 import { getFontString } from './fonts';
-import { SlideConfig, getDimensions } from './types';
+import { SlideConfig, SecondLineSize, getDimensions, secondLinePx } from './types';
 
 // Overlay opacities per slide role (0..1). Match backend constants.
 const OVERLAY_OPACITY_COVER = 0.45;
@@ -75,26 +75,22 @@ function tokenizeRedSpans(text: string): Array<{ text: string; isRed: boolean }>
   return tokens.length > 0 ? tokens : [{ text, isRed: false }];
 }
 
-function drawTextWithRedSpans(
+type RedSpanRun = { text: string; isRed: boolean; width: number };
+
+/** Word-wrap `rawText` into lines of runs (hard newlines break lines). Shared by drawing and measuring. Mirrors the backend layoutRedSpanLines. */
+function layoutRedSpanLines(
   ctx: CanvasRenderingContext2D,
   rawText: string,
-  x: number,
-  y: number,
   maxWidth: number,
-  lineHeight: number,
   font: string,
-  normalColor: string,
-  redColor: string,
-  align: 'left' | 'center' = 'left',
-  honorRedSpans = true,
-): number {
+  honorRedSpans: boolean,
+): RedSpanRun[][] {
   ctx.font = font;
   const tokens = honorRedSpans
     ? tokenizeRedSpans(rawText)
     : [{ text: rawText.replace(/\*\*(.+?)\*\*/g, '$1'), isRed: false }];
 
-  type Run = { text: string; isRed: boolean; width: number };
-  const runs: Run[] = [];
+  const runs: RedSpanRun[] = [];
   for (const tok of tokens) {
     for (const part of tok.text.split(/(\s+)/)) {
       if (!part) continue;
@@ -102,7 +98,7 @@ function drawTextWithRedSpans(
     }
   }
 
-  const lines: Run[][] = [[]];
+  const lines: RedSpanRun[][] = [[]];
   let lineWidth = 0;
   for (const run of runs) {
     if (run.text.includes('\n')) {
@@ -144,6 +140,24 @@ function drawTextWithRedSpans(
   for (const line of lines) {
     while (line.length > 0 && /^\s+$/.test(line[line.length - 1].text)) line.pop();
   }
+
+  return lines;
+}
+
+function drawTextWithRedSpans(
+  ctx: CanvasRenderingContext2D,
+  rawText: string,
+  x: number,
+  y: number,
+  maxWidth: number,
+  lineHeight: number,
+  font: string,
+  normalColor: string,
+  redColor: string,
+  align: 'left' | 'center' = 'left',
+  honorRedSpans = true,
+): number {
+  const lines = layoutRedSpanLines(ctx, rawText, maxWidth, font, honorRedSpans);
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
@@ -189,6 +203,46 @@ function estimateTextHeight(
   return lines * lineHeight;
 }
 
+/** Height drawTextWithRedSpans would draw, without drawing. Mirrors the backend drawnTextHeight. */
+function drawnTextHeight(
+  ctx: CanvasRenderingContext2D,
+  rawText: string,
+  maxWidth: number,
+  lineHeight: number,
+  font: string,
+  honorRedSpans: boolean,
+): number {
+  return layoutRedSpanLines(ctx, rawText, maxWidth, font, honorRedSpans).length * lineHeight;
+}
+
+/**
+ * Last-slide details px. Mirrors the backend fitLastDetailsPx: the CTA is
+ * placed from estimateTextHeight, which counts words and ignores hard
+ * newlines, so details with line breaks can draw taller than the estimate and
+ * run into the CTA. At Medium and Large, step down to the largest size whose
+ * drawn height stays within the estimate plus the 32px gap, never below Small.
+ * Small is never changed.
+ */
+function fitLastDetailsPx(
+  ctx: CanvasRenderingContext2D,
+  detailsRaw: string | undefined,
+  textWidth: number,
+  size: SlideConfig['secondLineSize'],
+): number {
+  const sizes: SecondLineSize[] =
+    size === 'large' ? ['large', 'medium', 'small'] : size === 'medium' ? ['medium', 'small'] : ['small'];
+  if (!detailsRaw || sizes.length === 1) return secondLinePx(28, size);
+  for (const candidate of sizes) {
+    const px = secondLinePx(28, candidate);
+    if (candidate === 'small') return px;
+    const font = getFontString(px, 400);
+    const estimated = estimateTextHeight(ctx, detailsRaw, textWidth, px * 1.4, font);
+    const drawn = drawnTextHeight(ctx, detailsRaw, textWidth, px * 1.4, font, false);
+    if (drawn <= estimated + 32) return px;
+  }
+  return secondLinePx(28, 'small');
+}
+
 /**
  * Apply a redKeyword override to the raw text by stripping prior **markers**
  * and wrapping the chosen word with **markers**. Mirrors the backend
@@ -226,9 +280,10 @@ export function renderBrandedOverlayCover(
   const subtitleRaw = config.structured?.subtitle;
 
   const headlineFont = getFontString(64, 800);
-  const subtitleFont = getFontString(28, 400);
+  const subtitleSize = secondLinePx(28, config.secondLineSize);
+  const subtitleFont = getFontString(subtitleSize, 400);
   const lineHeight = 64 * 1.18;
-  const subtitleLineHeight = 28 * 1.4;
+  const subtitleLineHeight = subtitleSize * 1.4;
 
   const textAreaTop = Math.round(height * 0.55);
   const textAreaLeft = padding;
@@ -286,9 +341,10 @@ export function renderBrandedOverlayBody(
   const bodyRaw = config.structured?.body ?? config.text.split('\n').slice(1).join('\n').trim();
 
   const headlineFont = getFontString(48, 700);
-  const bodyFont = getFontString(28, 400);
+  const bodySize = secondLinePx(28, config.secondLineSize);
+  const bodyFont = getFontString(bodySize, 400);
   const headlineLine = 48 * 1.2;
-  const bodyLine = 28 * 1.45;
+  const bodyLine = bodySize * 1.45;
 
   const textLeft = padding;
   const textWidth = width - padding * 2;
@@ -351,13 +407,14 @@ export function renderBrandedOverlayLast(
     config.redKeyword,
   );
 
-  const detailsFont = getFontString(28, 400);
-  const ctaFont = getFontString(56, 800);
-  const detailsLine = 28 * 1.4;
-  const ctaLine = 56 * 1.2;
-
   const textWidth = width - padding * 2;
   const centerX = width / 2;
+
+  const detailsSize = fitLastDetailsPx(ctx, detailsRaw, textWidth, config.secondLineSize);
+  const detailsFont = getFontString(detailsSize, 400);
+  const ctaFont = getFontString(56, 800);
+  const detailsLine = detailsSize * 1.4;
+  const ctaLine = 56 * 1.2;
 
   const detailsHeight = detailsRaw
     ? estimateTextHeight(ctx, detailsRaw, textWidth, detailsLine, detailsFont)

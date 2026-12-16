@@ -866,6 +866,7 @@ export default function ContentKitDetailContent() {
           designPreset={detail.carousel.designPreset}
           uploadId={detail?.clips?.[0]?.videoUploadId}
           suggestedCaption={detail.carousel?.suggestedCaption}
+          secondLineSize={detail.carousel?.secondLineSize}
           fallbackCaption={detail?.contentKit?.contentInstagram}
           onCarouselUpdate={() => refresh()}
         />

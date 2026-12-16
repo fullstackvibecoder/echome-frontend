@@ -25,6 +25,9 @@ import {
   isPhotoRestyleTemplate,
   mergeEditsIntoSlides,
   foldRenderedSlides,
+  showsSecondLineControl,
+  sizeSaveErrorMessage,
+  slideListConflictMessage,
 } from './carousel-editor-rules';
 import { RedWordPicker } from './RedWordPicker';
 import { PostCaptionBlock } from './PostCaptionBlock';
@@ -40,6 +43,7 @@ import {
   type SlideConfig,
   type TemplateType,
   type StructuredFields,
+  type SecondLineSize,
 } from '@/lib/carousel-renderer';
 import { reorderSlides, insertBlankSlide, deleteSlide, isBlankSlide } from '@/lib/carousel-slide-ops';
 
@@ -87,7 +91,15 @@ interface CarouselEditorModalProps {
   suggestedCaption?: string | null;
   /** Kit-level Instagram caption, used as fallback when per-carousel caption is missing. */
   fallbackCaption?: string | null;
+  /** The carousel's stored second line size. Left out by the server while its kill switch is on: the control is hidden then. */
+  secondLineSize?: SecondLineSize;
 }
+
+const SIZE_OPTIONS: Array<{ value: SecondLineSize; label: string }> = [
+  { value: 'small', label: 'Small' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'large', label: 'Large' },
+];
 
 const TEMPLATE_TEXT_STYLES: Record<string, {
   color: string;
@@ -165,6 +177,7 @@ export default function CarouselEditorModal({
   designPreset,
   uploadId,
   onCarouselUpdate,
+  secondLineSize: serverSecondLineSize,
 }: CarouselEditorModalProps) {
   const [slides, setSlides] = useState<CarouselSlide[]>(initialSlides);
   const [edits, setEdits] = useState<SlideEdit[]>([]);
@@ -224,6 +237,19 @@ export default function CarouselEditorModal({
   // started yet; further structural ops then ride along in it (it reads the
   // latest slides + edits when it starts).
   const structuralTailRef = useRef(false);
+
+  // Second line size. `secondLineSize` is what the preview draws; `savedSizeRef`
+  // is what the server last confirmed. `sizeTailRef` is true while a size write
+  // is queued but has not started, so more clicks ride along in it.
+  const [secondLineSize, setSecondLineSize] = useState<SecondLineSize>(serverSecondLineSize ?? 'small');
+  const savedSizeRef = useRef<SecondLineSize>(serverSecondLineSize ?? 'small');
+  const desiredSizeRef = useRef<SecondLineSize>(serverSecondLineSize ?? 'small');
+  const sizeTailRef = useRef(false);
+  const hasEditsRef = useRef(false);
+  const sizePendingRef = useRef(0);
+  // True while a size write is queued or running: slide-list edits are locked
+  // (the server refuses them with 409 during a size render).
+  const [sizeBusy, setSizeBusy] = useState(false);
   const releaseBusyRef = useRef<(() => void) | null>(null);
 
   // Keep the stale-deploy banner from reloading the page while a save is
@@ -279,8 +305,9 @@ export default function CarouselEditorModal({
       // next task); tell the user so the UI and the server do not silently
       // disagree.
       console.error('[carousel] failed to persist slide order', err);
-      setSlideSaveError(SAVE_ERROR_MESSAGE);
-      showErrorToast(SAVE_ERROR_MESSAGE);
+      const conflict = slideListConflictMessage(err);
+      setSlideSaveError(conflict ?? SAVE_ERROR_MESSAGE);
+      showErrorToast(conflict ?? SAVE_ERROR_MESSAGE);
     });
     structuralTailRef.current = true;
   }
@@ -299,6 +326,7 @@ export default function CarouselEditorModal({
   }
 
   function handleReorder(from: number, to: number) {
+    if (sizePendingRef.current > 0) return;
     const next = reorderSlides(slidesRef.current, from, to, currentPreset) as CarouselSlide[];
     const nextEdits = [...editsRef.current];
     const [moved] = nextEdits.splice(from, 1);
@@ -307,6 +335,7 @@ export default function CarouselEditorModal({
   }
 
   function handleInsert(index: number) {
+    if (sizePendingRef.current > 0) return;
     const makeBlank = (): CarouselSlide =>
       ({
         slideNumber: 0,
@@ -331,6 +360,7 @@ export default function CarouselEditorModal({
   }
 
   function handleDelete(index: number) {
+    if (sizePendingRef.current > 0) return;
     const target = slidesRef.current[index];
     const targetEdit = editsRef.current[index];
     // Judge "blank" on what the user sees (their edit), not the server copy.
@@ -342,6 +372,64 @@ export default function CarouselEditorModal({
     const nextEdits = [...editsRef.current];
     nextEdits.splice(index, 1);
     applyStructuralChange(next, nextEdits, Math.min(index, next.length - 1));
+  }
+
+  // Pick a size: the preview redraws at once, then one queued write re-renders
+  // the stored images. Clicks while a write is queued but not started only move
+  // the target; the task reads the latest target when it starts.
+  function handlePickSize(next: SecondLineSize) {
+    const idle = sizePendingRef.current === 0;
+    setSecondLineSize(next);
+    desiredSizeRef.current = next;
+    if (sizeTailRef.current) return;
+    sizeTailRef.current = true;
+    sizePendingRef.current += 1;
+    setSizeBusy(true);
+    // Clicking the size the carousel already has still records it as the user's pick.
+    const force = idle && next === savedSizeRef.current;
+    let attemptedSize: SecondLineSize | null = null;
+    enqueueWrite(async () => {
+      sizeTailRef.current = false;
+      const target = desiredSizeRef.current;
+      attemptedSize = target;
+      if (!force && target === savedSizeRef.current) return;
+      const startVersion = structVersionRef.current;
+      const response = await api.contentKits.setSecondLineSize(contentKitId, target);
+      savedSizeRef.current = target;
+      const rendered = response?.data?.slides;
+      if (
+        rendered &&
+        structVersionRef.current === startVersion &&
+        rendered.length === slidesRef.current.length
+      ) {
+        const folded = foldRenderedSlides(slidesRef.current, rendered);
+        slidesRef.current = folded;
+        setSlides(folded);
+        onCarouselUpdate();
+      } else if (rendered && structVersionRef.current === startVersion) {
+        // Local and server slide counts differ (an earlier structural write
+        // failed), so the response cannot be folded by index. Refetch instead of
+        // keeping old-size urls that the next structural write would persist.
+        onCarouselUpdate();
+      }
+    })
+      .catch((err) => {
+        console.error('[carousel] failed to change the second line size', err);
+        // Revert only this write's own pick. A later click (a new queued write)
+        // keeps its target and runs next.
+        if (desiredSizeRef.current === attemptedSize) {
+          sizeTailRef.current = false;
+          desiredSizeRef.current = savedSizeRef.current;
+          setSecondLineSize(savedSizeRef.current);
+        }
+        const plain = sizeSaveErrorMessage(err);
+        if (plain) showErrorToast(plain);
+        else showErrorToast(err, 'changing the text size');
+      })
+      .finally(() => {
+        sizePendingRef.current -= 1;
+        if (sizePendingRef.current === 0) setSizeBusy(false);
+      });
   }
 
   const hasBackground = slides.some(s => !!s.backgroundUrl);
@@ -363,6 +451,10 @@ export default function CarouselEditorModal({
     return false;
   });
 
+  // Download reads this after it waits for the queue, so text typed during the
+  // wait counts (the click-time hasEdits would be stale).
+  hasEditsRef.current = hasEdits;
+
   useEffect(() => {
     setSlides(initialSlides);
     setEdits(initialSlides.map(seedEditFromSlide));
@@ -383,6 +475,14 @@ export default function CarouselEditorModal({
     // poll between typing and clicking Post Now). The local add/delete/reorder
     // ops update setEdits directly, so they're unaffected.
   }, [open, contentKitId, initialSlides.length]);
+
+  useEffect(() => {
+    if (sizePendingRef.current > 0) return;
+    const next = serverSecondLineSize ?? 'small';
+    savedSizeRef.current = next;
+    desiredSizeRef.current = next;
+    setSecondLineSize(next);
+  }, [open, contentKitId, serverSecondLineSize]);
 
   useEffect(() => {
     return () => { abortRef.current?.abort(); };
@@ -517,6 +617,13 @@ export default function CarouselEditorModal({
     [contentKitId],
   );
 
+  // A compose or regenerate response rendered at a size other than the saved
+  // one (another replica raced the size save) must not be folded in.
+  const rendersAtOtherSize = (carousel: unknown) => {
+    const size = (carousel as { secondLineSize?: string } | null | undefined)?.secondLineSize;
+    return size !== undefined && size !== savedSizeRef.current;
+  };
+
   /**
    * Run a compose-only regenerate using the given overrides and swap the
    * resulting slide URLs into local state. Shared by handlePhotoSelect
@@ -547,6 +654,11 @@ export default function CarouselEditorModal({
         // disagree (e.g. an insert whose write failed). Drop the response and
         // do NOT re-arm, or every bake would loop on the same mismatch.
         if (composed.length !== slidesRef.current.length) return;
+        // Not folded, but the parent re-reads the server so a photo change still shows.
+        if (rendersAtOtherSize(response.data.carousel)) {
+          onCarouselUpdate();
+          return;
+        }
         setSlides((prev) => foldRenderedSlides(prev, composed));
         onCarouselUpdate();
       }
@@ -727,6 +839,7 @@ export default function CarouselEditorModal({
       // as the source of truth instead of falling back to plain text parsing.
       // Branded-overlay templates only — legacy templates ignore `structured`.
       structured: edit.structured,
+      secondLineSize,
     };
     setCanvasRenderFailed(false);
     let cancelled = false;
@@ -739,7 +852,7 @@ export default function CarouselEditorModal({
     return () => {
       cancelled = true;
     };
-  }, [open, activeIndex, slides, edits]);
+  }, [open, activeIndex, slides, edits, secondLineSize]);
 
   // Prepare backgrounds for drag editing (only for non-tweet templates)
   const handlePrepareEditing = useCallback(async () => {
@@ -812,6 +925,10 @@ export default function CarouselEditorModal({
           onCarouselUpdate();
           return;
         }
+        if (rendersAtOtherSize(response.data.carousel)) {
+          onCarouselUpdate();
+          return;
+        }
         setSlides((prev) => foldRenderedSlides(prev, composed));
         toast.success('Preview updated');
         onCarouselUpdate();
@@ -830,13 +947,15 @@ export default function CarouselEditorModal({
   // updateSlide PATCH hasn't landed yet. Backend prefers override.structured over
   // the persisted slide.structured at render time.
   const handleDownload = async (slideIndex?: number) => {
-    const strategy = chooseDownloadStrategy(slides, buildOverrides(), hasEdits);
+    // A pending size save lands first, so the stored images downloaded are the re-rendered ones.
+    setDownloading(true);
+    await queueRef.current;
+    const strategy = chooseDownloadStrategy(slidesRef.current, buildOverrides(), hasEditsRef.current);
     const startVersion = structVersionRef.current;
     // Still download what was rendered, but never let a response from before a
     // structural change overwrite the current slide order.
     const structureMoved = (renderedCount: number) =>
       structVersionRef.current !== startVersion || renderedCount !== slidesRef.current.length;
-    setDownloading(true);
     try {
       if (strategy === 'compose-only') {
         // Compose onto the stored carousel with every override so photos,
@@ -844,7 +963,7 @@ export default function CarouselEditorModal({
         const response = await api.contentKits.regenerateCarousel(contentKitId, {
           designPreset: (currentPreset as any) || 'auto',
           composeOnly: true,
-          slideOverrides: edits.map((e) => ({
+          slideOverrides: editsRef.current.map((e) => ({
             text: e.text,
             textPosition: e.position,
             structured: e.structured,
@@ -860,7 +979,7 @@ export default function CarouselEditorModal({
           } else {
             for (const s of composed) await downloadImage(s.publicUrl, `carousel-slide-${s.slideNumber}.png`);
           }
-          if (!structureMoved(composed.length)) {
+          if (!structureMoved(composed.length) && !rendersAtOtherSize(response.data.carousel)) {
             setSlides((prev) => foldRenderedSlides(prev, composed));
           }
         }
@@ -868,7 +987,7 @@ export default function CarouselEditorModal({
         // Single-pass tweet-style that compose-only can't render: full regenerate with text + structured overrides
         const response = await api.contentKits.regenerateCarousel(contentKitId, {
           designPreset: (currentPreset as any) || 'auto',
-          slideOverrides: edits.map((e) => ({
+          slideOverrides: editsRef.current.map((e) => ({
             text: e.text,
             structured: e.structured,
           })),
@@ -883,17 +1002,17 @@ export default function CarouselEditorModal({
           }
           // Update slides with new renders (structured included so the
           // refresh-banner dirty check clears — same as handleRefreshPreview)
-          if (!structureMoved(composed.length)) {
+          if (!structureMoved(composed.length) && !rendersAtOtherSize(response.data.carousel)) {
             setSlides((prev) => foldRenderedSlides(prev, composed));
           }
         }
       } else {
         // No edits: download existing composites
         if (slideIndex !== undefined) {
-          const s = slides[slideIndex];
+          const s = slidesRef.current[slideIndex];
           if (s) await downloadImage(s.publicUrl, `carousel-slide-${s.slideNumber}.png`);
         } else {
-          for (const s of slides) await downloadImage(s.publicUrl, `carousel-slide-${s.slideNumber}.png`);
+          for (const s of slidesRef.current) await downloadImage(s.publicUrl, `carousel-slide-${s.slideNumber}.png`);
         }
       }
       toast.success(slideIndex !== undefined ? 'Slide downloaded' : 'All slides downloaded');
@@ -1032,6 +1151,7 @@ export default function CarouselEditorModal({
               onReorder={handleReorder}
               onInsert={handleInsert}
               onDelete={handleDelete}
+              disabled={sizeBusy}
             />
             <p className="text-[11px] text-muted-foreground mt-2">{activeIndex + 1} / {slides.length}</p>
           </div>
@@ -1174,6 +1294,39 @@ export default function CarouselEditorModal({
                   rows={3}
                   placeholder="Slide text..."
                 />
+              </div>
+            )}
+            {showsSecondLineControl(serverSecondLineSize, slides) && (
+              <div data-tour="carousel-editor-size" className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span id="second-line-size-label" className="text-sm font-medium text-foreground">Second line size</span>
+                  <span className="text-[11px] text-muted-foreground tabular-nums">{sizeBusy ? 'Saving…' : 'Saved'}</span>
+                </div>
+                <div role="radiogroup" aria-labelledby="second-line-size-label" className="grid grid-cols-3 gap-2">
+                  {SIZE_OPTIONS.map((o) => {
+                    const selected = secondLineSize === o.value;
+                    return (
+                      <button
+                        key={o.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => handlePickSize(o.value)}
+                        disabled={downloading}
+                        className={`min-h-[44px] rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
+                          selected
+                            ? 'border-primary-interactive bg-primary-interactive/10 text-foreground'
+                            : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        {o.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  The smaller text under each headline, on every slide. New carousels start at your last choice.
+                </p>
               </div>
             )}
             <div className="space-y-2">
@@ -1332,7 +1485,9 @@ export default function CarouselEditorModal({
               sourceOutputId={`carousel:${contentKitId}`}
               caption={postCaptionDraft || fallbackCaption || ''}
               mediaUrls={slides.map((s) => s.publicUrl).filter(Boolean)}
+              getMediaUrls={() => slidesRef.current.map((s) => s.publicUrl).filter(Boolean)}
               outputKind="carousel"
+              beforeSubmit={() => queueRef.current}
               disabledReasons={{
                 youtube: 'YouTube posting supports vertical video clips, not carousels.',
                 tiktok: 'TikTok only takes video. Schedule a clip to TikTok instead.',

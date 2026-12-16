@@ -2804,6 +2804,8 @@ export const api = {
             id: string;
             slideCount: number;
             designPreset: string;
+            /** Absent while the server kill switch is on. */
+            secondLineSize?: 'small' | 'medium' | 'large';
             slides: Array<{
               slideNumber: number;
               text: string;
@@ -2921,6 +2923,38 @@ export const api = {
         success: boolean;
         error?: string;
         data?: { slides: typeof slides };
+      };
+    },
+
+    /**
+     * Set the size of the smaller text under each headline for the whole
+     * carousel. The server re-renders every slide before saving: 502 means
+     * nothing was saved, 503 means size changes are paused, 409 means the
+     * carousel is busy.
+     */
+    setSecondLineSize: async (kitId: string, size: 'small' | 'medium' | 'large') => {
+      const response = await apiClient.patch(
+        `/content-kits/${kitId}/carousel/second-line-size`,
+        { size },
+        { timeout: GENERATION_TIMEOUT },
+      );
+      return response.data as {
+        success: boolean;
+        data: {
+          secondLineSize: 'small' | 'medium' | 'large';
+          changed: boolean;
+          slides: Array<{
+            slideNumber: number;
+            text: string;
+            publicUrl: string;
+            slideType?: string;
+            template?: string;
+            backgroundUrl?: string;
+            background_url?: string;
+            backgroundImageUrl?: string;
+            structured?: Record<string, unknown>;
+          }>;
+        };
       };
     },
 
