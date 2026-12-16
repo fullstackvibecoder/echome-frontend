@@ -105,7 +105,8 @@ describe('R3: a typo fix waiting behind one that hits the trim-differs 409', () 
     });
     await act(async () => { await new Promise((res) => setTimeout(res, 900)); });
     expect(toastWarning).toHaveBeenCalledTimes(1);
-    expect(toastWarning).toHaveBeenCalledWith(expect.stringMatching(/typo fixes were removed.*2 waiting/i));
+    // One edit waited (line 1); the in-flight fix on line 2 is not counted again.
+    expect(toastWarning).toHaveBeenCalledWith(expect.stringMatching(/typo fixes were removed \(1 waiting fix was dropped too\)/i));
     expect(oldListFixAfter(1)).toEqual([]);
   }, 8000);
 });
