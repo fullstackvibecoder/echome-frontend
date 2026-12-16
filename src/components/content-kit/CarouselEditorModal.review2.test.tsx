@@ -329,6 +329,36 @@ describe('R2: a slide-list save that landed, whose answer and read-back were bot
     expect(media()).toEqual(['B-small', 'C-small', 'A-small', 'D-small']);
   });
 
+  it.each([
+    ['the page already shows the landed list', true],
+    ['the page still shows the old list', false],
+  ])('R2f (the editor is closed and reopened before a read settles it; %s): typing stays on its slide', async (_label, pageCaughtUp) => {
+    render(<Parent />);
+    await flush();
+    fake.loseStructuralAnswer = true;
+    fake.failReads = 50;
+    act(() => { filmstripProps.onReorder(0, 2); }); // A to third
+    await flush();
+    expect(headlines(fake.slides)).toEqual(['HB', 'HC', 'HA', 'HD']); // it landed
+    fake.failReads = 0;
+    if (pageCaughtUp) act(() => page.refresh()); // the page re-read the kit meanwhile
+    act(() => page.setOpen(false));
+    await tick(10);
+    act(() => page.setOpen(true));
+    await tick(10);
+    const atC = shown().indexOf('HC');
+    select(atC);
+    type('typed C');
+    await flush();
+    const call = await postNow();
+    expect({ shown: shown(), server: headlines(fake.slides), sent: sentHeadlines(call) }).toEqual({
+      shown: ['HB', 'typed C', 'HA', 'HD'],
+      server: ['HB', 'typed C', 'HA', 'HD'],
+      sent: ['HB', 'typed C', 'HA', 'HD'],
+    });
+    expect(media()).toEqual(['B-small', 'C-small', 'A-small', 'D-small']);
+  });
+
   it('R2b (delete): text typed after the failure stays on its slide', async () => {
     render(<Parent />);
     await flush();
@@ -515,6 +545,33 @@ describe('FU3: a slide-list save whose answer is lost, that commits after the re
       'Your slide change was saved after all, so the editor now shows it.',
     );
     expect(toasts().filter((m) => /changed somewhere else, so the editor now shows the saved slides/.test(m))).toHaveLength(2);
+  });
+
+  it('a lost save that commits after a reopen showed another writer\'s order is loaded as it is, with the reload toast', async () => {
+    render(<Parent />);
+    await flush();
+    saveCommitsLate(5000);
+    act(() => { filmstripProps.onReorder(0, 2); }); // A to third
+    await tick(400); // the read-back shows the old order: the editor went back
+    // Another writer swaps C and D; the page re-reads, and the editor is reopened.
+    fake.slides = [fake.slides[0], fake.slides[1], fake.slides[3], fake.slides[2]].map((s, i) => ({ ...s, slideNumber: i + 1 }));
+    act(() => page.refresh());
+    act(() => page.setOpen(false));
+    await tick(10);
+    act(() => page.setOpen(true));
+    await tick(10);
+    expect(shown()).toEqual(['HA', 'HB', 'HD', 'HC']);
+    await tick(5000); // the old save commits over it
+    expect(headlines(fake.slides)).toEqual(['HB', 'HC', 'HA', 'HD']);
+    select(2);
+    type('typed D');
+    await flush();
+    // Its slide ids are not the ones the reopened editor uses: no typing lands on another slide.
+    expect({ shown: shown(), server: headlines(fake.slides) }).toEqual({
+      shown: ['HB', 'HC', 'HA', 'HD'],
+      server: ['HB', 'HC', 'HA', 'HD'],
+    });
+    expect(toasts().some((m) => /changed somewhere else, so the editor now shows the saved slides/.test(m))).toBe(true);
   });
 
   it('a slide added after the late commit was made on the old order: the editor shows the landed list and says the add was not saved', async () => {
