@@ -250,7 +250,7 @@ describe('ClipCutTrimControls', () => {
     expect(screen.queryByText(/captions and typo fixes go with it/i)).not.toBeInTheDocument();
     fireEvent.click(inCard(2, /Remove cut 2/)!);
     expect(
-      screen.getByText("This cut's captions and typo fixes go with it. Bring back or Reset restores the cut, not its typo fixes."),
+      screen.getByText("When you press Apply, this cut's captions and typo fixes go with it. Bring back or Reset restores the cut, not its typo fixes."),
     ).toBeInTheDocument();
     vi.useFakeTimers();
     getTrimStatus.mockResolvedValue(
