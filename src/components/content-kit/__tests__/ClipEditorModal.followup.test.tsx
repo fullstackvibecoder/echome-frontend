@@ -5,7 +5,11 @@ import React from 'react';
 const getCaptions = vi.hoisted(() => vi.fn());
 const updateClip = vi.hoisted(() => vi.fn());
 const seekTo = vi.hoisted(() => vi.fn());
-const trim = vi.hoisted(() => ({ apply: null as null | ((m: { url: string; thumbnailUrl: string | null }, b: { startTime: number; endTime: number }) => void) }));
+const trim = vi.hoisted(() => ({
+  apply: null as null | ((m: { url: string; thumbnailUrl: string | null }, b: { startTime: number; endTime: number }) => void),
+  start: null as null | (() => void),
+  fail: null as null | (() => void),
+}));
 const playerProps = vi.hoisted(() => ({ last: null as Record<string, unknown> | null }));
 
 vi.mock('@/lib/api-client', () => ({ api: { clips: { getCaptions, updateClip } } }));
@@ -20,8 +24,10 @@ vi.mock('../VideoPlayer', async () => {
   };
 });
 vi.mock('../ClipTrimControls', () => ({
-  ClipTrimControls: (p: { onTrimApplied: typeof trim.apply }) => {
+  ClipTrimControls: (p: { onTrimApplied: typeof trim.apply; onTrimStart: () => void; onTrimFailed: () => void }) => {
     trim.apply = p.onTrimApplied;
+    trim.start = p.onTrimStart;
+    trim.fail = p.onTrimFailed;
     return null;
   },
 }));
@@ -56,8 +62,8 @@ function makeClip(over: Record<string, unknown> = {}): VideoClip {
     ...over,
   } as unknown as VideoClip;
 }
-const open = (clip: VideoClip) =>
-  render(<ClipEditorModal open onClose={() => {}} clip={clip} uploadId="u1" onExport={() => {}} />);
+const open = (clip: VideoClip, onClose: () => void = () => {}) =>
+  render(<ClipEditorModal open onClose={onClose} clip={clip} uploadId="u1" onExport={() => {}} />);
 
 describe('ClipEditorModal follow-up', () => {
   beforeEach(() => {
@@ -66,6 +72,8 @@ describe('ClipEditorModal follow-up', () => {
     seekTo.mockReset();
     playerProps.last = null;
     trim.apply = null;
+    trim.start = null;
+    trim.fail = null;
   });
 
   it('merges two edits inside the debounce window into one save, the reset as an explicit null', async () => {
@@ -177,6 +185,89 @@ describe('ClipEditorModal follow-up', () => {
       act(() => trim.apply?.({ url: 'https://x/trim.mp4', thumbnailUrl: null }, { startTime: 2, endTime: 4 }));
       expect(await screen.findByDisplayValue('remapped fix')).toBeTruthy();
       expect(updateClip).toHaveBeenCalledWith('u1', 'c1', {});
+    });
+  });
+
+  describe('trim lock and reload errors', () => {
+    const before = [
+      { start: 0, end: 2, text: 'hello there' },
+      { start: 2, end: 4, text: 'second one' },
+    ];
+    const after = [{ start: 0, end: 2, text: 'second one' }];
+    const payload = (editSegments: unknown) => ({ data: { segments: [], pages: {}, pageSettings: settings, editSegments } });
+    const apply = () => act(() => trim.apply?.({ url: 'https://x/trim.mp4', thumbnailUrl: null }, { startTime: 2, endTime: 4 }));
+    const allDisabled = () => (screen.getAllByRole('textbox') as HTMLInputElement[]).every((i) => i.disabled);
+
+    it('locks the list from the trim start, so a typo edit during the job is blocked', async () => {
+      getCaptions.mockResolvedValue(payload(before));
+      open(makeClip());
+      const input = (await screen.findByDisplayValue('second one')) as HTMLInputElement;
+      expect(input.disabled).toBe(false);
+      act(() => trim.start?.());
+      expect(allDisabled()).toBe(true);
+      fireEvent.change(input, { target: { value: 'second won' } });
+      await new Promise((r) => setTimeout(r, 800));
+      expect(updateClip.mock.calls.some((c) => c[2]?.segmentOverrides)).toBe(false);
+    });
+
+    it('a failed trim unlocks the old list, which is still right', async () => {
+      getCaptions.mockResolvedValue(payload(before));
+      open(makeClip());
+      await screen.findByDisplayValue('second one');
+      act(() => trim.start?.());
+      expect(allDisabled()).toBe(true);
+      act(() => trim.fail?.());
+      await waitFor(() => expect(allDisabled()).toBe(false));
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('keeps the list locked with an error when the read-back fails, and unlocks on retry', async () => {
+      getCaptions.mockResolvedValue(payload(after));
+      open(makeClip());
+      await screen.findByRole('textbox');
+      updateClip.mockRejectedValueOnce(new Error('boom'));
+      act(() => trim.start?.());
+      apply();
+      expect(await screen.findByRole('alert')).toBeTruthy();
+      expect(allDisabled()).toBe(true);
+      updateClip.mockResolvedValue({ data: { clip: { captionConfig: { segmentOverrides: [] } } } });
+      fireEvent.click(screen.getByText('Retry'));
+      await waitFor(() => expect(allDisabled()).toBe(false));
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('keeps the list locked with an error when the captions refetch fails, and unlocks on retry', async () => {
+      getCaptions.mockResolvedValueOnce(payload(before));
+      open(makeClip());
+      await screen.findByDisplayValue('second one');
+      getCaptions.mockRejectedValueOnce(new Error('boom'));
+      act(() => trim.start?.());
+      apply();
+      expect(await screen.findByRole('alert')).toBeTruthy();
+      // Never the fallback list: the inputs stay disabled.
+      expect(allDisabled()).toBe(true);
+      getCaptions.mockResolvedValue(payload(after));
+      fireEvent.click(screen.getByText('Retry'));
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+      await waitFor(() => expect(allDisabled()).toBe(false));
+    });
+  });
+
+  describe('closing', () => {
+    it('flushes a pending reset on close, once', async () => {
+      getCaptions.mockResolvedValue({ data: { segments: [], pages: {}, pageSettings: settings, editSegments: [{ start: 0, end: 4, text: 'hello there' }] } });
+      const onClose = vi.fn();
+      const { unmount } = open(makeClip({ captionConfig: { positionXY: { x: 0.3, y: 0.5 } } }), onClose);
+      fireEvent.click(await screen.findByText('Reset position'));
+      expect(updateClip).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByLabelText('Close'));
+      expect(onClose).toHaveBeenCalled();
+      // The parent drops the modal right away, well inside the 600 ms window.
+      unmount();
+      await waitFor(() => expect(updateClip).toHaveBeenCalledTimes(1));
+      expect(updateClip.mock.calls[0][2]).toEqual({ captionPositionXY: null });
+      await new Promise((r) => setTimeout(r, 800));
+      expect(updateClip).toHaveBeenCalledTimes(1);
     });
   });
 });
