@@ -1,40 +1,51 @@
 // The caption save, trim and post logic of the clip editor, as one matrix. Rows are what the editor
 // holds when something happens; columns are what happens. Every cell checks the same five rules:
 //   (a) no typo fix is ever written onto a line it was not made for;
-//   (b) no edit is lost without one message saying so;
+//   (b) every lost edit (a typo fix or a caption position) has its own message: one said after the
+//       edit's last answer, or the stopped post's "didn't save" for an edit it named when the editor
+//       closes during or right after the stop (before the chip says "Not saved"); a drag the user
+//       replaced with a later one is not lost; and no more messages than lost or shown-unsaved edits,
+//       where a loss after a stopped post gets its own;
 //   (c) Post now or Schedule never goes out while an edit is unsaved or was lost, and a stopped post
-//       says so in exactly one message that says nothing was posted;
+//       says so in exactly one message that says nothing was posted and names its cause (never the
+//       generic fallback); a post with nothing lost or refused (no event, one network blip, or one
+//       rev-only 409) goes out, exactly once;
 //   (d) the save chip ends true: never "retrying" with nothing to retry, and its Retry saves;
 //   (e) nothing typed after a reseed is dropped.
 // A fake server holds the clip: the caption rev check (409 CAPTION_CONFLICT with the fresh clip), the
 // trim (moves saved fixes to the new lines and bumps the rev), and refusals (400 for a bad text, 404
 // once the clip is gone). A typo fix reads "fix:<line>:<tag>", so the server can tell which line it
-// was made for. Post now and Schedule are the real buttons; the wait before them is recorded.
+// was made for. Post now and Schedule are the real buttons; the wait before them is recorded, and a
+// trim that comes with a post is checked to land inside that wait.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, act, fireEvent, screen } from '@testing-library/react';
 import React, { useState } from 'react';
 
 type Fix = { index: number; text: string };
+type XY = { x: number; y: number };
 type Body = {
   segmentOverrides?: Fix[];
-  captionPositionXY?: { x: number; y: number } | null;
+  captionPositionXY?: XY | null;
   captionSizeScale?: number;
   expectedCaptionRev?: number;
 };
 type Reply = { ok: true; value: unknown } | { ok: false; err: unknown };
 type Call = (...a: unknown[]) => Promise<unknown>;
+type Chip = 'ok' | 'retrying' | 'failed';
 
 const h = vi.hoisted(() => ({
   seq: 0,
   toasts: [] as Array<{ kind: string; text: string; seq: number }>,
   busy: 0,
   cut: null as null | Record<string, (...a: unknown[]) => void>,
+  player: null as null | Record<string, unknown>,
   getClip: null as unknown as (...a: unknown[]) => Promise<unknown>,
   getCaptions: null as unknown as (...a: unknown[]) => Promise<unknown>,
   updateClip: null as unknown as (...a: unknown[]) => Promise<unknown>,
   goOut: null as unknown as (...a: unknown[]) => Promise<unknown>,
   snapshot: (() => []) as () => string[],
-  waits: [] as Array<{ ok: boolean; start: number; end: number; server: string[] }>,
+  chip: (() => 'ok') as () => 'ok' | 'retrying' | 'failed',
+  waits: [] as Array<{ ok: boolean; start: number; end: number; server: string[]; chip: 'ok' | 'retrying' | 'failed' }>,
 }));
 
 vi.mock('@/lib/api-client', () => ({
@@ -71,10 +82,12 @@ vi.mock('@/lib/deploy-version', async (importOriginal) => ({
 }));
 vi.mock('@/hooks/useSubscription', () => ({ useSubscription: () => ({ canAutoPost: true }) }));
 vi.mock('@/components/scheduling/PlatformMultiPicker', () => ({ PlatformMultiPicker: () => null }));
+// The player: the caption drag comes in through it, and it shows the position the editor holds.
 vi.mock('../VideoPlayer', async () => {
   const R = await import('react');
   return {
-    VideoPlayer: R.forwardRef((_p: Record<string, unknown>, ref: React.Ref<unknown>) => {
+    VideoPlayer: R.forwardRef((p: Record<string, unknown>, ref: React.Ref<unknown>) => {
+      h.player = p;
       R.useImperativeHandle(ref, () => ({ seekTo: () => {} }));
       return null;
     }),
@@ -92,7 +105,7 @@ vi.mock('../CaptionStylePopover', () => ({ CaptionStylePopover: () => null }));
 vi.mock('../PostCaptionBlock', () => ({ PostCaptionBlock: () => null }));
 vi.mock('@/components/tour/tours/clip-editor', () => ({ ClipEditorTour: () => null }));
 // The real Post now and Schedule, with the wait before them recorded: when it started and ended,
-// how it ended, and what the server held at that moment.
+// how it ended, what the server held at that moment, and what the save chip said.
 vi.mock('../VisualPostActions', async (importOriginal) => {
   const real = await importOriginal<typeof import('../VisualPostActions')>();
   const Real = real.VisualPostActions;
@@ -102,9 +115,9 @@ vi.mock('../VisualPostActions', async (importOriginal) => {
         const start = ++h.seq;
         try {
           await p.beforeSubmit?.();
-          h.waits.push({ ok: true, start, end: ++h.seq, server: h.snapshot() });
+          h.waits.push({ ok: true, start, end: ++h.seq, server: h.snapshot(), chip: h.chip() });
         } catch (e) {
-          h.waits.push({ ok: false, start, end: ++h.seq, server: h.snapshot() });
+          h.waits.push({ ok: false, start, end: ++h.seq, server: h.snapshot(), chip: h.chip() });
           throw e;
         }
       };
@@ -130,14 +143,16 @@ const BASE = {
 const pageSettings = { sizeScale: 1, positionXY: null, captionPosition: 'bottom' };
 /** A typo fix already saved on the server when the editor opens. */
 const SAVED = 'fix:zero:S';
+/** A caption position as an edit's text, so fixes and positions are checked the same way. */
+const posText = (p: XY | null | undefined) => (p ? `pos:${p.x},${p.y}` : 'pos:none');
 
 const srv = {
   rev: 3,
   trimmed: false,
   gone: false,
   overrides: [] as Fix[],
-  posXY: undefined as { x: number; y: number } | undefined,
-  /** Every fix text any accepted write carried. */
+  posXY: undefined as XY | undefined,
+  /** Every fix and position text any accepted write carried. */
   accepted: new Set<string>(),
   refusals: 0,
   violations: [] as string[],
@@ -192,7 +207,10 @@ function serve(body: Body): Reply {
     srv.overrides = body.segmentOverrides.map((o) => ({ ...o }));
     for (const o of body.segmentOverrides) srv.accepted.add(o.text);
   }
-  if (body.captionPositionXY !== undefined) srv.posXY = body.captionPositionXY ?? undefined;
+  if (body.captionPositionXY !== undefined) {
+    srv.posXY = body.captionPositionXY ?? undefined;
+    srv.accepted.add(posText(body.captionPositionXY));
+  }
   if (captionKeys) srv.rev += 1;
   return { ok: true, value: { data: { clip: clipOf() } } };
 }
@@ -212,16 +230,26 @@ function otherTabSaves() {
 }
 
 /** How the next PATCH is answered: served now, held on the wire, lost on the network, or served after another tab saved. */
-type Plan = 'serve' | 'hang' | 'net' | 'bump';
+type Plan = 'serve' | 'hang' | 'net';
+type PlanOrBump = Plan | 'bump';
 const wire = {
-  plans: [] as Plan[],
+  plans: [] as PlanOrBump[],
   down: false,
   hung: [] as Array<{ body: Body; answer: (r: Reply) => void }>,
   calls: 0,
+  /** Every PATCH with the moment its answer reached the editor (null while it is on the wire). */
+  log: [] as Array<{ body: Body; answered: number | null }>,
   wentOut: [] as Array<{ seq: number; server: string[] }>,
 };
+/** A slow read-back: GET clip held from the landing until the harness lets it go. It answers with the clip as it was asked for. */
+const readBack = { hold: false, held: [] as Array<() => void> };
+const chipNow = (): Chip => (screen.queryByText('Not saved') ? 'failed' : screen.queryByText(/retrying/i) ? 'retrying' : 'ok');
 function installServer() {
-  h.getClip = () => Promise.resolve({ data: { clip: clipOf() } });
+  h.getClip = () => {
+    const clip = clipOf();
+    if (readBack.hold) return new Promise((res) => { readBack.held.push(() => res({ data: { clip } })); });
+    return Promise.resolve({ data: { clip } });
+  };
   h.getCaptions = () =>
     Promise.resolve({
       data: {
@@ -232,22 +260,36 @@ function installServer() {
   h.updateClip = ((...a: unknown[]) => {
     const body = a[2] as Body;
     wire.calls += 1;
+    const entry = { body, answered: null as number | null };
+    wire.log.push(entry);
     const plan = wire.plans.shift() ?? (wire.down ? 'net' : 'serve');
-    if (plan === 'net') return Promise.reject(networkError());
+    if (plan === 'net') {
+      entry.answered = ++h.seq;
+      return Promise.reject(networkError());
+    }
     if (plan === 'hang') {
       return new Promise((resolve, reject) => {
-        wire.hung.push({ body, answer: (r) => (r.ok ? resolve(r.value) : reject(r.err)) });
+        wire.hung.push({
+          body,
+          answer: (r) => {
+            entry.answered = ++h.seq;
+            if (r.ok) resolve(r.value);
+            else reject(r.err);
+          },
+        });
       });
     }
     if (plan === 'bump') otherTabSaves();
     const r = serve(body);
+    entry.answered = ++h.seq;
     return r.ok ? Promise.resolve(r.value) : Promise.reject(r.err);
   }) as Call;
   h.goOut = (() => {
-    wire.wentOut.push({ seq: ++h.seq, server: srv.overrides.map((o) => o.text) });
+    wire.wentOut.push({ seq: ++h.seq, server: h.snapshot() });
     return Promise.resolve({ success: true, data: { failures: [] } });
   }) as Call;
-  h.snapshot = () => srv.overrides.map((o) => o.text);
+  h.snapshot = () => [...srv.overrides.map((o) => o.text), posText(srv.posXY)];
+  h.chip = chipNow;
 }
 
 // ---- the editor ----
@@ -262,6 +304,8 @@ const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAs
 const listInputs = () => Array.from(document.querySelectorAll('[data-tour="clip-editor-transcript"] input')) as HTMLInputElement[];
 const inputFor = (line: string) => listInputs().find((i) => i.value === `line ${line}` || i.value.startsWith(`fix:${line}:`));
 const editorOpen = () => !!document.querySelector('[data-tour="clip-editor-transcript"]');
+/** The caption position the editor shows (the player's prop). */
+const shownPosition = () => posText(h.player?.captionPositionXY as XY | undefined);
 
 // ---- the matrix ----
 
@@ -274,22 +318,32 @@ const editorOpen = () => !!document.querySelector('[data-tour="clip-editor-trans
  *   retry            a typo fix lost on the network, its retry timer running
  *   failed           the retries used up: "Not saved" with Retry
  *   refused          a typo fix the server refused (400), already reported
+ *   position         a caption position change (a drag) on the wire
  */
-type Row = 'idle' | 'debounce' | 'inflight' | 'inflightWaiting' | 'retry' | 'failed' | 'refused';
+type Row = 'idle' | 'debounce' | 'inflight' | 'inflightWaiting' | 'retry' | 'failed' | 'refused' | 'position';
 /**
  * Columns: what happens. Each runs without a post, and with Post now or Schedule pressed first (so the
  * post waits through it); 'none' with a post is the plain Post now and Schedule columns.
  *   trimHere          a trim lands in this tab. With a save on the wire, its answer comes at one of
- *                     five times: served and answered before the landing (ok-early), a 409 before the
+ *                     six times: served and answered before the landing (ok-early), a 409 before the
  *                     landing (409-early), a 409 after it (409-late), a network failure after it
- *                     (net-late), or served before the trim but answered after the landing
- *                     (stale-ok-late). The late ones type a fix on the new lines first.
+ *                     (net-late), served before the trim but answered after the landing
+ *                     (stale-ok-late), or served before the trim with the answer lost after the
+ *                     landing (stale-net-late). The late ones type a fix on the new lines first.
+ *                     In the debounce, retry and failed rows a post's own save is held on the wire,
+ *                     so the trim lands inside the post's wait and that save meets a 409 after it.
+ *   trimHere:slow     the same trim with a slow read-back. A save on the wire is answered while the
+ *                     read-back is out (a 409, or a network failure for slow-net), then the caption is
+ *                     dragged and its save goes out before the read-back lands. The read-back lands, a
+ *                     fix is typed on the new lines, and only then is the drag's save answered.
  *   trimElsewhere     a trim in another tab or MCP: the save meets a 409 whose clip was trimmed
  *   revOnly409        another tab saved: one 409, the lines did not move
  *   second409         another tab saved twice: the re-send meets a 409 too
  *   network:blip|down one failure, or the network stays down until the end
  *   refuse:400|404    the server refuses the save (a bad text, or the clip is gone)
  *   close:healthy|down  the editor closes
+ *   close:late        the network goes down and stays down; the retries run out with the editor open
+ *                     ("Not saved"), and only then does the editor close
  */
 type Event =
   | 'none'
@@ -299,6 +353,9 @@ type Event =
   | 'trimHere:409-late'
   | 'trimHere:net-late'
   | 'trimHere:stale-ok-late'
+  | 'trimHere:stale-net-late'
+  | 'trimHere:slow'
+  | 'trimHere:slow-net'
   | 'trimElsewhere'
   | 'revOnly409'
   | 'second409'
@@ -307,14 +364,19 @@ type Event =
   | 'refuse:400'
   | 'refuse:404'
   | 'close:healthy'
-  | 'close:down';
+  | 'close:down'
+  | 'close:late';
 type Post = 'none' | 'postNow' | 'schedule';
 
-const ROWS: Row[] = ['idle', 'debounce', 'inflight', 'inflightWaiting', 'retry', 'failed', 'refused'];
+const ROWS: Row[] = ['idle', 'debounce', 'inflight', 'inflightWaiting', 'retry', 'failed', 'refused', 'position'];
 const POSTS: Post[] = ['none', 'postNow', 'schedule'];
 const ANSWERS: Event[] = ['trimElsewhere', 'revOnly409', 'second409', 'network:blip', 'network:down', 'refuse:400', 'refuse:404'];
-const LATE_TRIMS: Event[] = ['trimHere:ok-early', 'trimHere:409-early', 'trimHere:409-late', 'trimHere:net-late', 'trimHere:stale-ok-late'];
-const onTheWire = (row: Row) => row === 'inflight' || row === 'inflightWaiting';
+const LATE_TRIMS: Event[] = [
+  'trimHere:ok-early', 'trimHere:409-early', 'trimHere:409-late', 'trimHere:net-late', 'trimHere:stale-ok-late', 'trimHere:stale-net-late',
+];
+/** Columns where nothing is lost or refused: a waiting post must go out, once. */
+const RECOVERS: Event[] = ['none', 'network:blip', 'revOnly409'];
+const onTheWire = (row: Row) => row === 'inflight' || row === 'inflightWaiting' || row === 'position';
 const nothingPending = (row: Row) => row === 'idle' || row === 'refused';
 
 function eventsFor(row: Row): Event[] {
@@ -322,9 +384,12 @@ function eventsFor(row: Row): Event[] {
   // the landing. In the debounce row the list locks at trim start and the debounced save goes out
   // within 600 ms, before the first poll (1.5 s) can see the job land, so it is answered first; in
   // the retry and failed rows the save waits for a timer or a click. A save there that meets the
-  // trim's commit before this tab sees it is the trimElsewhere column.
-  const trims: Event[] = onTheWire(row) ? LATE_TRIMS : ['trimHere'];
-  return ['none', ...trims, ...ANSWERS, 'close:healthy', 'close:down'];
+  // trim's commit before this tab sees it is the trimElsewhere column. With a post, the post's own
+  // save is the one on the wire (see trimHere).
+  const trims: Event[] = onTheWire(row) ? [...LATE_TRIMS, 'trimHere:slow', 'trimHere:slow-net'] : ['trimHere', 'trimHere:slow'];
+  // A position save carries no text, and the server clamps positions: it is never refused with a 400.
+  const answers = row === 'position' ? ANSWERS.filter((e) => e !== 'refuse:400') : ANSWERS;
+  return ['none', ...trims, ...answers, 'close:healthy', 'close:down', 'close:late'];
 }
 
 /** Why a cell cannot happen, or null when it can. */
@@ -339,25 +404,34 @@ function cannotHappen(row: Row, event: Event, post: Post): string | null {
     // is the plain Post now and Schedule columns.
     if (event !== 'none' && post !== 'none') return 'the post does not wait, so nothing can happen during it';
     // Closing sends nothing when nothing is pending, so the network has no part in it.
-    if (event === 'close:down') return 'nothing is sent on close, so it is close:healthy';
+    if (event === 'close:down' || event === 'close:late') return 'nothing is sent on close, so it is close:healthy';
   }
   return null;
 }
 
 type Phase = 'pre' | 'during' | 'reseed' | 'after';
+type Edit = { kind: 'fix' | 'pos'; line: string; text: string; phase: Phase; seq: number };
+const DIDNT_SAVE = "Your last caption edit didn't save, so nothing was posted. Try again.";
+const FALLBACK = 'Your caption edits were not saved.';
 
 async function runCell(row: Row, event: Event, post: Post): Promise<string[]> {
   const problems: string[] = [];
   resetServer();
-  Object.assign(wire, { plans: [], down: false, hung: [], calls: 0, wentOut: [] });
+  Object.assign(wire, { plans: [], down: false, hung: [], calls: 0, log: [], wentOut: [] });
+  Object.assign(readBack, { hold: false, held: [] });
   h.toasts.length = 0;
   h.waits.length = 0;
   h.busy = 0;
   h.cut = null;
+  h.player = null;
   installServer();
-  const edits: Array<{ line: string; text: string; phase: Phase; seq: number }> = [];
+  const edits: Edit[] = [];
   let phase: Phase = 'pre';
   let pressSeq = Infinity;
+  /** What the save chip said when the editor was closed (null: not closed). */
+  let closeChip: Chip | null = null;
+  /** When the trim landed in this tab (null: no landing). */
+  let landedAt: number | null = null;
 
   /** Types a fix on a line, waiting for the list to unlock first (a trim locks it until it reloads). */
   const type = async (line: string, tag: string, as?: Phase) => {
@@ -369,7 +443,17 @@ async function runCell(row: Row, event: Event, post: Post): Promise<string[]> {
     }
     const text = `fix:${line}:${tag}`;
     fireEvent.change(el, { target: { value: text } });
-    edits.push({ line, text, phase: as ?? phase, seq: ++h.seq });
+    edits.push({ kind: 'fix', line, text, phase: as ?? phase, seq: ++h.seq });
+  };
+  /** Drags the caption to a new place (its save follows the 600 ms debounce). */
+  const drag = async (x: number, y: number, as?: Phase) => {
+    const move = h.player?.onCaptionPositionChange as undefined | ((p: XY) => void);
+    if (!move) {
+      problems.push('harness: no player to drag on');
+      return;
+    }
+    await act(async () => { move({ x, y }); });
+    edits.push({ kind: 'pos', line: 'pos', text: posText({ x, y }), phase: as ?? phase, seq: ++h.seq });
   };
   const answerHung = async (how: 'serve' | 'net') => {
     const t = wire.hung.shift();
@@ -412,10 +496,25 @@ async function runCell(row: Row, event: Event, post: Post): Promise<string[]> {
     }
   };
   const trimStart = () => act(async () => { h.cut?.onTrimStart(); });
+  const landTrim = () => act(async () => {
+    landedAt = ++h.seq;
+    h.cut?.onTrimApplied({ url: 'https://x/trim.mp4', thumbnailUrl: null }, { startTime: 10, endTime: 60 });
+  });
   const trimLand = async () => {
-    await act(async () => {
-      h.cut?.onTrimApplied({ url: 'https://x/trim.mp4', thumbnailUrl: null }, { startTime: 10, endTime: 60 });
-    });
+    await landTrim();
+    await advance(50);
+  };
+  /** The trim lands and its read-back (GET clip) is held until releaseReadBack. */
+  const trimLandSlow = async () => {
+    readBack.hold = true;
+    await landTrim();
+    readBack.hold = false;
+    await advance(50);
+  };
+  const releaseReadBack = async () => {
+    const held = readBack.held.splice(0);
+    if (!held.length) problems.push('harness: no read-back was held');
+    await act(async () => { held.forEach((answer) => answer()); });
     await advance(50);
   };
 
@@ -460,6 +559,11 @@ async function runCell(row: Row, event: Event, post: Post): Promise<string[]> {
       await type('two', 'BAD');
       await advance(650);
       break;
+    case 'position':
+      wire.plans.push('hang');
+      await drag(0.41, 0.61);
+      await advance(650);
+      break;
   }
   const rowOk =
     (row === 'idle' && wire.calls === 0) ||
@@ -479,14 +583,23 @@ async function runCell(row: Row, event: Event, post: Post): Promise<string[]> {
       await pressPost();
       await sendTarget();
       break;
-    case 'trimHere':
+    case 'trimHere': {
+      // With a post, its own save is held on the wire so the trim lands inside the post's wait.
+      const heldByPost = post !== 'none';
+      if (heldByPost) wire.plans.push('hang');
       await pressPost();
       await trimStart();
       // The debounced save goes out, and is answered, before the job lands.
       if (row === 'debounce' && post === 'none') await advance(650);
       serverTrim();
       await trimLand();
+      if (heldByPost) {
+        await type('zero', 'C', 'reseed');
+        await advance(650);
+        await answerHung('serve');
+      }
       break;
+    }
     case 'trimHere:ok-early':
       await pressPost();
       await trimStart();
@@ -503,7 +616,8 @@ async function runCell(row: Row, event: Event, post: Post): Promise<string[]> {
       break;
     case 'trimHere:409-late':
     case 'trimHere:net-late':
-    case 'trimHere:stale-ok-late': {
+    case 'trimHere:stale-ok-late':
+    case 'trimHere:stale-net-late': {
       await pressPost();
       await trimStart();
       const t = wire.hung.shift();
@@ -511,16 +625,39 @@ async function runCell(row: Row, event: Event, post: Post): Promise<string[]> {
         problems.push('harness: no request on the wire');
         break;
       }
-      // stale-ok-late: the server saved it before the trim; the answer comes after the landing.
-      const early = event === 'trimHere:stale-ok-late' ? serve(t.body) : null;
+      // stale-*: the server saved it before the trim; the answer comes (or is lost) after the landing.
+      const stale = event === 'trimHere:stale-ok-late' || event === 'trimHere:stale-net-late';
+      const early = stale ? serve(t.body) : null;
       serverTrim();
       await trimLand();
       await type('zero', 'C', 'reseed');
       await advance(650);
+      const lost = event === 'trimHere:net-late' || event === 'trimHere:stale-net-late';
       await act(async () => {
-        t.answer(early ?? (event === 'trimHere:net-late' ? { ok: false, err: networkError() } : serve(t.body)));
+        t.answer(lost ? { ok: false, err: networkError() } : early ?? serve(t.body));
       });
       await advance(0);
+      break;
+    }
+    case 'trimHere:slow':
+    case 'trimHere:slow-net': {
+      // Rows with nothing on the wire: a post's own save is held, so the trim lands inside its wait.
+      if (!onTheWire(row) && post !== 'none') wire.plans.push('hang');
+      await pressPost();
+      await trimStart();
+      if (row === 'debounce' && post === 'none') await advance(650);
+      serverTrim();
+      await trimLandSlow();
+      // While the read-back is out: the answer for a save sent before the landing.
+      if (wire.hung.length) await answerHung(event === 'trimHere:slow-net' ? 'net' : 'serve');
+      // While the read-back is out: a drag, whose save goes out now and is answered last.
+      wire.plans.push('hang');
+      await drag(0.42, 0.62, phase === 'pre' ? 'reseed' : phase);
+      await advance(650);
+      await releaseReadBack();
+      await type('zero', 'C', 'reseed');
+      await advance(650);
+      await answerHung('serve');
       break;
     }
     case 'trimElsewhere':
@@ -573,9 +710,19 @@ async function runCell(row: Row, event: Event, post: Post): Promise<string[]> {
     case 'close:down':
       if (event === 'close:down') wire.down = true;
       await pressPost();
+      closeChip = chipNow();
       fireEvent.click(screen.getByLabelText('Close'));
       await advance(0);
       if (onTheWire(row)) await answerHung(event === 'close:down' ? 'net' : 'serve');
+      break;
+    case 'close:late':
+      wire.down = true;
+      await pressPost();
+      if (onTheWire(row)) await answerHung('net');
+      await advance(30000);
+      closeChip = chipNow();
+      fireEvent.click(screen.getByLabelText('Close'));
+      await advance(0);
       break;
   }
 
@@ -593,34 +740,64 @@ async function runCell(row: Row, event: Event, post: Post): Promise<string[]> {
   }
   if (wire.hung.length) problems.push('harness: a request was left on the wire');
 
-  // ---- (b): every edit lost or left unsaved was said, and nothing more was said ----
-  const shown = new Set(editorOpen() ? listInputs().map((i) => i.value) : []);
-  const onServer = (text: string) => srv.overrides.some((o) => o.text === text);
-  const latestOnLine = (e: { line: string; seq: number }) => !edits.some((x) => x.line === e.line && x.seq > e.seq);
-  let lost = 0;
-  let unsavedShown = 0;
-  for (const e of edits) {
-    if (shown.has(e.text)) {
-      if (!onServer(e.text)) unsavedShown += 1;
-      continue;
-    }
-    if (!srv.accepted.has(e.text)) {
-      lost += 1;
-    } else if (!onServer(e.text) && latestOnLine(e)) {
-      lost += 1;
-      problems.push(`(b) "${e.text}" was saved, then a later write removed it`);
-    }
-  }
+  // ---- (b): every edit lost or left unsaved was said, each on its own, and nothing more was said ----
+  const shownFixes = new Set(editorOpen() ? listInputs().map((i) => i.value) : []);
+  const shownPos = editorOpen() ? shownPosition() : null;
+  const isShown = (e: Edit) => (e.kind === 'fix' ? shownFixes.has(e.text) : shownPos === e.text);
+  const onServer = (text: string) => (text.startsWith('pos:') ? posText(srv.posXY) === text : srv.overrides.some((o) => o.text === text));
+  const latestOnLine = (e: Edit) => !edits.some((x) => x.line === e.line && x.seq > e.seq);
+  const carries = (b: Body, e: Edit) =>
+    e.kind === 'fix' ? !!b.segmentOverrides?.some((o) => o.text === e.text) : b.captionPositionXY !== undefined && posText(b.captionPositionXY) === e.text;
+  /** When the edit's fate was sealed at the earliest: the last answer to a request that carried it. */
+  const lastAnswer = (e: Edit) =>
+    wire.log.reduce((last, r) => (r.answered !== null && carries(r.body, e) ? Math.max(last, r.answered) : last), e.seq);
   const messages = [...h.toasts];
   const said = messages.map((m) => m.text).join(' | ');
   const wait = h.waits[0];
   const stopped = !!wait && !wait.ok;
+  const stopMessage = stopped ? messages.find((m) => m.seq > wait.end && /nothing was posted/i.test(m.text)) : undefined;
+  // A post stopped because the last edit didn't save names that edit. A close during or right after
+  // the stop (before the chip turns "Not saved" with the editor open) lets it go with no second message.
+  const stopCovers = (e: Edit) =>
+    stopMessage?.text === DIDNT_SAVE &&
+    e.seq < pressSeq &&
+    !wait.server.includes(e.text) &&
+    closeChip !== null &&
+    (closeChip !== 'failed' || wait.chip === 'failed');
+  let lost = 0;
+  let unsavedShown = 0;
+  // Lost after a stopped post, and not covered by its message (a later close): said on their own.
+  let lostAfterStop = 0;
+  const unsaid: string[] = [];
+  for (const e of edits) {
+    // A position is one value: an earlier drag the user replaced with a later one is not lost.
+    if (e.kind === 'pos' && !latestOnLine(e)) continue;
+    let missing = false;
+    if (isShown(e)) {
+      if (!onServer(e.text)) {
+        unsavedShown += 1;
+        missing = true;
+      }
+    } else if (!srv.accepted.has(e.text)) {
+      lost += 1;
+      missing = true;
+    } else if (!onServer(e.text) && latestOnLine(e)) {
+      lost += 1;
+      missing = true;
+      problems.push(`(b) "${e.text}" was saved, then a later write removed it`);
+    }
+    if (missing && !messages.some((m) => m.seq > lastAnswer(e)) && !stopCovers(e)) unsaid.push(e.text);
+    if (missing && stopped && lastAnswer(e) > wait.end && !stopCovers(e)) lostAfterStop += 1;
+  }
   const saidBeforePress = messages.filter((m) => m.seq < pressSeq).length;
-  const allowed = post === 'none' ? lost + unsavedShown : Math.max(lost + unsavedShown, stopped ? 1 : 0) + saidBeforePress;
+  const allowed =
+    post === 'none'
+      ? lost + unsavedShown
+      : Math.max(lost + unsavedShown - lostAfterStop, stopped ? 1 : 0) + lostAfterStop + saidBeforePress;
   if (messages.length > allowed) {
     problems.push(`(b) ${messages.length} messages for ${lost} lost and ${unsavedShown} unsaved edits: ${said}`);
   }
-  if (lost + unsavedShown > 0 && messages.length === 0) problems.push(`(b) ${lost + unsavedShown} edits lost or unsaved, and nothing said so`);
+  if (unsaid.length) problems.push(`(b) lost or unsaved with no message after it: ${unsaid.join(', ')}${said ? ` (said: ${said})` : ''}`);
   if (unsavedShown > 0 && srv.refusals === 0) {
     problems.push(`(b) the editor shows ${unsavedShown} edits the server does not have, and nothing will send them`);
   }
@@ -643,10 +820,20 @@ async function runCell(row: Row, event: Event, post: Post): Promise<string[]> {
       } else {
         if (wire.wentOut.length) problems.push('(c) stopped, yet it went out');
         if (stopSaid.length !== 1) problems.push(`(c) ${stopSaid.length} messages say nothing was posted: ${said}`);
+        if (stopSaid.some((m) => m.text.startsWith(FALLBACK))) problems.push(`(c) the stop gave the generic text, not its cause: ${said}`);
         const unsavedAtStop = pre.filter((e) => !wait.server.includes(e.text));
         if (unsavedAtStop.length === 0 && lost === 0) problems.push('(c) stopped with every edit saved');
       }
+      // The late and slow trims (and every trim in a row with nothing on the wire) land inside the wait.
+      const landsInWait = event === 'trimHere' || event === 'trimHere:slow' || event === 'trimHere:slow-net' ||
+        event === 'trimHere:409-late' || event === 'trimHere:net-late' || event.startsWith('trimHere:stale');
+      if (landsInWait && !(landedAt !== null && landedAt > wait.start && landedAt < wait.end)) {
+        problems.push('harness: the trim did not land inside the post\'s wait');
+      }
+      // Liveness: with nothing lost or refused, the post goes out once the save recovers.
+      if (RECOVERS.includes(event) && row !== 'refused' && !wait.ok) problems.push(`(c) nothing was lost, yet the post stopped: ${said}`);
     }
+    if (wire.wentOut.length > 1) problems.push(`(c) the post went out ${wire.wentOut.length} times`);
   }
 
   // ---- (e): a fix typed after the reseed is saved ----
