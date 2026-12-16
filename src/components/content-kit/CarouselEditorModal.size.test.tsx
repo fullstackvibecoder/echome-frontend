@@ -86,7 +86,8 @@ function deferred<T>() {
 
 const radio = (name: string) => screen.getByRole('radio', { name });
 const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(5000); });
-const httpError = (status: number) => Object.assign(new Error('x'), { response: { status } });
+const httpError = (status: number, error?: string) =>
+  Object.assign(new Error('x'), { response: { status, data: error ? { success: false, error } : undefined } });
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -189,12 +190,21 @@ describe('second line size control', () => {
     expect(showErrorToast).toHaveBeenCalledWith(expect.stringMatching(/paused/));
   });
 
-  it('a 409 on the slide-list save gets a plain message', async () => {
-    updateCarouselSlides.mockRejectedValueOnce(httpError(409));
+  it('a 409 while the size renders says the text size is still updating', async () => {
+    updateCarouselSlides.mockRejectedValueOnce(httpError(409, 'The text size is still updating. Try again in a moment.'));
     renderModal({ size: 'small' });
     fireEvent.click(screen.getByRole('button', { name: 'Delete slide 2' }));
     await flush();
     expect(showErrorToast).toHaveBeenCalledWith(expect.stringMatching(/text size is still updating/));
+  });
+
+  it('a 409 from a lost save race does not blame the text size', async () => {
+    updateCarouselSlides.mockRejectedValueOnce(httpError(409, 'Another save was in progress. Try again.'));
+    renderModal({ size: 'small' });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete slide 2' }));
+    await flush();
+    expect(showErrorToast).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(showErrorToast).mock.calls[0][0]).not.toMatch(/text size/i);
   });
 
   it('a size click made during a delete is sent after the delete', async () => {
@@ -277,7 +287,8 @@ describe('second line size control', () => {
   it('Download uses the text typed while it waited for a size save', async () => {
     const d = deferred<unknown>();
     setSecondLineSize.mockImplementationOnce(() => d.promise);
-    regenerateCarousel.mockResolvedValue({ success: true, data: { carousel: { slides: sizedSlides('large') } } });
+    // No edits at click time, so Download only composes if it re-reads after the wait.
+    regenerateCarousel.mockResolvedValue({ success: true, data: { carousel: { slides: sizedSlides('composed') } } });
     renderModal({ size: 'small' });
     fireEvent.click(radio('Large'));
     await act(async () => { await vi.advanceTimersByTimeAsync(10); });
@@ -285,7 +296,75 @@ describe('second line size control', () => {
     fireEvent.change(screen.getByPlaceholderText('Main headline'), { target: { value: 'Typed late' } });
     d.resolve({ success: true, data: { secondLineSize: 'large', changed: true, slides: sizedSlides('large') } });
     await flush();
-    const overrides = regenerateCarousel.mock.calls[0][1].slideOverrides;
-    expect(overrides[0].structured.headline).toBe('Typed late');
+    expect(downloadImage).toHaveBeenCalledWith('https://x/1-composed.png', 'carousel-slide-1.png');
+  });
+
+  it('after a failed size save, reorder is unlocked again', async () => {
+    setSecondLineSize.mockRejectedValueOnce(httpError(502));
+    renderModal({ size: 'small' });
+    fireEvent.click(radio('Large'));
+    await flush();
+    expect((screen.getByRole('button', { name: 'Add slide at end' }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete slide 2' }));
+    await flush();
+    expect(updateCarouselSlides).toHaveBeenCalledTimes(1);
+  });
+
+  it('clicking the size the carousel already has still sends the PATCH', async () => {
+    renderModal({ size: 'medium' });
+    fireEvent.click(radio('Medium'));
+    await flush();
+    expect(setSecondLineSize).toHaveBeenCalledTimes(1);
+    expect(setSecondLineSize).toHaveBeenCalledWith('kit1', 'medium');
+  });
+
+  it('the size control is disabled while Download runs', async () => {
+    const d = deferred<unknown>();
+    regenerateCarousel.mockImplementationOnce(() => d.promise);
+    renderModal({ size: 'small' });
+    fireEvent.click(screen.getByTitle('Download this slide'));
+    fireEvent.change(screen.getByPlaceholderText('Main headline'), { target: { value: 'x' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect((radio('Large') as HTMLButtonElement).disabled).toBe(true);
+    d.resolve({ success: false });
+    await flush();
+    expect((radio('Large') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('when the slide counts differ the size response is not folded and the slides are refetched', async () => {
+    setSecondLineSize.mockResolvedValueOnce({
+      success: true,
+      data: { secondLineSize: 'large', changed: true, slides: sizedSlides('large').slice(0, 3) },
+    });
+    const onUpdate = vi.fn();
+    render(
+      <CarouselEditorModal
+        open
+        onClose={() => {}}
+        slides={mk() as never}
+        contentKitId="kit1"
+        designPreset="branded-overlay"
+        onCarouselUpdate={onUpdate}
+        secondLineSize="small"
+      />,
+    );
+    fireEvent.click(radio('Large'));
+    await flush();
+    const thumb = () => screen.getByRole('button', { name: 'Slide 1' }).querySelector('img')!.getAttribute('src');
+    expect(thumb()).toBe('https://x/1-small.png');
+    expect(onUpdate).toHaveBeenCalled();
+  });
+
+  it('a compose response rendered at a different size is dropped', async () => {
+    regenerateCarousel.mockResolvedValue({
+      success: true,
+      data: { carousel: { secondLineSize: 'small', slides: sizedSlides('stale') } },
+    });
+    renderModal({ size: 'large' });
+    fireEvent.change(screen.getByPlaceholderText('Main headline'), { target: { value: 'Typed' } });
+    await flush();
+    expect(regenerateCarousel).toHaveBeenCalled();
+    const thumb = screen.getByRole('button', { name: 'Slide 1' }).querySelector('img')!.getAttribute('src');
+    expect(thumb).not.toBe('https://x/1-stale.png');
   });
 });

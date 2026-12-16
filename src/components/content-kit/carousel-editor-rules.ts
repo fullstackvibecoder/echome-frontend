@@ -260,15 +260,23 @@ export function sizeSaveErrorMessage(err: unknown): string | null {
     case 503:
       return 'Text size changes are paused right now. Try again later.';
     case 409:
-      return 'The carousel is being changed somewhere else (Echo, Claude or another tab). Try again in a moment.';
+      return 'The carousel is busy with another change. Try again in a moment.';
     default:
       return null;
   }
 }
 
-/** The slide-list PATCH answers 409 while a size render runs (Echo, MCP or a second tab). */
+/** Backend wording of the size-render 409 (content-kits slide-list route). */
+const SIZE_RENDER_409 = /text size is still updating/i;
+
+/**
+ * The slide-list PATCH answers 409 for two reasons: a size render is running, or
+ * the save lost a race with another save. Only the first is about the text size.
+ */
 export function slideListConflictMessage(err: unknown): string | null {
-  return statusOf(err) === 409
+  if (statusOf(err) !== 409) return null;
+  const backend = (err as { response?: { data?: { error?: unknown } } } | null)?.response?.data?.error;
+  return typeof backend === 'string' && SIZE_RENDER_409.test(backend)
     ? 'The text size is still updating, so your slide change was not saved. Try the change again in a moment.'
-    : null;
+    : 'The carousel changed at the same time, so your slide change was not saved. Try the change again in a moment.';
 }

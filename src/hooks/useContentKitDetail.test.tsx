@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { renderHook, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const get = vi.fn();
@@ -32,5 +32,30 @@ describe('useContentKitDetail failedPlatforms', () => {
     const { result } = renderHook(() => useContentKitDetail({ id: 'kit-1' }));
     await waitFor(() => expect(result.current.detail).not.toBeNull());
     expect(result.current.detail?.failedPlatforms).toEqual([]);
+  });
+});
+
+describe('useContentKitDetail refresh ordering', () => {
+  beforeEach(() => get.mockReset());
+
+  it('an older refresh that lands late does not overwrite a newer one', async () => {
+    get.mockResolvedValueOnce(kitResponse());
+    const { result } = renderHook(() => useContentKitDetail({ id: 'kit-1' }));
+    await waitFor(() => expect(result.current.detail).not.toBeNull());
+    let resolveOld!: (v: unknown) => void;
+    let resolveNew!: (v: unknown) => void;
+    get.mockReturnValueOnce(new Promise((r) => { resolveOld = r; }));
+    get.mockReturnValueOnce(new Promise((r) => { resolveNew = r; }));
+    let p1!: Promise<void>;
+    let p2!: Promise<void>;
+    act(() => { p1 = result.current.refresh(); p2 = result.current.refresh(); });
+    const withSize = (size: string) => {
+      const r = kitResponse();
+      (r.data.carousel as unknown) = { slides: [], secondLineSize: size };
+      return r;
+    };
+    await act(async () => { resolveNew(withSize('medium')); await p2; });
+    await act(async () => { resolveOld(withSize('large')); await p1; });
+    expect((result.current.detail?.carousel as { secondLineSize?: string } | null)?.secondLineSize).toBe('medium');
   });
 });

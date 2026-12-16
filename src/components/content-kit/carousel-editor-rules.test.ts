@@ -307,12 +307,16 @@ describe('second line size rules', () => {
     const e = (status: number) => ({ isAxiosError: true, response: { status } });
     expect(sizeSaveErrorMessage(e(502))).toMatch(/Nothing was changed/);
     expect(sizeSaveErrorMessage(e(503))).toMatch(/paused/);
-    expect(sizeSaveErrorMessage(e(409))).toMatch(/Echo, Claude or another tab/);
+    expect(sizeSaveErrorMessage(e(409))).toMatch(/busy with another change/);
     expect(sizeSaveErrorMessage(new Error('x'))).toBeNull();
   });
 
-  it('slideListConflictMessage only answers a 409', () => {
-    expect(slideListConflictMessage({ response: { status: 409 } })).toMatch(/text size/i);
-    expect(slideListConflictMessage({ response: { status: 500 } })).toBeNull();
+  it('slideListConflictMessage only answers a 409 and keys on the backend message', () => {
+    const e = (status: number, error?: string) => ({ response: { status, data: error ? { error } : undefined } });
+    expect(slideListConflictMessage(e(409, 'The text size is still updating. Try again in a moment.'))).toMatch(/text size/i);
+    expect(slideListConflictMessage(e(409, 'Another save was in progress. Try again.'))).not.toMatch(/text size/i);
+    expect(slideListConflictMessage(e(409))).not.toMatch(/text size/i);
+    expect(slideListConflictMessage(e(409))).not.toBeNull();
+    expect(slideListConflictMessage(e(500))).toBeNull();
   });
 });
