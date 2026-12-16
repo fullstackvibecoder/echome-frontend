@@ -33,6 +33,7 @@ import { toEditorSlide } from '@/components/content-kit/carousel-editor-rules';
 import { EmptyStateCards } from '@/components/content-kit/EmptyStateCards';
 import { KitNextStepCard, useKitNextStep } from '@/components/content-kit/KitNextStepCard';
 import { useSubscription } from '@/hooks/useSubscription';
+import { useClipEditRefresh } from '@/components/content-kit/useClipEditRefresh';
 import { partialKitNote } from '@/lib/just-echo/failed-platforms';
 
 // Progress step component
@@ -98,7 +99,7 @@ export default function ContentKitDetailContent() {
   const [clipEditorOpen, setClipEditorOpen] = useState(false);
   // Set when the editor saved or trimmed something: the kit is refetched when it closes,
   // so the cards and the next open do not show the pre-edit clip.
-  const clipEditedRef = useRef(false);
+  const clipEdit = useClipEditRefresh(refresh);
   const [carouselEditorOpen, setCarouselEditorOpen] = useState(false);
   const [activeClipForEditor, setActiveClipForEditor] = useState<any>(null);
   const [carouselError, setCarouselError] = useState<string | null>(null);
@@ -591,6 +592,7 @@ export default function ContentKitDetailContent() {
                     onClick={() => {
                       setActiveClipForEditor(clip);
                       setClipEditorOpen(true);
+                      clipEdit.setEditorOpen(true);
                     }}
                   />
                 ))}
@@ -822,14 +824,12 @@ export default function ContentKitDetailContent() {
       {activeClipForEditor && (
         <ClipEditorModal
           open={clipEditorOpen}
-          onClipUpdated={() => { clipEditedRef.current = true; }}
+          onClipUpdated={clipEdit.onClipUpdated}
           onClose={() => {
             setClipEditorOpen(false);
+            clipEdit.setEditorOpen(false);
             setActiveClipForEditor(null);
-            if (clipEditedRef.current) {
-              clipEditedRef.current = false;
-              refresh();
-            }
+            clipEdit.refreshIfEdited();
           }}
           clip={activeClipForEditor}
           uploadId={detail?.clips?.[0]?.videoUploadId || (detail as any)?.uploadId || id}
@@ -840,11 +840,9 @@ export default function ContentKitDetailContent() {
               ? activeClipForEditor
               : null;
             setClipEditorOpen(false);
+            clipEdit.setEditorOpen(false);
             setActiveClipForEditor(null);
-            if (clipEditedRef.current) {
-              clipEditedRef.current = false;
-              refresh();
-            }
+            clipEdit.refreshIfEdited();
             if (clipForExport) {
               // Both viewMode AND captionStyle come straight from the
               // modal's own state, so the user's picks win regardless of

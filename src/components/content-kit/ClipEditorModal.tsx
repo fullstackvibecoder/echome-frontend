@@ -491,6 +491,11 @@ export default function ClipEditorModal({
   const attemptsRef = useRef(0);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const failedRef = useRef(false);
+  // False once the modal closed or unmounted: saves still run from refs then, but nothing shows.
+  const openRef = useRef(open);
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
   // Always the latest flushPending, so a retry timer or a close still runs the current one.
   const flushRef = useRef<() => Promise<boolean>>(async () => true);
   // Post-caption saves (declared with the post caption below) count as unsaved work too.
@@ -569,6 +574,8 @@ export default function ClipEditorModal({
               setTrimCount(count);
               setReadBackCount(count);
               setReadBackFailed(false);
+              // The trim's own refetch is superseded by this count, so drop its stand-in video.
+              setPendingMedia(null);
               const { overrides, ...rest } = p;
               if (overrides !== undefined) {
                 toast.warning('This clip was trimmed, so your typo fixes were removed. Your caption position and size were kept.');
@@ -580,7 +587,12 @@ export default function ClipEditorModal({
           }
           if (info.status === 400 || info.status === 404) {
             // The server will never accept this body: say why and drop it.
-            toast.error(info.message || "Your caption edits couldn't be saved.");
+            // The server's text is a field path; show plain copy instead.
+            toast.error(
+              info.status === 400
+                ? 'That change could not be saved. Check the caption and try again.'
+                : "Your caption edits couldn't be saved.",
+            );
             attemptsRef.current = 0;
             return false;
           }
@@ -591,8 +603,15 @@ export default function ClipEditorModal({
           attemptsRef.current += 1;
           const delay = RETRY_DELAYS_MS[attemptsRef.current - 1];
           if (delay === undefined) {
-            failedRef.current = true;
-            setSaveState('failed');
+            if (openRef.current) {
+              failedRef.current = true;
+              setSaveState('failed');
+            } else {
+              // The modal is gone, so there is no chip or Retry button: say it and let go.
+              pendingRef.current = {};
+              toast.error('Your caption change was not saved. Open the clip and try again.');
+              syncBusy();
+            }
           } else {
             setSaveState('retrying');
             retryTimerRef.current = setTimeout(() => {
@@ -604,7 +623,7 @@ export default function ClipEditorModal({
         }
       }
     },
-    [uploadId, clipProp.id, noteSaved, applyFresh, seedFixes],
+    [uploadId, clipProp.id, noteSaved, applyFresh, seedFixes, syncBusy],
   );
   /**
    * Waits for a save already in flight, then sends whatever is still waiting.
@@ -890,6 +909,7 @@ export default function ClipEditorModal({
   }, [flushPending, flushPostCaption]);
   useEffect(() => {
     return () => {
+      openRef.current = false;
       void flushRef.current();
       void flushCaptionRef.current();
     };
