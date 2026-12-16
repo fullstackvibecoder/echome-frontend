@@ -85,10 +85,13 @@ describe('Download during a slow save', () => {
     render(<ClipEditorModal open onClose={() => {}} clip={makeClip()} uploadId="u1" onExport={onExport} />);
     await waitFor(() => expect(typoInputs().length).toBe(2));
     fireEvent.change(typoInputs()[0], { target: { value: 'line ZERO' } });
-    fireEvent.click(screen.getByRole('button', { name: /download 1080p/i }));
+    // Hold the buttons: while the save is awaited they are disabled and read "Saving…".
+    const download = screen.getByRole('button', { name: /download 1080p/i });
+    const noCaptions = screen.getByRole('button', { name: /download without captions/i });
+    fireEvent.click(download);
     await waitFor(() => expect(updateClip).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole('button', { name: /download 1080p/i }));
-    fireEvent.click(screen.getByRole('button', { name: /download without captions/i }));
+    fireEvent.click(download);
+    fireEvent.click(noCaptions);
     await act(async () => { release(); await new Promise((r) => setTimeout(r, 20)); });
     expect(onExport).toHaveBeenCalledTimes(1);
   });

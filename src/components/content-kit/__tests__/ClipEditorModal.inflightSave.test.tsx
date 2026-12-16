@@ -9,6 +9,8 @@ const getTrimStatus = vi.hoisted(() => vi.fn());
 const resetTrim = vi.hoisted(() => vi.fn());
 
 vi.mock('@/lib/api-client', () => ({ api: { clips: { getCaptions, updateClip, trim: trimApi, getTrimStatus, resetTrim } } }));
+const toastWarning = vi.hoisted(() => vi.fn());
+vi.mock('sonner', () => ({ toast: { warning: toastWarning, error: vi.fn(), success: vi.fn() } }));
 vi.mock('../VideoPlayer', async () => {
   const R = await import('react');
   return {
@@ -45,7 +47,7 @@ const typoInputs = () =>
   Array.from(document.querySelectorAll('[data-tour="clip-editor-transcript"] input')) as HTMLInputElement[];
 
 beforeEach(() => {
-  [getCaptions, updateClip, trimApi, getTrimStatus, resetTrim].forEach((m) => m.mockReset());
+  [getCaptions, updateClip, trimApi, getTrimStatus, resetTrim, toastWarning].forEach((m) => m.mockReset());
   getCaptions.mockResolvedValue({ data: { segments: [], pages: {}, pageSettings: settings, editSegments: list } });
 });
 
@@ -107,6 +109,10 @@ describe('Download and close wait for a save already in flight', () => {
     expect(onExport).not.toHaveBeenCalled();
     await act(async () => { save.fail(); await new Promise((r) => setTimeout(r, 20)); });
     expect(onExport).toHaveBeenCalledTimes(1);
+    // the failed edits were sent again, with the same payload
+    expect(updateClip).toHaveBeenCalledTimes(2);
+    expect(updateClip.mock.calls[1][2]).toEqual(updateClip.mock.calls[0][2]);
+    expect(toastWarning).not.toHaveBeenCalled(); // the retry landed, nothing to warn about
     fireEvent.click(dl()); // the guard cleared
     await sleep(20);
     expect(onExport).toHaveBeenCalledTimes(2);
@@ -120,5 +126,34 @@ describe('Download and close wait for a save already in flight', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     await act(async () => { save.release(); await new Promise((r) => setTimeout(r, 20)); });
     expect(updateClip).toHaveBeenCalledTimes(1);
+  });
+
+  it('both Download buttons are disabled and say Saving... while waiting, then come back', async () => {
+    const save = await startInflightSave(vi.fn());
+    updateClip.mockResolvedValue({});
+    expect(dl()).not.toBeDisabled();
+    fireEvent.click(dl());
+    await sleep(30);
+    const waiting = screen.getAllByRole('button', { name: 'Saving…' });
+    expect(waiting).toHaveLength(2);
+    waiting.forEach((b) => expect(b).toBeDisabled());
+    await act(async () => { save.release(); await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.queryByRole('button', { name: 'Saving…' })).toBeNull();
+    expect(dl()).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: /download without captions/i })).not.toBeDisabled();
+  });
+
+  it('a retry that also fails still exports, with a warning toast', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onExport = vi.fn();
+    const save = await startInflightSave(onExport);
+    updateClip.mockRejectedValue(new Error('still down'));
+    fireEvent.click(dl());
+    await sleep(30);
+    await act(async () => { save.fail(); await new Promise((r) => setTimeout(r, 30)); });
+    expect(updateClip).toHaveBeenCalledTimes(2);
+    expect(onExport).toHaveBeenCalledTimes(1);
+    expect(toastWarning).toHaveBeenCalledTimes(1);
+    expect(toastWarning.mock.calls[0][0]).toMatch(/last caption edit didn't save/i);
   });
 });
