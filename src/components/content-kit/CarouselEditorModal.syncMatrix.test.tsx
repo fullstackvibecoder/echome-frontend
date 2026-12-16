@@ -39,7 +39,16 @@ import {
 // save landed and its answer was lost), 'lost answer, lands late' (it commits
 // 2 s after the read-back showed the old list), and 'size in doubt' (a size
 // render that finishes 3 s after the client gave up at its 180 s timeout).
-// Every cell checks each image's size against the stored size.
+// Every cell checks each image's size against the stored size, and the size
+// control against it too.
+//
+// After the row's step and after the column's, every cell checks the server
+// against the row's expected list (each slide once, in order, the right
+// count), and the editor's list for each slide once and the right count. The
+// row 'lost answer, never lands (same plain text)' gives every slide the same
+// plain text, so only the structured copy tells two lists apart. The column
+// 'close with typing waiting' types and closes the editor within the 600 ms
+// debounce, then reopens it.
 
 const api = {
   updateCarouselSlides: vi.fn(),
@@ -121,12 +130,16 @@ vi.mock('./CarouselFilmstrip', async () => {
 
 import CarouselEditorModal from './CarouselEditorModal';
 
+/** The kit page. Tests can close and reopen the editor. */
+const page: { setOpen: (open: boolean) => void } = { setOpen: () => {} };
+
 /** The kit page: mounted closed, opened, and re-reads the server on every reported change. */
 function Parent() {
   const [slides, setSlides] = React.useState<FakeSlide[]>(() => clone(fake.slides));
   const [size, setSize] = React.useState<string>(fake.size);
   const [open, setOpen] = React.useState(false);
   React.useEffect(() => {
+    page.setOpen = setOpen;
     void Promise.resolve().then(() => setOpen(true));
   }, []);
   return (
@@ -170,13 +183,20 @@ function selectByCopy(copy: string) {
 }
 
 type Variant = 'read back' | 'unreadable' | 'lands late';
-type Ctx = { variant: Variant; typed: Map<string, string> };
+/** `keys`: the slides the server must hold, in order (the column may change it). */
+type Ctx = { variant: Variant; typed: Map<string, string>; keys: string[] };
 
 // ---------- rows ----------
 
 type Row = {
   name: string;
   variants: Variant[];
+  /** The slides the server holds after the row, in order. */
+  keys: string[];
+  /** The slides the editor shows after the row, when not `keys` (it holds a change the server refused or lacks). */
+  editorKeys?: Partial<Record<Variant, string[]>>;
+  /** Changes the stored carousel before the editor opens. */
+  before?: () => void;
   /** Puts the editor in the row's state. Typing happens right after the op, before its answer. */
   setup: (ctx: Ctx, typedOn: boolean) => void;
   /** Time for the server to finish what it was still doing, before the column runs. */
@@ -203,6 +223,7 @@ const ROWS: Row[] = [
   {
     name: 'synced',
     variants: ['read back'],
+    keys: ['A', 'B', 'C', 'D'],
     setup: (ctx, typedOn) => {
       if (typedOn) typeOn(ctx, 2, 'C');
     },
@@ -210,6 +231,8 @@ const ROWS: Row[] = [
   {
     name: 'failed insert',
     variants: ['read back', 'unreadable'],
+    keys: ['A', 'B', 'C', 'D'],
+    editorKeys: { unreadable: ['A', '', 'B', 'C', 'D'] },
     setup: (ctx, typedOn) => {
       failNext(ctx);
       act(() => { filmstripProps.onInsert(1); }); // a blank slide before B
@@ -219,6 +242,8 @@ const ROWS: Row[] = [
   {
     name: 'failed delete',
     variants: ['read back', 'unreadable'],
+    keys: ['A', 'B', 'C', 'D'],
+    editorKeys: { unreadable: ['A', 'C', 'D'] },
     setup: (ctx, typedOn) => {
       failNext(ctx);
       fireEvent.click(screen.getByRole('button', { name: 'Delete slide 2' }));
@@ -228,6 +253,8 @@ const ROWS: Row[] = [
   {
     name: 'failed reorder',
     variants: ['read back', 'unreadable'],
+    keys: ['A', 'B', 'C', 'D'],
+    editorKeys: { unreadable: ['B', 'C', 'A', 'D'] },
     setup: (ctx, typedOn) => {
       failNext(ctx);
       act(() => { filmstripProps.onReorder(0, 2); }); // A moved to 3rd
@@ -237,6 +264,7 @@ const ROWS: Row[] = [
   {
     name: 'lost size response',
     variants: ['read back', 'unreadable'],
+    keys: ['A', 'B', 'C', 'D'],
     setup: (ctx, typedOn) => {
       if (typedOn) typeOn(ctx, 2, 'C');
       fake.loseSizeAnswer = 'after-save';
@@ -247,6 +275,7 @@ const ROWS: Row[] = [
   {
     name: 'lost answer, landed',
     variants: ['read back', 'unreadable'],
+    keys: ['B', 'C', 'A', 'D'],
     typedRidesInSave: true,
     setup: (ctx, typedOn) => {
       fake.loseStructuralAnswer = true; // saved, then the answer is lost
@@ -258,6 +287,9 @@ const ROWS: Row[] = [
   {
     name: 'lost answer, lands late',
     variants: ['lands late'],
+    keys: ['B', 'C', 'A', 'D'],
+    // The editor went back to the list from before it, and has not read since the commit.
+    editorKeys: { 'lands late': ['A', 'B', 'C', 'D'] },
     setup: (ctx, typedOn) => {
       // The client gives up at 15 s; the server commits 2 s after the read-back.
       api.updateCarouselSlides.mockImplementationOnce(async (k: string, payload: FakeSlide[]) => {
@@ -274,6 +306,7 @@ const ROWS: Row[] = [
   {
     name: 'size in doubt',
     variants: ['read back', 'unreadable'],
+    keys: ['A', 'B', 'C', 'D'],
     setup: (ctx, typedOn) => {
       if (typedOn) typeOn(ctx, 2, 'C');
       // The client gives up at 180 s; the server's render finishes 3 s later.
@@ -288,6 +321,25 @@ const ROWS: Row[] = [
     },
     settle: 3500,
   },
+  {
+    // Every slide has the same plain text, so only the structured copy tells
+    // the list sent from the list before it.
+    name: 'lost answer, never lands (same plain text)',
+    variants: ['read back', 'unreadable'],
+    keys: ['A', 'B', 'C', 'D'],
+    editorKeys: { unreadable: ['B', 'C', 'A', 'D'] },
+    before: () => {
+      for (const s of fake.slides) s.text = '';
+    },
+    setup: (ctx, typedOn) => {
+      api.updateCarouselSlides.mockImplementationOnce(async () => {
+        throw timeoutError(15000); // never reached the server
+      });
+      if (ctx.variant === 'unreadable') fake.failReads = 50;
+      act(() => { filmstripProps.onReorder(0, 2); }); // A moved to 3rd
+      if (typedOn) typeOn(ctx, 2, 'A');
+    },
+  },
 ];
 
 // ---------- the invariant ----------
@@ -298,12 +350,34 @@ function expectedCopy(ctx: Ctx, s: FakeSlide) {
   return ctx.typed.get(key) ?? (key ? `H${key}` : '');
 }
 
+/** The slide each of the editor's slides is, in order (`''` for one added in the editor). */
+const editorKeys = (): string[] => filmstripProps.slides.map((s: { publicUrl?: string }) => keyOfUrl(s.publicUrl ?? ''));
+const SIZE_NAME: Record<string, string> = { small: 'Small', medium: 'Medium', large: 'Large' };
+
+/** The server holds the expected list: each slide once, in order, the right count. */
+function expectServerList(ctx: Ctx) {
+  expect(fake.slides.map((s) => keyOfUrl(s.publicUrl))).toEqual(ctx.keys);
+}
+
+/** The editor shows `keys`: each slide once, the right count. */
+function expectEditorKeys(keys: string[]) {
+  const shownKeys = editorKeys();
+  const named = shownKeys.filter(Boolean);
+  expect(new Set(named).size).toBe(named.length);
+  expect(shownKeys).toEqual(keys);
+}
+
 /** The editor holds the server's list, each slide with its own copy, and the server kept every typed text. */
 function expectEditorIsServer(ctx: Ctx) {
   const server = fake.slides;
+  expectServerList(ctx);
+  expectEditorKeys(ctx.keys);
   expect(postProps.getMediaUrls().map((u: string) => `${keyOfUrl(u)}-${sizeOfUrl(u)}`)).toEqual(
     server.filter((s) => s.publicUrl).map((s) => `${keyOfUrl(s.publicUrl)}-${fake.size}`),
   );
+  // The size control shows the size the images are drawn at.
+  const control = screen.queryByRole('radio', { name: SIZE_NAME[fake.size] });
+  if (control) expect(`${SIZE_NAME[fake.size]}: ${control.getAttribute('aria-checked')}`).toBe(`${SIZE_NAME[fake.size]}: true`);
   expect(shown()).toEqual(server.map((s) => expectedCopy(ctx, s)));
   expectServerPairs(ctx);
 }
@@ -470,15 +544,20 @@ const COLUMNS: Column[] = [
       if (fake.slides.length === count) {
         // Refused: the editor read the server first and showed its list instead.
         expect(['unreadable', 'lands late']).toContain(ctx.variant);
-        expect(vi.mocked(showErrorToast).mock.calls.map((c) => String(c[0]))).toContain(
-          ctx.variant === 'lands late'
-            ? 'An earlier slide change was saved after all, so the editor now shows it. Your last slide change was not saved. Try it again.'
-            : 'Your slide change was not saved, so the slides are back to the last saved version. Try again.',
-        );
+        const said = vi.mocked(showErrorToast).mock.calls.map((c) => String(c[0]));
+        if (ctx.variant === 'lands late') {
+          expect(said).toContain(
+            'An earlier slide change was saved after all, so the editor now shows it. Your last slide change was not saved. Try it again.',
+          );
+        } else {
+          // After a failed save ('... Try again.'), or a lost one that never landed.
+          expect(said.filter((m) => /not saved, so the slides are back to the last saved version/.test(m))).not.toEqual([]);
+        }
         add();
         await flush();
       }
       expect(fake.slides).toHaveLength(count + 1);
+      ctx.keys = [...ctx.keys, ''];
       // The added slide: blank, with no other slide's image (a later bake may compose its own).
       expect(keyOfUrl(fake.slides.at(-1)!.publicUrl)).toBe('');
       expect(fake.slides.at(-1)!.structured?.headline ?? '').toBe('');
@@ -486,6 +565,23 @@ const COLUMNS: Column[] = [
       expect(payload.map((s) => `${keyOfUrl(s.publicUrl)}: ${s.structured?.headline ?? ''}`)).toEqual(
         fake.slides.map((s) => `${keyOfUrl(s.publicUrl)}: ${expectedCopy(ctx, s)}`),
       );
+      expectEditorIsServer(ctx);
+    },
+  },
+  {
+    // Typing still waiting on its debounce when the editor closes goes out as
+    // typed, onto its own slide; a reopen shows the server's slides.
+    name: 'close with typing waiting',
+    run: async (ctx) => {
+      selectByCopy(ctx.typed.get('D') ?? 'HD');
+      type('typed2 D');
+      ctx.typed.set('D', 'typed2 D');
+      act(() => page.setOpen(false)); // within the 600 ms debounce
+      await flush();
+      expectServerList(ctx);
+      expectServerPairs(ctx);
+      act(() => page.setOpen(true));
+      await flush();
       expectEditorIsServer(ctx);
     },
   },
@@ -525,7 +621,8 @@ const CASES = ROWS.flatMap((row) =>
 
 describe.each(CASES)('sync matrix: $label', ({ row, variant, typedOn }) => {
   it.each(COLUMNS)('then $name', async (column) => {
-    const ctx: Ctx = { variant, typed: new Map() };
+    const ctx: Ctx = { variant, typed: new Map(), keys: [...row.keys] };
+    row.before?.();
     render(<Parent />);
     await flush();
     row.setup(ctx, typedOn);
@@ -538,6 +635,8 @@ describe.each(CASES)('sync matrix: $label', ({ row, variant, typedOn }) => {
     }
     fake.failReads = 0; // the server can be read again
     if (row.settle) await tick(row.settle); // a late commit or render lands
+    expectServerList(ctx);
+    expectEditorKeys(row.editorKeys?.[variant] ?? row.keys);
     await column.run(ctx);
   });
 });
@@ -559,7 +658,7 @@ describe('sync matrix: failed delete, server still unreadable', () => {
     `Could not check your slides with the server, so ${outcome}. Try again in a moment.`;
 
   it('then size pick: the answer brings back the server list, typed text kept and saved', async () => {
-    const ctx: Ctx = { variant: 'unreadable', typed: new Map() };
+    const ctx: Ctx = { variant: 'unreadable', typed: new Map(), keys: ['A', 'B', 'C', 'D'] };
     await setup(ctx);
     fireEvent.click(screen.getByRole('radio', { name: 'Medium' }));
     await flush();
@@ -568,7 +667,7 @@ describe('sync matrix: failed delete, server still unreadable', () => {
   });
 
   it('then typed edit: nothing is saved by position, the text stays in the editor', async () => {
-    const ctx: Ctx = { variant: 'unreadable', typed: new Map() };
+    const ctx: Ctx = { variant: 'unreadable', typed: new Map(), keys: ['A', 'B', 'C', 'D'] };
     await setup(ctx);
     type('typed again C');
     await flush();
@@ -589,7 +688,7 @@ describe('sync matrix: failed delete, server still unreadable', () => {
       'nothing was sent',
     ],
   ])('then %s: nothing is sent, and the toast says why', async (_name, run, outcome) => {
-    const ctx: Ctx = { variant: 'unreadable', typed: new Map() };
+    const ctx: Ctx = { variant: 'unreadable', typed: new Map(), keys: ['A', 'B', 'C', 'D'] };
     await setup(ctx);
     run();
     await flush();
@@ -598,7 +697,7 @@ describe('sync matrix: failed delete, server still unreadable', () => {
   });
 
   it('then Download: nothing is downloaded, and the toast says why', async () => {
-    const ctx: Ctx = { variant: 'unreadable', typed: new Map() };
+    const ctx: Ctx = { variant: 'unreadable', typed: new Map(), keys: ['A', 'B', 'C', 'D'] };
     await setup(ctx);
     fireEvent.click(screen.getByTitle(/^Download all \d+ slides$/));
     await flush();
@@ -608,7 +707,7 @@ describe('sync matrix: failed delete, server still unreadable', () => {
   });
 
   it('then restyle: no rebuild is sent, and the toast says why', async () => {
-    const ctx: Ctx = { variant: 'unreadable', typed: new Map() };
+    const ctx: Ctx = { variant: 'unreadable', typed: new Map(), keys: ['A', 'B', 'C', 'D'] };
     await setup(ctx);
     fireEvent.click(screen.getByText('Quote Card'));
     fireEvent.click(screen.getByText('Apply Style'));
@@ -618,7 +717,7 @@ describe('sync matrix: failed delete, server still unreadable', () => {
   });
 
   it('then next slide-list save: it is not sent, and the toast says so', async () => {
-    const ctx: Ctx = { variant: 'unreadable', typed: new Map() };
+    const ctx: Ctx = { variant: 'unreadable', typed: new Map(), keys: ['A', 'B', 'C', 'D'] };
     await setup(ctx);
     fireEvent.click(screen.getByRole('button', { name: 'Add slide at end' }));
     await flush();
