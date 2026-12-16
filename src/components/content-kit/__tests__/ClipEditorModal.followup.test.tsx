@@ -4,6 +4,7 @@ import React from 'react';
 
 const getCaptions = vi.hoisted(() => vi.fn());
 const updateClip = vi.hoisted(() => vi.fn());
+const getClip = vi.hoisted(() => vi.fn());
 const seekTo = vi.hoisted(() => vi.fn());
 const trim = vi.hoisted(() => ({
   apply: null as null | ((m: { url: string; thumbnailUrl: string | null }, b: { startTime: number; endTime: number }) => void),
@@ -12,7 +13,7 @@ const trim = vi.hoisted(() => ({
 }));
 const playerProps = vi.hoisted(() => ({ last: null as Record<string, unknown> | null }));
 
-vi.mock('@/lib/api-client', () => ({ api: { clips: { getCaptions, updateClip } } }));
+vi.mock('@/lib/api-client', () => ({ api: { clips: { getCaptions, getClip, updateClip } } }));
 vi.mock('../VideoPlayer', async () => {
   const R = await import('react');
   return {
@@ -62,12 +63,16 @@ function makeClip(over: Record<string, unknown> = {}): VideoClip {
     ...over,
   } as unknown as VideoClip;
 }
-const open = (clip: VideoClip, onClose: () => void = () => {}) =>
-  render(<ClipEditorModal open onClose={onClose} clip={clip} uploadId="u1" onExport={() => {}} />);
+// GET clip answers with the clip being opened, as the server would for a clip nobody changed.
+const open = (clip: VideoClip, onClose: () => void = () => {}) => {
+  getClip.mockResolvedValue({ data: { clip } });
+  return render(<ClipEditorModal open onClose={onClose} clip={clip} uploadId="u1" onExport={() => {}} />);
+};
 
 describe('ClipEditorModal follow-up', () => {
   beforeEach(() => {
     getCaptions.mockReset();
+    getClip.mockReset();
     updateClip.mockReset().mockResolvedValue({});
     seekTo.mockReset();
     playerProps.last = null;
@@ -179,12 +184,14 @@ describe('ClipEditorModal follow-up', () => {
 
     it('takes the typo fixes back from the server after the trim (it remaps them)', async () => {
       getCaptions.mockResolvedValue({ data: { segments: [], pages: {}, pageSettings: settings, editSegments: after } });
-      updateClip.mockResolvedValue({ data: { clip: { captionConfig: { segmentOverrides: [{ index: 0, text: 'remapped fix' }] } } } });
       open(makeClip({ captionConfig: { segmentOverrides: [{ index: 1, text: 'old index fix' }] } }));
       await screen.findByRole('textbox');
+      getClip.mockResolvedValue({ data: { clip: makeClip({ startTime: 2, endTime: 4, captionConfig: { segmentOverrides: [{ index: 0, text: 'remapped fix' }] } }) } });
       act(() => trim.apply?.({ url: 'https://x/trim.mp4', thumbnailUrl: null }, { startTime: 2, endTime: 4 }));
       expect(await screen.findByDisplayValue('remapped fix')).toBeTruthy();
-      expect(updateClip).toHaveBeenCalledWith('u1', 'c1', {});
+      // The fixes come from GET clip (the empty-PATCH read-back is gone).
+      expect(getClip).toHaveBeenCalledTimes(2);
+      expect(updateClip).not.toHaveBeenCalled();
     });
   });
 
@@ -225,12 +232,12 @@ describe('ClipEditorModal follow-up', () => {
       getCaptions.mockResolvedValue(payload(after));
       open(makeClip());
       await screen.findByRole('textbox');
-      updateClip.mockRejectedValueOnce(new Error('boom'));
+      getClip.mockRejectedValueOnce(new Error('boom'));
       act(() => trim.start?.());
       apply();
       expect(await screen.findByRole('alert')).toBeTruthy();
       expect(allDisabled()).toBe(true);
-      updateClip.mockResolvedValue({ data: { clip: { captionConfig: { segmentOverrides: [] } } } });
+      getClip.mockResolvedValue({ data: { clip: makeClip({ captionConfig: { segmentOverrides: [] } }) } });
       fireEvent.click(screen.getByText('Retry'));
       await waitFor(() => expect(allDisabled()).toBe(false));
       expect(screen.queryByRole('alert')).toBeNull();

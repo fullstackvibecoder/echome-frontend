@@ -4,7 +4,13 @@ import userEvent from '@testing-library/user-event';
 
 vi.mock('@/lib/api-client', () => ({ api: { clips: { getCaptions: () => Promise.reject(new Error('offline')) } } }));
 vi.mock('@/components/content-kit/ClipEditorModal', () => ({
-  default: ({ clip }: { clip: { title: string } }) => <div data-testid="editor">{clip.title}</div>,
+  default: ({ clip, onClipUpdated, onClose }: { clip: { title: string }; onClipUpdated?: (c: unknown) => void; onClose: () => void }) => (
+    <div data-testid="editor">
+      {clip.title}
+      <button onClick={() => onClipUpdated?.({ ...clip, id: 'b', title: 'Second (edited)', updatedAt: '2026-12-16T12:00:00Z' })}>touch</button>
+      <button onClick={onClose}>close editor</button>
+    </div>
+  ),
 }));
 vi.mock('@/components/ExportProgressModal', () => ({ ExportProgressModal: () => null }));
 
@@ -26,6 +32,18 @@ describe('ClipList', () => {
     expect(screen.queryByTestId('editor')).toBeNull();
     await userEvent.click(screen.getByText('Second'));
     expect(screen.getByTestId('editor')).toHaveTextContent('Second');
+  });
+});
+
+describe('ClipList keeps what the editor changed', () => {
+  it('shows the editor\'s newer copy on the card and on the next open', async () => {
+    render(<ClipList clips={clips} uploadId="u" />);
+    await userEvent.click(screen.getByText('Second'));
+    await userEvent.click(screen.getByText('touch'));
+    await userEvent.click(screen.getByText('close editor'));
+    expect(screen.getByText('Second (edited)')).toBeInTheDocument();
+    await userEvent.click(screen.getByText('Second (edited)'));
+    expect(screen.getByTestId('editor')).toHaveTextContent('Second (edited)');
   });
 });
 
