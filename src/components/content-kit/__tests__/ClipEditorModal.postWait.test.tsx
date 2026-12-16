@@ -2,11 +2,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import React from 'react';
 
+const getClip = vi.hoisted(() => vi.fn());
 const getCaptions = vi.hoisted(() => vi.fn());
 const updateClip = vi.hoisted(() => vi.fn());
 const postProps = vi.hoisted(() => ({ current: {} as { beforeSubmit?: () => Promise<unknown> } }));
 
-vi.mock('@/lib/api-client', () => ({ api: { clips: { getCaptions, updateClip } } }));
+// GET clip is served (the read on open, and the read before the post), so the post's real path runs.
+vi.mock('@/lib/api-client', () => ({ api: { clips: { getClip, getCaptions, updateClip } } }));
 vi.mock('sonner', () => ({ toast: { warning: vi.fn(), error: vi.fn(), success: vi.fn() } }));
 vi.mock('../VideoPlayer', async () => {
   const R = await import('react');
@@ -50,6 +52,7 @@ const typoInputs = () =>
 
 beforeEach(() => {
   postProps.current = {};
+  getClip.mockReset().mockResolvedValue({ data: { clip } });
   getCaptions.mockReset().mockResolvedValue({ data: { segments: [], pages: {}, pageSettings: settings, editSegments: list } });
   updateClip.mockReset().mockResolvedValue({ data: { clip: { captionRev: 1 } } });
 });
@@ -66,6 +69,8 @@ describe('Post now and Schedule wait for a pending caption save', () => {
     });
     expect(updateClip).toHaveBeenCalledTimes(1);
     expect(updateClip.mock.calls[0][2].segmentOverrides).toEqual([{ index: 0, text: 'line ZERO' }]);
+    // The read on open, then the read before the post (after the save).
+    expect(getClip).toHaveBeenCalledTimes(2);
   });
 
   it('a save that fails twice rejects, so the post stops, and says the edit did not save', async () => {
@@ -80,6 +85,8 @@ describe('Post now and Schedule wait for a pending caption save', () => {
     expect(updateClip).toHaveBeenCalledTimes(2); // one try and one retry
     expect(caught).toBeInstanceOf(Error);
     expect((caught as Error).message).toMatch(/last caption edit didn't save/i);
+    // Stopped on the save: no read before the post.
+    expect(getClip).toHaveBeenCalledTimes(1);
   });
 
   it('a save that fails once and works on the retry lets the post go', async () => {
@@ -91,5 +98,6 @@ describe('Post now and Schedule wait for a pending caption save', () => {
       await postProps.current.beforeSubmit!();
     });
     expect(updateClip).toHaveBeenCalledTimes(2);
+    expect(getClip).toHaveBeenCalledTimes(2);
   });
 });
