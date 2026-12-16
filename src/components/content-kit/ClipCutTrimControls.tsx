@@ -36,8 +36,9 @@ interface ClipCutTrimControlsProps {
 }
 
 /**
- * Set once any read in this session said the per-cut editor is on for this user. Until then a
- * failed read says nothing (the user may not have the editor), and the retry line stays hidden.
+ * What the last read in this session said about the per-cut editor for this user. Until a read
+ * says it is on, a failed read says nothing (the user may not have the editor), and the retry line
+ * stays hidden.
  */
 let sawRangeTrimThisSession = false;
 export function resetCutsSessionForTests() {
@@ -159,7 +160,8 @@ export function ClipCutTrimControls({
       if (!rangeTrim) closePanel();
       hasInfoRef.current = true;
       quietRetriedRef.current = false;
-      if (rangeTrim) sawRangeTrimThisSession = true;
+      // Follows every read: after the kill switch, a later failed read says nothing again.
+      sawRangeTrimThisSession = rangeTrim;
       setLoadFailed(false);
       setInfo({ rangeTrim, cuts, isTrimmed: trimmed });
       setEdits(editsFrom(cuts));

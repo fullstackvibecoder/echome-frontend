@@ -75,10 +75,15 @@ interface UseTrimJobOptions {
 }
 
 export function useTrimJob({ uploadId, clipId, trimStatus, isTrimmed, pollMaxMs, onApplied, onFailed }: UseTrimJobOptions) {
-  const [status, setStatus] = useState<TrimJobStatus>(trimStatus);
+  const [status, setRawStatus] = useState<TrimJobStatus>(trimStatus);
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState<string[] | null>(null);
   const [timedOut, setTimedOut] = useState(false);
+  // A read or poll that says the job is no longer processing also ends "Still processing".
+  const setStatus = useCallback((next: TrimJobStatus) => {
+    setRawStatus(next);
+    if (next !== 'processing') setTimedOut(false);
+  }, []);
   // Mirrors `isTrimmed` but also follows a completed trim or reset poll, so the
   // Reset button does not stay stuck on stale parent state.
   const [trimmedFlag, setTrimmedFlag] = useState(isTrimmed);
@@ -184,14 +189,14 @@ export function useTrimJob({ uploadId, clipId, trimStatus, isTrimmed, pollMaxMs,
     };
 
     tick();
-  }, [uploadId, clipId, stopPolling, pollMaxMs]);
+  }, [uploadId, clipId, stopPolling, pollMaxMs, setStatus]);
 
   /** Call right before the start request goes out. */
   const begin = useCallback(() => {
     setError(null);
     setNotes(null);
     setStatus('processing');
-  }, []);
+  }, [setStatus]);
 
   // A second trim/reset while one is already running comes back as 400 or 409
   // IN_PROGRESS depending on the route: a job really is running server-side, so
@@ -211,7 +216,7 @@ export function useTrimJob({ uploadId, clipId, trimStatus, isTrimmed, pollMaxMs,
       setError(message);
       onFailedRef.current?.();
     },
-    [startPolling],
+    [startPolling, setStatus],
   );
 
   return {
