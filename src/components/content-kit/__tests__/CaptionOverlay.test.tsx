@@ -433,6 +433,35 @@ describe('CaptionOverlay draggable and undragged placement', () => {
     spy.mockRestore();
   });
 
+  it.each([0.08, 0.88])('does not jump on the first move for a caption centred at y=%s', (cy) => {
+    const onPositionChange = vi.fn();
+    const rect = (l: number, t: number, w: number, h: number) =>
+      ({ left: l, top: t, width: w, height: h, right: l + w, bottom: t + h, x: l, y: t, toJSON: () => ({}) }) as DOMRect;
+    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.hasAttribute('data-caption-frame')) return rect(0, 0, 300, 600);
+      if (this.parentElement?.getAttribute('data-tour') === 'clip-editor-caption') return rect(100, cy * 600 - 20, 100, 40); // centre x 0.5
+      return rect(0, 0, 0, 0);
+    });
+    const { container } = render(
+      <CaptionOverlay segments={segs} pages={one} currentTime={1} isVisible style="modern" viewMode="single"
+        position="center" frameWidth={300} frameHeight={600} draggable onPositionChange={onPositionChange} />,
+    );
+    const w = wrapper(container);
+    (w as unknown as { setPointerCapture: () => void }).setPointerCapture = () => {};
+    const pointer = (el: HTMLElement, type: string, x: number, y: number) => {
+      const ev = new MouseEvent(type, { clientX: x, clientY: y, bubbles: true, cancelable: true });
+      Object.defineProperty(ev, 'pointerId', { value: 1 });
+      act(() => { el.dispatchEvent(ev); });
+    };
+    pointer(w.firstElementChild as HTMLElement, 'pointerdown', 150, cy * 600);
+    pointer(w, 'pointermove', 150, cy * 600); // zero movement
+    expect(onPositionChange.mock.calls.at(-1)![0].y).toBeCloseTo(cy, 5);
+    // Moving further out is still limited to the start; moving inward follows the pointer.
+    pointer(w, 'pointermove', 150, cy * 600 + (cy < 0.5 ? 60 : -60));
+    expect(onPositionChange.mock.calls.at(-1)![0].y).toBeCloseTo(cy + (cy < 0.5 ? 0.1 : -0.1), 5);
+    spy.mockRestore();
+  });
+
   it('highlight and underline light no word in the gap between two words', () => {
     const gapPage: CaptionPage = { start: 0, end: 3, lines: [[{ text: 'one', start: 0.2, end: 1 }, { text: 'two', start: 2, end: 3 }]] };
     for (const style of ['highlight', 'underline'] as const) {
