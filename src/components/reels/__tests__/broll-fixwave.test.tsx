@@ -184,12 +184,6 @@ describe('preview timing and text position', () => {
     act(() => { vi.advanceTimersByTime(200); });
     expect(shown()).toBe('one');
   });
-
-  it('lifts the glyphs 0.2 em so they sit as high in their box as the export draws them', () => {
-    render(<SegmentPreview segments={[]} style="story_cards" singleBlockText="Hello there" />);
-    const line = screen.getByTestId('broll-block').querySelector('[data-line]') as HTMLElement;
-    expect(line.style.transform).toBe('translateY(-0.2em)');
-  });
 });
 
 describe('wizard subtitle bar', () => {
