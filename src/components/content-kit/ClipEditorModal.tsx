@@ -16,6 +16,7 @@ import { clipPlayDuration } from './clip-duration';
 import { markBusy } from '@/lib/deploy-version';
 import { ClipCleanBanner } from './ClipCleanBanner';
 import { ClipTrimControls } from './ClipTrimControls';
+import { ClipCutTrimControls } from './ClipCutTrimControls';
 import { originalIndexFor, segmentsFromOriginal } from './original-timeline';
 import { formatDuration } from '@/lib/content-kit-utils';
 import { VideoPlayer, type VideoPlayerHandle } from './VideoPlayer';
@@ -79,6 +80,11 @@ interface SaveErrorInfo {
 function saveErrorInfo(err: unknown): SaveErrorInfo {
   const r = (err as { response?: { status?: number; data?: { error?: { code?: string; message?: string }; data?: { clip?: VideoClip } } } })?.response;
   return { status: r?.status, code: r?.data?.error?.code, message: r?.data?.error?.message, freshClip: r?.data?.data?.clip };
+}
+
+/** How many cuts the clip's master has: the first trim keeps the original list, so this does not shrink when a cut is removed. */
+function masterCutCount(clip: Pick<VideoClip, 'sourceRanges' | 'originalSourceRanges'>): number {
+  return (clip.originalSourceRanges ?? clip.sourceRanges)?.length ?? 0;
 }
 
 /** True when the trim state the captions index into differs between two copies of a clip. */
@@ -217,6 +223,8 @@ export default function ClipEditorModal({
   // When auto-clean ran, the player shows the cleaned render by default;
   // this flips it to the original for comparison.
   const [showOriginal, setShowOriginal] = useState(false);
+  // The per-cut editor is open: the player shows the full original cuts and no captions.
+  const [cutsOpen, setCutsOpen] = useState(false);
 
   // Reset the compare-to-original view when switching to a different clip.
   useEffect(() => {
@@ -348,7 +356,8 @@ export default function ClipEditorModal({
   // then an applied trim (which replaces whichever of those was showing).
   const hasSplitScreen = !!(clip as unknown as Record<string, unknown>).splitScreenUrl;
   const cleanedAvailable = !!clip.autoCleanApplied && !!clip.cleanedUrl;
-  const videoSrc = pendingMedia?.url ?? selectClipVideoSrc(clip, viewMode, showOriginal);
+  const masterSrc = clip.exports?.[0]?.url;
+  const videoSrc = (cutsOpen && masterSrc) || (pendingMedia?.url ?? selectClipVideoSrc(clip, viewMode, showOriginal));
   // The player frame follows the clip's real shape, not a fixed 9:16 box.
   const aspectRatio = FORMAT_TO_ASPECT[clip.format] || '9:16';
   const youtubeDisabledReasons = (() => {
@@ -487,7 +496,8 @@ export default function ClipEditorModal({
     });
   const captionPages = pagesMatchPreview ? capsFor?.pages?.[captionStyle] : undefined;
   const canBurnCaptions = !clip.captionsBurnedIn && captionSegments.length > 0;
-  const showCaptionOverlay = canBurnCaptions && addCaptions;
+  // The cuts editor plays the master, whose timeline the captions do not follow.
+  const showCaptionOverlay = canBurnCaptions && addCaptions && !cutsOpen;
 
   // Debounced save for transcript edits, drag positions, and box resize.
   // Style change still saves immediately (it's a discrete pick). Edits to
@@ -902,7 +912,9 @@ export default function ClipEditorModal({
       // Show the new video and bounds now; the fresh clip replaces them when it lands.
       setPendingMedia({ url: media.url });
       const prev = liveRef.current;
-      const multiCut = !!prev.sourceRanges && prev.sourceRanges.length > 1;
+      // A clip joined from several cuts keeps its stored length (the bounds span the gaps too).
+      // Judged by the master: a clip with one cut left, or one coming back, is still one.
+      const multiCut = masterCutCount(prev) > 1;
       const next: VideoClip = {
         ...prev,
         startTime: bounds.startTime,
@@ -1031,7 +1043,20 @@ export default function ClipEditorModal({
                   </div>
                 </div>
               )}
-              {!(clip.sourceRanges && clip.sourceRanges.length > 1) && (
+              {masterCutCount(clip) > 1 ? (
+                <ClipCutTrimControls
+                  uploadId={uploadId}
+                  clipId={clip.id}
+                  refreshKey={trimCount}
+                  isTrimmed={pendingMedia ? true : !!clip.isTrimmed}
+                  trimStatus={clip.trimStatus ?? 'idle'}
+                  videoRef={trimVideoElRef}
+                  onOpenChange={setCutsOpen}
+                  onTrimStart={handleTrimStart}
+                  onTrimFailed={handleTrimFailed}
+                  onTrimApplied={handleTrimApplied}
+                />
+              ) : (
               <ClipTrimControls
                 uploadId={uploadId}
                 clipId={clip.id}
