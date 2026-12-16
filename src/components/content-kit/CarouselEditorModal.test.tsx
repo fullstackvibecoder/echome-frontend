@@ -318,7 +318,11 @@ describe('CarouselEditorModal', () => {
     await flush();
     // local has five, the structural write failed and the server could not be read
     expect(updateCarouselSlides).toHaveBeenCalledTimes(1);
-    expect(showErrorToast).toHaveBeenCalledWith('Could not save changes. Try again.');
+    // A 500 may have saved (only 502 and 503 say nothing was), so the toast says
+    // the change could not be confirmed, not that it failed.
+    expect(showErrorToast).toHaveBeenCalledWith(
+      'Could not confirm your slide change was saved. The editor will check before it saves or sends anything else.',
+    );
     expect(screen.getByRole('button', { name: 'Delete slide 5' })).toBeInTheDocument();
 
     fireEvent.change(screen.getByPlaceholderText('Main headline'), {

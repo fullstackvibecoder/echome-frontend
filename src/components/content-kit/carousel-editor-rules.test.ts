@@ -10,7 +10,8 @@ import {
   foldRenderedSlides,
   toEditorSlide,
   type FoldableSlide, showsSecondLineControl, sizeSaveErrorMessage, slideListConflictMessage,
-  sizeSaveMayHaveLanded, slideListFailureMessage, slideListChangedMessage, sendBlockedMessage } from './carousel-editor-rules';
+  sizeSaveMayHaveLanded, slideListFailureMessage, slideListChangedMessage, sendBlockedMessage,
+  saveMayHaveLanded, sizeAdoptedMessage, SendBlockedError } from './carousel-editor-rules';
 
 describe('CANNOT_RECOMPOSE', () => {
   it('contains tweet-style (single-pass, no compose-only path without a photo restyle)', () => {
@@ -333,6 +334,19 @@ describe('second line size rules', () => {
     expect(sizeSaveMayHaveLanded(e(400))).toBe(false);
   });
 
+  it('saveMayHaveLanded is the same rule for the slide-list save', () => {
+    const e = (status: number) => ({ isAxiosError: true, response: { status } });
+    expect(saveMayHaveLanded({ code: 'ECONNABORTED' })).toBe(true); // the 15 s client timeout
+    expect(saveMayHaveLanded(e(500))).toBe(true); // "Failed to save slides" may follow the write
+    expect(saveMayHaveLanded(e(409))).toBe(false); // refused: still updating, or lost the race
+    expect(saveMayHaveLanded(e(404))).toBe(false);
+  });
+
+  it('sizeAdoptedMessage says whether the pick finished after all or someone else changed it', () => {
+    expect(sizeAdoptedMessage('large', true)).toBe('The text size change to Large finished after all, so the slides now show it.');
+    expect(sizeAdoptedMessage('medium', false)).toBe('The text size was changed somewhere else, so the slides now show Medium.');
+  });
+
   it('slideListFailureMessage says the slides went back when the list changed, once', () => {
     const e = (status: number, error?: string) => ({ response: { status, data: error ? { error } : undefined } });
     const size409 = e(409, 'The text size is still updating. Try again in a moment.');
@@ -346,6 +360,8 @@ describe('second line size rules', () => {
     expect(slideListFailureMessage(e(500), 'same')).toBeNull();
     expect(slideListFailureMessage(e(500), 'failed')).toBeNull();
     expect(slideListFailureMessage(size409, 'failed')).toBe(slideListConflictMessage(size409));
+    // An earlier lost save turned out to have landed, and this change was dropped.
+    expect(slideListFailureMessage(null, 'landed')).toMatch(/saved after all.*last slide change was not saved/);
   });
 
   it('slideListChangedMessage only speaks when the list changed', () => {
@@ -353,6 +369,7 @@ describe('second line size rules', () => {
     expect(slideListChangedMessage('failed')).toBeNull();
     expect(slideListChangedMessage('changed')).toMatch(/back to the last saved version/);
     expect(slideListChangedMessage('reloaded')).toMatch(/changed somewhere else/);
+    expect(slideListChangedMessage('landed')).toBe('Your slide change was saved after all, so the editor now shows it.');
   });
 
   it('sendBlockedMessage names what did not happen', () => {
@@ -362,5 +379,9 @@ describe('second line size rules', () => {
     expect(sendBlockedMessage('changed', 'nothing was downloaded')).toBe(
       'Your slides changed while this waited, so nothing was downloaded. Check them, then try again.',
     );
+    expect(sendBlockedMessage('reloaded', 'nothing was sent')).toBe(
+      'This carousel was changed somewhere else, so the editor now shows the saved slides and nothing was sent. Check them, then try again.',
+    );
+    expect(new SendBlockedError('x')).toBeInstanceOf(Error);
   });
 });
