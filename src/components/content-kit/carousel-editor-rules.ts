@@ -371,10 +371,37 @@ export function slideListChangedMessage(sync: SlideListSync): string | null {
  * or another writer changed the carousel and the editor reloaded it.
  * `outcome` says what did not happen, e.g. "nothing was sent".
  */
-export function sendBlockedMessage(reason: 'failed' | 'changed' | 'reloaded', outcome: string): string {
+export function sendBlockedMessage(
+  reason: 'failed' | 'changed' | 'reloaded' | 'size',
+  outcome: string,
+  size?: string,
+): string {
   if (reason === 'failed') return `Could not check your slides with the server, so ${outcome}. Try again in a moment.`;
   if (reason === 'reloaded') {
     return `This carousel was changed somewhere else, so the editor now shows the saved slides and ${outcome}. Check them, then try again.`;
   }
+  if (reason === 'size') {
+    const label = SIZE_LABEL[size ?? ''] ?? size;
+    return `The text size was changed somewhere else, so the slides now show ${label} and ${outcome}. Check them, then try again.`;
+  }
   return `Your slides changed while this waited, so ${outcome}. Check them, then try again.`;
 }
+
+/**
+ * How long the editor watches for a lost slide-list save to commit late, from
+ * the first read that showed the server without it. Until then every write and
+ * send reads the server first. That save renders nothing (one kit read, then
+ * at most 4 compare-and-set rounds), and the client gives up on it after 15 s,
+ * so 2 minutes is 8 times the longest the client waits for it. A later commit
+ * needs a database call stalled for minutes; a list version on the slide-list
+ * PATCH (backend) would close that.
+ */
+export const LIST_DOUBT_WATCH_MS = 2 * 60 * 1000;
+
+/**
+ * How long a size pick whose answer never came stays in doubt, from when the
+ * editor gave up on it. The render redraws at most 20 slides and has no server
+ * timeout; the client already waited 180 s for it, and 10 more minutes is over
+ * 3 times that.
+ */
+export const SIZE_DOUBT_WATCH_MS = 10 * 60 * 1000;

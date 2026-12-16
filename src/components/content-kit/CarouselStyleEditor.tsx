@@ -25,6 +25,8 @@ interface CarouselStyleEditorProps {
   onRestyleComplete: (carousel: {
     slides: RestyledSlide[];
     designPreset?: string;
+    /** The text size the answer's images are drawn at (absent while the server's kill switch is on). */
+    secondLineSize?: 'small' | 'medium' | 'large';
   }) => void;
   /** Awaited right before the restyle is sent. Throwing cancels it (the carousel
    *  editor saves typed text first and checks its slides match the server's);
@@ -161,6 +163,7 @@ export function CarouselStyleEditor({
         onRestyleComplete({
           slides: response.data.carousel.slides,
           designPreset: response.data.carousel.designPreset,
+          secondLineSize: response.data.carousel.secondLineSize,
         });
         toast.success('Carousel restyled successfully');
       }
