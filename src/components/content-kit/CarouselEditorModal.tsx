@@ -408,8 +408,38 @@ export default function CarouselEditorModal({
         onCarouselUpdate();
       } else if (rendered && structVersionRef.current === startVersion) {
         // Local and server slide counts differ (an earlier structural write
-        // failed), so the response cannot be folded by index. Refetch instead of
-        // keeping old-size urls that the next structural write would persist.
+        // failed), so the response cannot be folded by index. The parent's
+        // refetch does not reset local slides when the count is unchanged, so
+        // take the server's full list as local state (as a reopen would):
+        // otherwise old-size urls reach Post, Download and the next
+        // structural write. Typed text on slides that are still the same slide
+        // on the server survives; the rest is what the server refused.
+        const serverSlides = rendered.map((raw) => normalizeServerSlide(raw as RestyledSlide));
+        const prevSlides = slidesRef.current;
+        const prevEdits = editsRef.current;
+        const keptNumbers = new Set<number>();
+        const nextEdits = serverSlides.map((srv) => {
+          const at = prevSlides.findIndex(
+            (p) => p.slideNumber === srv.slideNumber && p.text === srv.text,
+          );
+          if (at >= 0 && prevEdits[at]) {
+            keptNumbers.add(srv.slideNumber);
+            return prevEdits[at];
+          }
+          return seedEditFromSlide(srv);
+        });
+        structVersionRef.current += 1;
+        for (const [num, t] of Object.entries(slideSaveTimersRef.current)) {
+          if (keptNumbers.has(Number(num))) continue;
+          clearTimeout(t.timer);
+          delete slideSaveTimersRef.current[Number(num)];
+        }
+        syncBusy();
+        slidesRef.current = serverSlides;
+        editsRef.current = nextEdits;
+        setSlides(serverSlides);
+        setEdits(nextEdits);
+        setActiveIndex((prev) => Math.min(prev, Math.max(serverSlides.length - 1, 0)));
         onCarouselUpdate();
       }
     })

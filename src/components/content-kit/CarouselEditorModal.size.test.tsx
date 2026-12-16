@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import React from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { showErrorToast } from '@/lib/toast';
 
@@ -351,8 +352,75 @@ describe('second line size control', () => {
     fireEvent.click(radio('Large'));
     await flush();
     const thumb = () => screen.getByRole('button', { name: 'Slide 1' }).querySelector('img')!.getAttribute('src');
-    expect(thumb()).toBe('https://x/1-small.png');
+    // The server's list becomes the local list, so no old-size url is kept.
+    expect(thumb()).toBe('https://x/1-large.png');
     expect(onUpdate).toHaveBeenCalled();
+  });
+
+  describe('after a failed slide-list save', () => {
+    // The kit page refetches: the server still has its 4 slides, now at Large.
+    function Parent() {
+      const [slides, setSlides] = React.useState(mk());
+      const [size, setSize] = React.useState<'small' | 'large'>('small');
+      return (
+        <CarouselEditorModal
+          open
+          onClose={() => {}}
+          slides={slides as never}
+          contentKitId="kit1"
+          designPreset="branded-overlay"
+          secondLineSize={size}
+          onCarouselUpdate={() => {
+            void Promise.resolve().then(() => {
+              setSlides(sizedSlides('large') as never);
+              setSize('large');
+            });
+          }}
+        />
+      );
+    }
+
+    async function failedDeleteThenLarge() {
+      updateCarouselSlides.mockRejectedValueOnce(httpError(409, 'Another save was in progress. Try again.'));
+      render(<Parent />);
+      fireEvent.click(screen.getByRole('button', { name: 'Delete slide 2' }));
+      await flush();
+      expect(updateCarouselSlides).toHaveBeenCalledTimes(1);
+      fireEvent.click(radio('Large'));
+      await flush();
+      await flush();
+      expect(setSecondLineSize).toHaveBeenCalledTimes(1);
+    }
+
+    it('Post now and Schedule read the re-rendered urls', async () => {
+      await failedDeleteThenLarge();
+      expect(postActionsProps.getMediaUrls!()).toEqual(sizedSlides('large').map((s) => s.publicUrl));
+    });
+
+    it('the next slide-list write does not persist old-size urls', async () => {
+      await failedDeleteThenLarge();
+      fireEvent.click(screen.getByRole('button', { name: 'Add slide at end' }));
+      await flush();
+      expect(updateCarouselSlides).toHaveBeenCalledTimes(2);
+      const payload = updateCarouselSlides.mock.calls[1][1] as Array<{ publicUrl: string }>;
+      expect(payload.length).toBe(5);
+      expect(payload.filter((s) => s.publicUrl.includes('-small'))).toEqual([]);
+      expect(payload.filter((s) => s.publicUrl.includes('-large')).length).toBe(4);
+    });
+
+    it('text typed in a slide the server still has survives the reset', async () => {
+      updateCarouselSlides.mockRejectedValueOnce(httpError(500));
+      render(<Parent />);
+      fireEvent.click(screen.getByRole('button', { name: 'Delete slide 4' }));
+      await flush();
+      fireEvent.click(screen.getByRole('button', { name: 'Slide 1' }));
+      fireEvent.change(screen.getByPlaceholderText('Main headline'), { target: { value: 'Typed headline' } });
+      fireEvent.click(radio('Large'));
+      await flush();
+      await flush();
+      fireEvent.click(screen.getByRole('button', { name: 'Slide 1' }));
+      expect((screen.getByPlaceholderText('Main headline') as HTMLInputElement).value).toBe('Typed headline');
+    });
   });
 
   it('a compose response dropped for another size still refreshes the carousel', async () => {
