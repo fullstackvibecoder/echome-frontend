@@ -9,7 +9,8 @@ import {
   mergeEditsIntoSlides,
   foldRenderedSlides,
   toEditorSlide,
-  type FoldableSlide, showsSecondLineControl, sizeSaveErrorMessage, slideListConflictMessage } from './carousel-editor-rules';
+  type FoldableSlide, showsSecondLineControl, sizeSaveErrorMessage, slideListConflictMessage,
+  sizeSaveMayHaveLanded, slideListFailureMessage, slideListChangedMessage, sendBlockedMessage } from './carousel-editor-rules';
 
 describe('CANNOT_RECOMPOSE', () => {
   it('contains tweet-style (single-pass, no compose-only path without a photo restyle)', () => {
@@ -318,5 +319,48 @@ describe('second line size rules', () => {
     expect(slideListConflictMessage(e(409))).not.toMatch(/text size/i);
     expect(slideListConflictMessage(e(409))).not.toBeNull();
     expect(slideListConflictMessage(e(500))).toBeNull();
+  });
+
+  it('sizeSaveMayHaveLanded: only a missing answer or an unexplained 5xx may have saved', () => {
+    const e = (status: number) => ({ isAxiosError: true, response: { status } });
+    expect(sizeSaveMayHaveLanded(new Error('Network Error'))).toBe(true);
+    expect(sizeSaveMayHaveLanded({ code: 'ECONNABORTED' })).toBe(true);
+    expect(sizeSaveMayHaveLanded(e(500))).toBe(true);
+    expect(sizeSaveMayHaveLanded(e(504))).toBe(true);
+    expect(sizeSaveMayHaveLanded(e(502))).toBe(false); // the route saved nothing
+    expect(sizeSaveMayHaveLanded(e(503))).toBe(false); // paused
+    expect(sizeSaveMayHaveLanded(e(409))).toBe(false);
+    expect(sizeSaveMayHaveLanded(e(400))).toBe(false);
+  });
+
+  it('slideListFailureMessage says the slides went back when the list changed, once', () => {
+    const e = (status: number, error?: string) => ({ response: { status, data: error ? { error } : undefined } });
+    const size409 = e(409, 'The text size is still updating. Try again in a moment.');
+    expect(slideListFailureMessage(e(500), 'changed')).toBe(
+      'Your slide change was not saved, so the slides are back to the last saved version. Try again.',
+    );
+    expect(slideListFailureMessage(size409, 'changed')).toMatch(/^The text size is still updating, .*back to the last saved version/);
+    expect(slideListFailureMessage(e(409), 'changed')).toMatch(/^The carousel changed at the same time, .*back to the last saved version/);
+    expect(slideListFailureMessage(e(500), 'reloaded')).toMatch(/changed somewhere else.*not saved/);
+    // Nothing changed, or the server could not be read: the plain wording (null = generic).
+    expect(slideListFailureMessage(e(500), 'same')).toBeNull();
+    expect(slideListFailureMessage(e(500), 'failed')).toBeNull();
+    expect(slideListFailureMessage(size409, 'failed')).toBe(slideListConflictMessage(size409));
+  });
+
+  it('slideListChangedMessage only speaks when the list changed', () => {
+    expect(slideListChangedMessage('same')).toBeNull();
+    expect(slideListChangedMessage('failed')).toBeNull();
+    expect(slideListChangedMessage('changed')).toMatch(/back to the last saved version/);
+    expect(slideListChangedMessage('reloaded')).toMatch(/changed somewhere else/);
+  });
+
+  it('sendBlockedMessage names what did not happen', () => {
+    expect(sendBlockedMessage('failed', 'nothing was sent')).toBe(
+      'Could not check your slides with the server, so nothing was sent. Try again in a moment.',
+    );
+    expect(sendBlockedMessage('changed', 'nothing was downloaded')).toBe(
+      'Your slides changed while this waited, so nothing was downloaded. Check them, then try again.',
+    );
   });
 });

@@ -26,6 +26,9 @@ interface CarouselStyleEditorProps {
     slides: RestyledSlide[];
     designPreset?: string;
   }) => void;
+  /** Awaited right before the restyle is sent. Throwing cancels it (the carousel
+   *  editor saves typed text first and checks its slides match the server's). */
+  beforeApply?: () => Promise<unknown>;
 }
 
 /** A slide as returned by the regenerate endpoint. Carries every server
@@ -78,6 +81,7 @@ export function CarouselStyleEditor({
   uploadId,
   slideCount,
   onRestyleComplete,
+  beforeApply,
 }: CarouselStyleEditorProps) {
   // Default reflects the kit's current rendered style. New kits render as
   // 'branded-overlay' (the modern auto-default), so that's the fallback
@@ -145,6 +149,7 @@ export function CarouselStyleEditor({
         };
       }
 
+      await beforeApply?.();
       const response = await api.contentKits.regenerateCarousel(kitId, options);
       if (response.success && response.data?.carousel) {
         onRestyleComplete({

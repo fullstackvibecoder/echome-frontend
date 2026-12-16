@@ -5,6 +5,7 @@ import { showErrorToast } from '@/lib/toast';
 const updateCarouselSlides = vi.fn();
 const updateSlide = vi.fn();
 const regenerateCarousel = vi.fn();
+const getKit = vi.fn();
 const order: string[] = [];
 const releaseBusy = vi.fn();
 let restyleCount = 3;
@@ -16,6 +17,7 @@ vi.mock('@/lib/api-client', () => ({
       updateCarouselSlides: (...a: unknown[]) => updateCarouselSlides(...a),
       updateSlide: (...a: unknown[]) => updateSlide(...a),
       regenerateCarousel: (...a: unknown[]) => regenerateCarousel(...a),
+      get: (...a: unknown[]) => getKit(...a),
       update: () => Promise.resolve({}),
     },
   },
@@ -113,6 +115,8 @@ beforeEach(() => {
     return { success: true };
   });
   regenerateCarousel.mockReset().mockResolvedValue({ success: false });
+  // The server cannot be read unless a test says otherwise.
+  getKit.mockReset().mockRejectedValue(new Error('offline'));
   vi.spyOn(window, 'confirm').mockReturnValue(true);
 });
 
@@ -281,14 +285,19 @@ describe('CarouselEditorModal', () => {
     expect(releaseBusy).toHaveBeenCalledTimes(1);
   });
 
-  it('a failed structural write shows an error and later writes still go out', async () => {
+  it('a failed structural write shows an error, puts the saved slides back, and later writes still go out', async () => {
     updateCarouselSlides.mockReset().mockRejectedValueOnce(new Error('409')).mockResolvedValue({ success: true });
+    getKit.mockReset().mockResolvedValue({ success: true, data: { carousel: { slides: fiveSlides } } });
     renderModal(fiveSlides);
     fireEvent.click(screen.getByRole('button', { name: 'Delete slide 3' }));
     await flush();
     expect(updateCarouselSlides).toHaveBeenCalledTimes(1);
-    expect(showErrorToast).toHaveBeenCalledWith('Could not save changes. Try again.');
-    expect(screen.getByText('Could not save changes. Try again.')).toBeInTheDocument();
+    const message = 'Your slide change was not saved, so the slides are back to the last saved version. Try again.';
+    expect(showErrorToast).toHaveBeenCalledTimes(1);
+    expect(showErrorToast).toHaveBeenCalledWith(message);
+    expect(screen.getByText(message)).toBeInTheDocument();
+    // The refused delete came back.
+    expect(screen.getByRole('button', { name: 'Delete slide 5' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete slide 2' }));
     await flush();
@@ -300,28 +309,22 @@ describe('CarouselEditorModal', () => {
     expect(updateSlide).toHaveBeenCalled();
   });
 
-  it('a compose response with a different count and unmoved version is dropped without re-arming', async () => {
+  it('while the server cannot be read after a failed structural write, no compose is sent and the bake does not loop', async () => {
+    // Compose pairs overrides with the server's slides by position: with five
+    // local slides and four on the server it would put copy on the wrong slide.
     updateCarouselSlides.mockReset().mockRejectedValue(new Error('500'));
     renderModal(); // four slides on the server
     fireEvent.click(screen.getByRole('button', { name: 'Add slide at end' }));
     await flush();
-    // local has five, the structural write failed so the server still has four
+    // local has five, the structural write failed and the server could not be read
     expect(updateCarouselSlides).toHaveBeenCalledTimes(1);
+    expect(showErrorToast).toHaveBeenCalledWith('Could not save changes. Try again.');
     expect(screen.getByRole('button', { name: 'Delete slide 5' })).toBeInTheDocument();
 
-    const serverFour = [1, 2, 3, 4].map((n) => ({
-      slideNumber: n,
-      text: `server ${n}`,
-      publicUrl: `https://x/server${n}.png`,
-      template: 'branded-overlay-body',
-    }));
-    regenerateCarousel.mockReset().mockResolvedValue({
-      success: true,
-      data: { carousel: { slides: serverFour } },
-    });
     fireEvent.change(screen.getByPlaceholderText('Main headline'), {
       target: { value: 'Typed on the new slide' },
     });
+    const readsBefore = getKit.mock.calls.length;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(20000);
     });
@@ -329,8 +332,10 @@ describe('CarouselEditorModal', () => {
     const composeCalls = regenerateCarousel.mock.calls.filter(
       (c) => (c[1] as { composeOnly?: boolean }).composeOnly,
     );
-    expect(composeCalls).toHaveLength(1);
-    // local slides were not replaced by the four-slide response
+    expect(composeCalls).toHaveLength(0);
+    expect(updateSlide).not.toHaveBeenCalled();
+    // one read for the bake and one for the field save, not one per second
+    expect(getKit.mock.calls.length - readsBefore).toBeLessThanOrEqual(2);
     expect(screen.getByRole('button', { name: 'Delete slide 5' })).toBeInTheDocument();
     expect(screen.getByPlaceholderText('Main headline')).toHaveValue('Typed on the new slide');
   });
