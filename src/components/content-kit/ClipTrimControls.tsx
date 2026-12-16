@@ -38,6 +38,10 @@ interface ClipTrimControlsProps {
   transcriptWords?: TrimTranscriptWord[];
   /** The modal's underlying <video> element, used to read the playhead for "Set at playhead". */
   videoRef: React.RefObject<HTMLVideoElement | null>;
+  /** A trim or reset job was started (the request is about to go out). */
+  onTrimStart?: () => void;
+  /** The job did not start or finished as failed: nothing changed. */
+  onTrimFailed?: () => void;
   onTrimApplied: (media: { url: string; thumbnailUrl: string | null }, bounds: { startTime: number; endTime: number }) => void;
 }
 
@@ -91,6 +95,8 @@ export function ClipTrimControls({
   trimStatus,
   transcriptWords,
   videoRef,
+  onTrimStart,
+  onTrimFailed,
   onTrimApplied,
 }: ClipTrimControlsProps) {
   const [inTime, setInTime] = useState(startTime);
@@ -184,6 +190,7 @@ export function ClipTrimControls({
           setError(data.trimError);
           setNotes(data.trimNotes);
           setTrimmedFlag(data.isTrimmed);
+          if (data.trimStatus === 'failed') onTrimFailed?.();
           if (data.trimStatus === 'idle') {
             setInTime(data.startTime);
             setOutTime(data.endTime);
@@ -200,7 +207,7 @@ export function ClipTrimControls({
     };
 
     tick();
-  }, [uploadId, clipId, stopPolling, onTrimApplied]);
+  }, [uploadId, clipId, stopPolling, onTrimApplied, onTrimFailed]);
 
   const applyIn = useCallback(
     (candidate: number) => {
@@ -314,33 +321,36 @@ export function ClipTrimControls({
       }
       setStatus('failed');
       setError(message);
+      onTrimFailed?.();
     },
-    [startPolling],
+    [startPolling, onTrimFailed],
   );
 
   const handleApply = useCallback(async () => {
     setError(null);
     setNotes(null);
     setStatus('processing');
+    onTrimStart?.();
     try {
       await api.clips.trim(uploadId, clipId, { startTime: inTime, endTime: outTime });
       startPolling();
     } catch (err) {
       handleStartError(err, 'Failed to start trim');
     }
-  }, [uploadId, clipId, inTime, outTime, startPolling, handleStartError]);
+  }, [uploadId, clipId, inTime, outTime, startPolling, handleStartError, onTrimStart]);
 
   const handleResetToOriginal = useCallback(async () => {
     setError(null);
     setNotes(null);
     setStatus('processing');
+    onTrimStart?.();
     try {
       await api.clips.resetTrim(uploadId, clipId);
       startPolling();
     } catch (err) {
       handleStartError(err, 'Failed to reset trim');
     }
-  }, [uploadId, clipId, startPolling, handleStartError]);
+  }, [uploadId, clipId, startPolling, handleStartError, onTrimStart]);
 
   const range = Math.max(originalEndTime - originalStartTime, 0.001);
   const inPct = ((inTime - originalStartTime) / range) * 100;

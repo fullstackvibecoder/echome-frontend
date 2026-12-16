@@ -230,15 +230,30 @@ export default function ClipEditorModal({
     pages: CaptionPagesByStyle | null;
     pageSettings: CaptionPageSettings | null;
     editSegments: Array<{ start: number; end: number; text: string }> | null;
+    /** The fetch for this trim failed: there is no list for the trimmed clip. */
+    failed?: boolean;
   } | null>(null);
   // Counts applied trims. The lists are fetched again after each one; only
   // lists fetched after the latest trim describe the trimmed clip.
   const [trimCount, setTrimCount] = useState(0);
+  const trimCountRef = useRef(0);
+  // A trim or reset job is running (from the start click until it lands or fails).
+  // Held as the clip id so switching clips drops it without an effect.
+  const [trimRunningClip, setTrimRunningClip] = useState<string | null>(null);
+  const trimRunning = trimRunningClip === clip.id;
+  // The trim count whose saved fixes were read back from the server.
+  const [readBackCount, setReadBackCount] = useState(0);
+  const [readBackFailed, setReadBackFailed] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const capsFresh = capsFor?.clipId === clip.id && capsFor.trimCount === trimCount;
   const serverEdit = capsFresh ? capsFor.editSegments : null;
-  // The typo list is the one saved fixes index into: no fix is saved while a
-  // trim has changed it and the new list has not arrived.
-  const typoListStale = trimCount > 0 && !capsFresh;
+  // The typo list is the one saved fixes index into. No fix is saved from the
+  // moment a trim starts until both the saved fixes were read back and the new
+  // list arrived. A failure keeps it locked (never the stale or fallback list).
+  const capsFailed = capsFresh && !!capsFor?.failed;
+  const typoListStale =
+    trimRunning || (trimCount > 0 && (!capsFresh || capsFailed || readBackCount !== trimCount));
+  const typoReloadError = !trimRunning && trimCount > 0 && (capsFailed || readBackFailed);
   const baseSegments = useMemo(
     () =>
       serverEdit && serverEdit.length > 0
@@ -325,13 +340,13 @@ export default function ClipEditorModal({
         setCapsFor((prev) =>
           prev && prev.clipId === clip.id && prev.trimCount === trimCount
             ? prev
-            : { clipId: clip.id, saveCount, trimCount, segments: null, pages: null, pageSettings: null, editSegments: null },
+            : { clipId: clip.id, saveCount, trimCount, segments: null, pages: null, pageSettings: null, editSegments: null, failed: true },
         );
       });
     return () => {
       live = false;
     };
-  }, [open, uploadId, clip.id, clip.captionsBurnedIn, saveCount, trimCount]);
+  }, [open, uploadId, clip.id, clip.captionsBurnedIn, saveCount, trimCount, reloadNonce]);
   // Pages describe the saved export. Use them only when the preview shows the
   // same thing: the settings they were built for equal the current ones, no
   // unsaved typo edits, no local trim, the cleaned timeline when the clip was
@@ -339,7 +354,7 @@ export default function ClipEditorModal({
   const hasUnsavedEdits =
     segmentEdits.size !== savedOverrides.length ||
     savedOverrides.some((o) => segmentEdits.get(o.index) !== o.text);
-  const pagesFresh = capsFor?.clipId === clip.id && capsFor.saveCount === saveCount;
+  const pagesFresh = capsFor?.clipId === clip.id && capsFor.saveCount === saveCount && !capsFor.failed;
   const pagesMatchPreview =
     pagesFresh &&
     capsFresh &&
@@ -367,6 +382,32 @@ export default function ClipEditorModal({
     posXY?: { x: number; y: number } | null;
     scale?: number;
   }>({});
+  /** Sends whatever is waiting now. Safe to call twice: the second call finds nothing. */
+  const flushPending = useCallback(async () => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const pending = pendingRef.current;
+    if (pending.overrides === undefined && pending.posXY === undefined && pending.scale === undefined) return;
+    pendingRef.current = {};
+    setSaving(true);
+    try {
+      const payload: Parameters<typeof api.clips.updateClip>[2] = {};
+      if (pending.overrides !== undefined) payload.segmentOverrides = pending.overrides;
+      if (pending.posXY !== undefined) payload.captionPositionXY = pending.posXY;
+      if (pending.scale !== undefined) payload.captionSizeScale = pending.scale;
+      await api.clips.updateClip(uploadId, clip.id, payload);
+      if (pending.overrides !== undefined) setSavedOverrides(pending.overrides);
+      setSaveCount((n) => n + 1);
+    } catch (err) {
+      // Keep what failed to save, unless a newer edit already replaced it.
+      pendingRef.current = { ...pending, ...pendingRef.current };
+      console.error('Failed to save caption edits', err);
+    } finally {
+      setSaving(false);
+    }
+  }, [uploadId, clip.id]);
   const persistEdits = useCallback(
     (patch: {
       overrides?: Array<{ index: number; text: string }>;
@@ -375,28 +416,11 @@ export default function ClipEditorModal({
     }) => {
       pendingRef.current = { ...pendingRef.current, ...patch };
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = setTimeout(async () => {
-        const pending = pendingRef.current;
-        pendingRef.current = {};
-        setSaving(true);
-        try {
-          const payload: Parameters<typeof api.clips.updateClip>[2] = {};
-          if (pending.overrides !== undefined) payload.segmentOverrides = pending.overrides;
-          if (pending.posXY !== undefined) payload.captionPositionXY = pending.posXY;
-          if (pending.scale !== undefined) payload.captionSizeScale = pending.scale;
-          await api.clips.updateClip(uploadId, clip.id, payload);
-          if (pending.overrides !== undefined) setSavedOverrides(pending.overrides);
-          setSaveCount((n) => n + 1);
-        } catch (err) {
-          // Keep what failed to save, unless a newer edit already replaced it.
-          pendingRef.current = { ...pending, ...pendingRef.current };
-          console.error('Failed to save caption edits', err);
-        } finally {
-          setSaving(false);
-        }
+      saveTimerRef.current = setTimeout(() => {
+        void flushPending();
       }, 600);
     },
-    [uploadId, clip.id],
+    [flushPending],
   );
 
   // Debounced post-caption save — separate timer from segmentEdits so a fast
@@ -482,27 +506,67 @@ export default function ClipEditorModal({
   // saved fixes, so take them back from it (an empty PATCH returns the clip) and
   // drop any fix still waiting to be saved against the old list. The captions
   // are fetched again through trimCount.
+  const handleTrimStart = useCallback(() => {
+    setTrimRunningClip(clip.id);
+  }, [clip.id]);
+  // The job did not start or failed: nothing changed, so the old list is still right.
+  const handleTrimFailed = useCallback(() => {
+    setTrimRunningClip(null);
+  }, []);
+  const readBackSavedFixes = useCallback(
+    (count: number) => {
+      setReadBackFailed(false);
+      api.clips
+        .updateClip(uploadId, clip.id, {})
+        .then((r) => {
+          if (count !== trimCountRef.current) return;
+          const saved = r?.data?.clip?.captionConfig?.segmentOverrides ?? [];
+          setSavedOverrides(saved);
+          setSegmentEdits(new Map(saved.map((o) => [o.index, o.text])));
+          setReadBackCount(count);
+        })
+        .catch(() => {
+          if (count === trimCountRef.current) setReadBackFailed(true);
+        });
+    },
+    [uploadId, clip.id],
+  );
   const handleTrimApplied = useCallback(
     (media: { url: string; thumbnailUrl: string | null }, bounds: { startTime: number; endTime: number }) => {
       setTrimOverride({ media, startTime: bounds.startTime, endTime: bounds.endTime });
       pendingRef.current = { ...pendingRef.current, overrides: undefined };
-      setTrimCount((n) => n + 1);
-      api.clips
-        .updateClip(uploadId, clip.id, {})
-        .then((r) => {
-          const saved = r?.data?.clip?.captionConfig?.segmentOverrides ?? [];
-          setSavedOverrides(saved);
-          setSegmentEdits(new Map(saved.map((o) => [o.index, o.text])));
-        })
-        .catch(() => {});
+      const count = trimCountRef.current + 1;
+      trimCountRef.current = count;
+      setTrimCount(count);
+      setTrimRunningClip(null);
+      readBackSavedFixes(count);
     },
-    [uploadId, clip.id],
+    [readBackSavedFixes],
   );
+  // Retry whichever half of the reload failed; the typo list stays locked until both land.
+  const retryTrimReload = useCallback(() => {
+    if (readBackFailed) readBackSavedFixes(trimCountRef.current);
+    if (capsFailed) {
+      setCapsFor(null);
+      setReloadNonce((n) => n + 1);
+    }
+  }, [readBackFailed, capsFailed, readBackSavedFixes]);
 
-  // Flush pending debounced saves on unmount so a quick close doesn't lose edits.
+  // Closing sends what is still waiting, so a quick close does not lose edits.
+  const handleClose = useCallback(() => {
+    void flushPending();
+    onClose();
+  }, [flushPending, onClose]);
+
+  // Unmounting without a close (parent drops the modal) flushes too; after a
+  // close the pending set is already empty, so nothing is sent twice.
+  const flushRef = useRef(flushPending);
+  useEffect(() => {
+    flushRef.current = flushPending;
+  }, [flushPending]);
   useEffect(() => {
     return () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      void flushRef.current();
       if (captionSaveTimerRef.current) clearTimeout(captionSaveTimerRef.current);
     };
   }, []);
@@ -511,15 +575,15 @@ export default function ClipEditorModal({
   useEffect(() => {
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') handleClose();
     };
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, [open, onClose]);
+  }, [open, handleClose]);
 
   // Backdrop click
   const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.target === backdropRef.current) onClose();
+    if (e.target === backdropRef.current) handleClose();
   };
 
   if (!open) return null;
@@ -580,6 +644,8 @@ export default function ClipEditorModal({
                 isTrimmed={trimOverride ? true : !!clip.isTrimmed}
                 trimStatus={clip.trimStatus ?? 'idle'}
                 videoRef={trimVideoElRef}
+                onTrimStart={handleTrimStart}
+                onTrimFailed={handleTrimFailed}
                 onTrimApplied={handleTrimApplied}
               />
               )}
@@ -608,7 +674,7 @@ export default function ClipEditorModal({
               </div>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleClose}
                 className="rounded-lg p-1.5 text-muted-foreground hover:bg-background hover:text-foreground transition-colors shrink-0"
                 aria-label="Close"
               >
@@ -742,6 +808,14 @@ export default function ClipEditorModal({
                     </span>
                   )}
                 </h3>
+                {typoReloadError && (
+                  <div role="alert" className="flex items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-foreground">
+                    <span>Could not reload the captions after the trim. Text fixes stay off until they load.</span>
+                    <button type="button" onClick={retryTrimReload} className="shrink-0 font-medium underline">
+                      Retry
+                    </button>
+                  </div>
+                )}
                 <div data-tour="clip-editor-transcript" className="max-h-[200px] overflow-y-auto rounded-lg bg-background/50 border border-border p-3 space-y-1.5">
                   {captionSegments.map((seg, i) => {
                     const isEdited = segmentEdits.has(i);
