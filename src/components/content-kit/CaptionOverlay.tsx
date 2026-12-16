@@ -274,8 +274,11 @@ export function CaptionOverlay({
       // positions in the outer 5-15% strip force wrap windows < ~250px
       // wide where text degenerates into 1-2 word lines. The tighter
       // range keeps rendered output legible at any user-chosen position.
-      const newX = Math.min(0.85, Math.max(0.15, dragStartRef.current.startPos.x + deltaX / rect.width));
-      const newY = Math.min(0.85, Math.max(0.15, dragStartRef.current.startPos.y + deltaY / rect.height));
+      // The range always includes where the drag started: a caption drawn
+      // outside it (top or split-bottom presets) must not jump on the first move.
+      const { startPos } = dragStartRef.current;
+      const newX = Math.min(Math.max(0.85, startPos.x), Math.max(Math.min(0.15, startPos.x), startPos.x + deltaX / rect.width));
+      const newY = Math.min(Math.max(0.85, startPos.y), Math.max(Math.min(0.15, startPos.y), startPos.y + deltaY / rect.height));
       onPositionChange({ x: newX, y: newY });
     },
     [containerRef, onPositionChange],
