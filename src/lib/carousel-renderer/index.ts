@@ -38,7 +38,7 @@ import {
 import { registerCarouselFonts } from './fonts';
 import { SlideConfig, getDimensions } from './types';
 
-export type { SlideConfig, DesignSystem, AspectRatio, TemplateType, StructuredFields } from './types';
+export type { SlideConfig, DesignSystem, AspectRatio, TemplateType, StructuredFields, SecondLineSize } from './types';
 export { BRANDED_OVERLAY_PRESET, QUOTE_CARD_PRESET, STATS_CARD_PRESET, getDimensions } from './types';
 
 /**

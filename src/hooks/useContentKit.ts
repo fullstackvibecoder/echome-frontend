@@ -175,8 +175,13 @@ export function useContentKitDetail(options: UseContentKitDetailOptions): UseCon
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const retryCountRef = useRef(0);
+  // Only the newest fetch may write state, so a slow older refresh cannot
+  // overwrite a newer one (the editor reads the carousel's saved size from here).
+  const fetchSeqRef = useRef(0);
 
   const fetchData = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
+    const latest = () => seq === fetchSeqRef.current;
     try {
       setLoading(true);
       setError(null);
@@ -219,6 +224,7 @@ export function useContentKitDetail(options: UseContentKitDetailOptions): UseCon
               inputType: kit.inputType || 'text',
             };
 
+            if (!latest()) return;
             setItem(unifiedItem);
             setDetail({
               clips,
@@ -270,6 +276,7 @@ export function useContentKitDetail(options: UseContentKitDetailOptions): UseCon
               inputType: data.request.inputType,
             };
 
+            if (!latest()) return;
             setItem(unifiedItem);
             setDetail({
               clips: data.clips || [],
@@ -299,6 +306,7 @@ export function useContentKitDetail(options: UseContentKitDetailOptions): UseCon
             const { upload, clips, contentKit } = response.data;
 
             const unifiedItem = transformVideoUpload(upload, contentKit, clips?.length || 0);
+            if (!latest()) return;
             setItem(unifiedItem);
 
             // Fetch carousel data separately — clips endpoint doesn't return it
@@ -316,6 +324,7 @@ export function useContentKitDetail(options: UseContentKitDetailOptions): UseCon
               }
             }
 
+            if (!latest()) return;
             setDetail({
               clips: clips || [],
               contentKit: contentKit || null,
@@ -332,9 +341,10 @@ export function useContentKitDetail(options: UseContentKitDetailOptions): UseCon
 
       throw new Error('Content not found');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load content');
+      // A newer request owns error and loading; a dropped older one must not touch them.
+      if (latest()) setError(err instanceof Error ? err.message : 'Failed to load content');
     } finally {
-      setLoading(false);
+      if (latest()) setLoading(false);
     }
   }, [id, sourceType]);
 

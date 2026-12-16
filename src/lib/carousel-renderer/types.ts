@@ -55,6 +55,33 @@ export interface StructuredFields {
   cta?: string;
 }
 
+/**
+ * Second line size: the smaller text under each headline (cover subtitle, body
+ * text, last-slide details), chosen per carousel. 'small' is the size every
+ * carousel had before the setting existed. Mirrors the backend
+ * carousel-templates.ts table.
+ */
+export const SECOND_LINE_SIZES = ['small', 'medium', 'large'] as const;
+export type SecondLineSize = (typeof SECOND_LINE_SIZES)[number];
+
+const SECOND_LINE_SCALE: Record<SecondLineSize, number> = {
+  small: 1,
+  medium: 1.15,
+  large: 1.3,
+};
+
+/** Maps null, undefined or an unknown value to 'small' (today's size). */
+export function parseSecondLineSize(value: unknown): SecondLineSize {
+  return typeof value === 'string' && (SECOND_LINE_SIZES as readonly string[]).includes(value)
+    ? (value as SecondLineSize)
+    : 'small';
+}
+
+/** Pixel size of a second-line text whose Small size is `base`. */
+export function secondLinePx(base: number, size?: SecondLineSize | null): number {
+  return Math.round(base * SECOND_LINE_SCALE[parseSecondLineSize(size)]);
+}
+
 export interface SlideConfig {
   templateType: TemplateType;
   text: string;
@@ -74,6 +101,8 @@ export interface SlideConfig {
    * red-span tokenizer picks it up. Cover and last slides only.
    */
   redKeyword?: string;
+  /** Size of the second line text. Unset means 'small'. */
+  secondLineSize?: SecondLineSize;
 }
 
 export const BRANDED_OVERLAY_PRESET: DesignSystem = {

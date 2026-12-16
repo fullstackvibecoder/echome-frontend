@@ -7,7 +7,7 @@
  * made in both files together.
  */
 
-import { SlideConfig } from './types';
+import { SlideConfig, secondLinePx } from './types';
 
 // Palette — locked. Mirror in backend canvas-stats-card-template.ts.
 const COLOR_BG = '#FAFAF7';
@@ -135,7 +135,7 @@ export function renderStatsCardCover(
   const statBlockHeight = statLines.length * statLineHeight;
 
   const accentGap = 56;
-  const subtitleSize = 28;
+  const subtitleSize = secondLinePx(28, config.secondLineSize);
   const subtitleLineHeight = subtitleSize * 1.4;
   const subtitleFont = `500 ${subtitleSize}px "Inter", "Noto Sans", sans-serif`;
   const subtitleLines = subtitleRaw ? wrapLines(ctx, subtitleRaw, contentWidth, subtitleFont) : [];
@@ -190,7 +190,7 @@ export function renderStatsCardBody(
   const statLines = wrapLines(ctx, statRaw, contentWidth, statFont);
   const statBlockHeight = statLines.length * statLineHeight;
 
-  const captionFontSize = 28;
+  const captionFontSize = secondLinePx(28, config.secondLineSize);
   const captionFont = `500 ${captionFontSize}px "Inter", "Noto Sans", sans-serif`;
   const captionLineHeight = captionFontSize * 1.5;
   const captionLines = captionRaw ? wrapLines(ctx, captionRaw, contentWidth, captionFont) : [];
