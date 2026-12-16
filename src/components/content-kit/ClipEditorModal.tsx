@@ -398,9 +398,12 @@ export default function ClipEditorModal({
   // A refused save (400 or 404) leaves the editor showing fixes the server does not have, so Post now
   // and Schedule stop on it (with this text) until the fixes save or are reseeded from the server.
   const refusedRef = useRef<string | null>(null);
+  // The clip whose lines the typo list was last seeded from: fixes typed since are on its lines.
+  const seededForRef = useRef<VideoClip>(clipProp);
   // Seeds the fixes list from a clip the server just gave us.
   const seedFixes = useCallback((fresh: VideoClip) => {
     const saved = fresh.captionConfig?.segmentOverrides ?? [];
+    seededForRef.current = fresh;
     refusedRef.current = null;
     setSavedOverrides(saved);
     setSegmentEdits(new Map(saved.map((o) => [o.index, o.text])));
@@ -650,9 +653,6 @@ export default function ClipEditorModal({
           if (info.status === 409 && info.code === 'CAPTION_CONFLICT' && info.freshClip) {
             const fresh = info.freshClip;
             const before = sentWith;
-            // What the editor holds as the answer comes: the trimmed clip already, when a trim landed
-            // here while this was out and was read back.
-            const held = liveRef.current;
             applyFresh(fresh);
             if (resent) {
               // Lost the race twice: show what the server has and say so.
@@ -666,9 +666,10 @@ export default function ClipEditorModal({
               return false;
             }
             resent = true;
-            if (trimStateDiffers(before, fresh) && trimCountRef.current !== sentTrimCount && !trimStateDiffers(held, fresh)) {
-              // That trim landed in this tab and the editor already shows its lines: only this request's
-              // fixes were made on the old ones. Drop those; what waits was typed on the new lines.
+            if (trimStateDiffers(before, fresh) && !trimStateDiffers(seededForRef.current, fresh)) {
+              // The typo list was last seeded from this trim state (a trim read back here), so what waits was
+              // typed on its lines. Only this request was made on the old ones, whether it went out before the
+              // landing or between the landing and the read-back: drop its fixes, keep what waits.
               const rest: PendingSave = { ...p };
               delete rest.overrides;
               if (p.overrides !== undefined) {
