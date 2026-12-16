@@ -285,9 +285,6 @@ function Host({ clip }: { clip: VideoClip }) {
 const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const listInputs = () => Array.from(document.querySelectorAll('[data-tour="clip-editor-transcript"] input')) as HTMLInputElement[];
 const inputFor = (line: string) => listInputs().find((i) => i.value === `line ${line}` || i.value.startsWith(`fix:${line}:`));
-const editorOpen = () => !!document.querySelector('[data-tour="clip-editor-transcript"]');
-/** The caption position the editor shows (the player's prop). */
-const shownPosition = () => posText(h.player?.captionPositionXY as XY | undefined);
 
 
 const cutOf = (n: number, start: number, end: number) => ({ n, start, end, removed: false, originalStart: start, originalEnd: end });
