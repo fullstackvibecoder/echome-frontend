@@ -151,7 +151,8 @@ describe('Download and close wait for a save already in flight', () => {
     fireEvent.click(dl());
     await sleep(30);
     await act(async () => { save.fail(); await new Promise((r) => setTimeout(r, 30)); });
-    expect(updateClip).toHaveBeenCalledTimes(2);
+    // the in-flight save, the export's send, then the one resend before it warns
+    expect(updateClip).toHaveBeenCalledTimes(3);
     expect(onExport).toHaveBeenCalledTimes(1);
     expect(toastWarning).toHaveBeenCalledTimes(1);
     expect(toastWarning.mock.calls[0][0]).toMatch(/last caption edit didn't save/i);
