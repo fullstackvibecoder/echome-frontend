@@ -10,11 +10,13 @@
  * Data comes from the /social-posting/calendar response — no additional fetch
  * on click (the backend already returns content_full + media_urls per event).
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api-client';
+import type { PlatformSync } from '@/lib/api-client';
 import { toast } from 'sonner';
-import { extractErrorMessage } from '@/lib/error-utils';
+import { extractError, extractErrorMessage } from '@/lib/error-utils';
+import { noteToCopy, FAILED_COPY, TOO_LATE_COPY, UPDATED_COPY } from './scheduled-sync-copy';
 import {
   X, CheckCircle, AlertTriangle, Clock, RefreshCw, ExternalLink, Sparkles,
   Loader2,
@@ -45,6 +47,10 @@ export interface FanoutEventForPreview {
     posted_at?: string;
     platform_post_url?: string;
     error_message?: string;
+    /** Edit-following state for this row (absent when the server does not track it). */
+    sync?: PlatformSync;
+    /** ISO time. Present only on a held failed row: Retry is refused until then. */
+    held_until?: string;
   }>;
   aggregate_status: string;
   ai_suggested: boolean;
@@ -59,6 +65,16 @@ interface Props {
 
 export function EventPreviewModal({ event, onClose, onChanged }: Props) {
   const [busyPostId, setBusyPostId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Held rows flip from "retry after" to a working Retry on their own.
+  const hasHeld = !!event?.platforms.some((p) => p.status === 'failed' && p.held_until);
+  useEffect(() => {
+    if (!hasHeld) return;
+    setNowMs(Date.now());
+    const t = setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, [hasHeld]);
 
   if (!event) return null;
 
@@ -75,7 +91,9 @@ export function EventPreviewModal({ event, onClose, onChanged }: Props) {
       toast.success('Retrying post');
       onChanged();
     } catch (e: unknown) {
+      // A held row's refusal is a 409 whose error is the held text: show it as written.
       toast.error(extractErrorMessage(e, 'Retry failed'));
+      if (extractError(e).status === 409) onChanged();
     } finally {
       setBusyPostId(null);
     }
@@ -110,10 +128,25 @@ export function EventPreviewModal({ event, onClose, onChanged }: Props) {
     if (!ok) return;
     setBusyPostId('__all__');
     try {
-      await Promise.allSettled(toDismiss.map((p) => api.socialPosting.cancelPost(p.post_id)));
-      toast.success('Event dismissed');
-      onChanged();
-      onClose();
+      const results = await Promise.allSettled(toDismiss.map((p) => api.socialPosting.cancelPost(p.post_id)));
+      const failed = toDismiss.filter((_, i) => {
+        const r = results[i];
+        return r.status === 'rejected' || r.value?.success === false;
+      });
+      if (failed.length === 0) {
+        toast.success('Event dismissed');
+        onChanged();
+        onClose();
+      } else {
+        const names = failed.map((p) => platformLabel(p.platform)).join(', ');
+        toast.error(
+          failed.length === toDismiss.length
+            ? `We couldn't dismiss this event (${names}). Try again in a minute.`
+            : `Dismissed some platforms, but not ${names}. Try ${failed.length === 1 ? 'that one' : 'those'} again in a minute.`,
+        );
+        // Refresh the calendar for whatever did go through, but keep the card open.
+        if (failed.length < toDismiss.length) onChanged();
+      }
     } catch (e: unknown) {
       toast.error(extractErrorMessage(e, 'Dismiss failed'));
     } finally {
@@ -203,6 +236,7 @@ export function EventPreviewModal({ event, onClose, onChanged }: Props) {
                     {Icon && <Icon className="w-4 h-4 text-muted-foreground" />}
                     <span className="capitalize text-foreground font-medium">{p.platform.replace('_', ' ')}</span>
                     <StatusBadge status={p.status} />
+                    <SyncBadge sync={p.sync} status={p.status} />
                     <span className="text-muted-foreground ml-auto">{formatDateTime(p.scheduled_at)}</span>
 
                     {p.status === 'posted' && p.platform_post_url && (
@@ -217,28 +251,37 @@ export function EventPreviewModal({ event, onClose, onChanged }: Props) {
                       </a>
                     )}
 
-                    {p.status === 'failed' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleRetry(p.post_id)}
-                          disabled={isBusy}
-                          className="text-[11px] text-red-500 underline disabled:opacity-50"
-                          title={p.error_message || 'Retry this post'}
-                        >
-                          retry
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleCancel(p.post_id)}
-                          disabled={isBusy}
-                          className="text-[11px] text-muted-foreground hover:text-red-500 disabled:opacity-30"
-                          title="Dismiss this failure (hide from calendar, keeps audit row)"
-                        >
-                          dismiss
-                        </button>
-                      </>
-                    )}
+                    {p.status === 'failed' && (() => {
+                      const heldUntilMs = p.held_until ? Date.parse(p.held_until) : NaN;
+                      const holding = Number.isFinite(heldUntilMs) && nowMs < heldUntilMs;
+                      return (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleRetry(p.post_id)}
+                            disabled={isBusy || holding}
+                            className="text-[11px] text-red-500 underline disabled:opacity-50 disabled:no-underline"
+                            title={holding ? `You can retry after ${formatRetryTime(p.held_until as string)}` : (p.error_message || 'Retry this post')}
+                          >
+                            retry
+                          </button>
+                          {holding && (
+                            <span className="text-[10px] text-muted-foreground" data-testid="retry-after">
+                              You can retry after {formatRetryTime(p.held_until as string)}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleCancel(p.post_id)}
+                            disabled={isBusy}
+                            className="text-[11px] text-muted-foreground hover:text-red-500 disabled:opacity-30"
+                            title="Dismiss this failure (hide from calendar, keeps audit row)"
+                          >
+                            dismiss
+                          </button>
+                        </>
+                      );
+                    })()}
 
                     {p.status === 'posted' && (
                       <button
@@ -269,13 +312,32 @@ export function EventPreviewModal({ event, onClose, onChanged }: Props) {
             </div>
           </div>
 
-          {/* Error details if any platform failed */}
-          {event.platforms.some((p) => p.status === 'failed' && p.error_message) && (
+          {/* Error details if any platform failed. A held row carries its own message, shown per platform. */}
+          {event.platforms.some((p) => p.status === 'failed' && p.error_message && !p.held_until) && (
             <div className="text-xs text-red-500/90 bg-red-500/5 border border-red-500/20 rounded-lg px-3 py-2">
               <div className="font-medium mb-1">Error</div>
-              {event.platforms.find((p) => p.error_message)?.error_message}
+              {event.platforms.find((p) => p.error_message && !p.held_until)?.error_message}
             </div>
           )}
+          {event.platforms
+            .filter((p) => p.status === 'failed' && p.held_until && p.error_message)
+            .map((p) => (
+              <div key={`held-${p.post_id}`} className="text-xs text-amber-700 bg-amber-500/5 border border-amber-500/20 rounded-lg px-3 py-2" data-testid="held-message">
+                <div className="font-medium mb-1 capitalize">{platformLabel(p.platform)}</div>
+                {p.error_message}
+              </div>
+            ))}
+
+          {/* What happened to the edits made after scheduling */}
+          {event.platforms
+            .map((p) => ({ p, copy: syncNoteFor(p) }))
+            .filter((x): x is { p: (typeof event.platforms)[number]; copy: string } => !!x.copy)
+            .map(({ p, copy }) => (
+              <div key={`sync-${p.post_id}`} className="text-xs text-muted-foreground bg-muted/50 border border-border rounded-lg px-3 py-2" data-testid="sync-note">
+                <span className="font-medium text-foreground">{platformLabel(p.platform)}: </span>
+                {copy}
+              </div>
+            ))}
         </div>
       </div>
     </div>
@@ -306,6 +368,47 @@ function MediaThumb({ url }: { url: string }) {
       loading="lazy"
     />
   );
+}
+
+/** One line of our own words for a row's sync note, or null. */
+function syncNoteFor(p: FanoutEventForPreview['platforms'][number]): string | null {
+  const sync = p.sync;
+  if (!sync) return null;
+  if (sync.state === 'not_updated') return noteToCopy(sync.note) ?? FAILED_COPY;
+  if (sync.state === 'too_late') return noteToCopy(sync.note) ?? TOO_LATE_COPY;
+  const copy = noteToCopy(sync.note);
+  return copy === UPDATED_COPY ? null : copy;
+}
+
+function platformLabel(platform: string): string {
+  return platform.replace(/_/g, ' ');
+}
+
+function SyncBadge({ sync, status }: { sync?: PlatformSync; status: string }) {
+  if (!sync || !sync.state) return null;
+  if (status !== 'scheduled' && status !== 'pending_finalize' && status !== 'failed') return null;
+  const config: Record<string, { label: string; color: string }> = {
+    updated: { label: 'Updated', color: 'text-green-600 bg-green-500/10' },
+    updating: { label: 'Updating', color: 'text-blue-500 bg-blue-500/10' },
+    not_updated: { label: 'Not updated', color: 'text-amber-600 bg-amber-500/10' },
+    too_late: { label: 'Not updated', color: 'text-amber-600 bg-amber-500/10' },
+  };
+  const c = config[sync.state];
+  if (!c) return null;
+  return (
+    <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] ${c.color}`} data-testid="sync-badge">
+      {c.label}
+    </span>
+  );
+}
+
+/** "3:30 PM" today, or "Fri, Dec 18, 3:30 PM", in the user's own time zone. */
+function formatRetryTime(iso: string): string {
+  const d = new Date(iso);
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return sameDay
+    ? d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+    : d.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
 function StatusBadge({ status }: { status: string }) {
