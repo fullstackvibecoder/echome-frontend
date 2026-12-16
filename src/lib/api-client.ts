@@ -2509,7 +2509,7 @@ export const api = {
      * absolute source-time seconds (same units as the clip's startTime/endTime).
      * Returns 202 while the job runs in the background; poll getTrimStatus.
      */
-    trim: async (uploadId: string, clipId: string, body: { startTime: number; endTime: number }) => {
+    trim: async (uploadId: string, clipId: string, body: ClipTrimBody) => {
       const response = await apiClient.post(`/clips/${uploadId}/clips/${clipId}/trim`, body);
       return response.data as {
         success: boolean;
@@ -2527,8 +2527,11 @@ export const api = {
     },
 
     /** Poll while a trim/reset job runs; also returns the current bounds and delivery media. */
-    getTrimStatus: async (uploadId: string, clipId: string) => {
-      const response = await apiClient.get(`/clips/${uploadId}/clips/${clipId}/trim`);
+    getTrimStatus: async (uploadId: string, clipId: string, options?: { includeTimeline?: boolean }) => {
+      // `include=timeline` adds the words of each original cut (heavy: only the cut editor asks).
+      const response = await apiClient.get(`/clips/${uploadId}/clips/${clipId}/trim`, {
+        params: options?.includeTimeline ? { include: 'timeline' } : undefined,
+      });
       return response.data as {
         success: boolean;
         data: ClipTrimStatus;
@@ -5216,6 +5219,25 @@ export interface ClipExport {
   fileSizeBytes?: number;
 }
 
+/**
+ * Body of POST .../trim: a window for a one-cut clip, or `cuts` (one entry per
+ * cut of the master, in order) for a clip joined from several cuts. A cut is
+ * kept with its new source bounds, or removed.
+ */
+export type ClipTrimBody =
+  | { startTime: number; endTime: number }
+  | { cuts: Array<{ start: number; end: number } | { removed: true }> };
+
+/** One cut of the clip's master, as GET .../trim lists it. `n` starts at 1. */
+export interface ClipTrimCut {
+  n: number;
+  start: number;
+  end: number;
+  removed: boolean;
+  originalStart: number;
+  originalEnd: number;
+}
+
 /** Response shape for GET /clips/:uploadId/clips/:clipId/trim. */
 export interface ClipTrimStatus {
   trimStatus: 'idle' | 'processing' | 'failed';
@@ -5228,6 +5250,13 @@ export interface ClipTrimStatus {
   isTrimmed: boolean;
   trimNotes: string[] | null;
   media: { url: string; thumbnailUrl: string | null };
+  /** One entry per master cut. Absent on servers without per-cut trim. */
+  cuts?: ClipTrimCut[];
+  captionRev?: number;
+  /** Per-cut trim is on for this user. Absent or false: no cuts editor. */
+  rangeTrim?: boolean;
+  /** Only with `includeTimeline`: the upload's words inside each original cut. */
+  timeline?: { cuts: Array<{ n: number; words: Array<{ word: string; start: number; end: number }> }> };
 }
 
 export interface BlogSeo {
