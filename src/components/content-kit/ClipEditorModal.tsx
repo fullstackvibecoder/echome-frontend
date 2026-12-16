@@ -26,6 +26,7 @@ import type { CaptionSegment } from '@/lib/caption-parser';
 import { pageSettingsMatch, type CaptionPageSettings, type CaptionPagesByStyle } from '@/lib/caption-geometry';
 import { PostCaptionBlock } from './PostCaptionBlock';
 import { VisualPostActions } from './VisualPostActions';
+import { postStoppedError } from './postStopped';
 import { youtubeShortBlockReason } from '@/components/scheduling/youtube-short-eligibility';
 import { ClipEditorTour } from '@/components/tour/tours/clip-editor';
 
@@ -347,6 +348,12 @@ export default function ClipEditorModal({
     });
     return out;
   }, [originalSegments, originalIdx, captionSegments, segmentEdits]);
+  /** A typo line seeks in clip seconds, but the cuts panel plays the master: skip the jump then. */
+  const seekToLine = (time: number, opts?: { play?: boolean }) => {
+    if (cutsOpen) return;
+    if (opts) playerRef.current?.seekTo(time, opts);
+    else playerRef.current?.seekTo(time);
+  };
   /** Where a typo line seeks the player: its own start, or on the original timeline in that view. */
   const seekTimeFor = (i: number, fallback: number) => {
     const j = originalIdx?.[i];
@@ -518,6 +525,10 @@ export default function ClipEditorModal({
   // "Not saved, retrying..." then "Not saved" with a Retry button.
   const [saveState, setSaveState] = useState<'ok' | 'retrying' | 'failed'>('ok');
   const attemptsRef = useRef(0);
+  // Set when a save run told the user what happened (a toast), or dropped typo fixes. Post now and
+  // Schedule read them to stop without adding a second message. Reset at the start of each post wait.
+  const saveReportedRef = useRef(false);
+  const saveDroppedFixesRef = useRef(false);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const failedRef = useRef(false);
   // False once the modal closed or unmounted: saves still run from refs then, but nothing shows.
@@ -582,6 +593,9 @@ export default function ClipEditorModal({
         syncBusy();
       };
       for (;;) {
+        // The trim state this request goes out with: a 409 is judged against it, not against
+        // whatever the editor holds when the answer comes back (a trim may have landed since).
+        const sentWith = liveRef.current;
         const payload: Parameters<typeof api.clips.updateClip>[2] = {};
         if (p.overrides !== undefined) payload.segmentOverrides = p.overrides;
         if (p.posXY !== undefined) payload.captionPositionXY = p.posXY;
@@ -600,13 +614,14 @@ export default function ClipEditorModal({
           const info = saveErrorInfo(err);
           if (info.status === 409 && info.code === 'CAPTION_CONFLICT' && info.freshClip) {
             const fresh = info.freshClip;
-            const before = liveRef.current;
+            const before = sentWith;
             applyFresh(fresh);
             if (resent) {
               // Lost the race twice: show what the server has and say so.
               seedFixes(fresh);
               seedPlacement(fresh);
               toast.warning('This clip changed while you were editing, so your last edit was not saved. The latest version is showing.');
+              saveReportedRef.current = true;
               endRun();
               return false;
             }
@@ -625,6 +640,8 @@ export default function ClipEditorModal({
               const { overrides, ...rest } = p;
               if (overrides !== undefined) {
                 toast.warning('This clip was trimmed, so your typo fixes were removed. Your caption position and size were kept.');
+                saveReportedRef.current = true;
+                saveDroppedFixesRef.current = true;
               }
               if (!hasPendingSave(rest)) {
                 endRun();
@@ -642,6 +659,7 @@ export default function ClipEditorModal({
                 ? 'That change could not be saved. Check the caption and try again.'
                 : "Your caption edits couldn't be saved.",
             );
+            saveReportedRef.current = true;
             endRun();
             return false;
           }
@@ -756,9 +774,20 @@ export default function ClipEditorModal({
   );
   /** Post now and Schedule read caption_config on the server: save what is waiting, retry once, else stop. */
   const saveBeforePost = useCallback(async () => {
+    saveReportedRef.current = false;
+    saveDroppedFixesRef.current = false;
+    // Something is still waiting: a pending save, one in flight, or a retry timer.
+    const stillWaiting = () => hasPendingSave(pendingRef.current) || !!inflightRef.current || !!retryTimerRef.current;
     let saved = await flushPending();
-    if (!saved) saved = await flushPending();
-    if (!saved) throw new Error("Your last caption edit didn't save, so nothing was posted. Try again.");
+    // Retry only while the edit can still go out. A save the server refused for good is gone: no point.
+    if (!saved && stillWaiting()) saved = await flushPending();
+    // Typo fixes dropped by a trim: the post waits so the captions can be looked at first.
+    // The save path's toast already said what happened, so this stop adds no message.
+    if (saveDroppedFixesRef.current) throw postStoppedError();
+    if (!saved) {
+      if (saveReportedRef.current) throw postStoppedError();
+      throw new Error("Your last caption edit didn't save, so nothing was posted. Try again.");
+    }
   }, [flushPending]);
   const persistEdits = useCallback(
     (patch: PendingSave) => {
@@ -1279,7 +1308,7 @@ export default function ClipEditorModal({
                       <div key={i} className="flex gap-2 text-xs items-center">
                         <button
                           type="button"
-                          onClick={() => playerRef.current?.seekTo(seekTimeFor(i, seg.start), { play: true })}
+                          onClick={() => seekToLine(seekTimeFor(i, seg.start), { play: true })}
                           className="text-muted-foreground hover:text-foreground font-mono shrink-0 w-12 text-right tabular-nums cursor-pointer transition-colors"
                           title="Jump to this moment in the preview"
                         >
@@ -1293,8 +1322,8 @@ export default function ClipEditorModal({
                             value={seg.text}
                             onChange={(e) => handleSegmentTextChange(i, e.target.value)}
                             disabled={typoListStale}
-                            onFocus={() => playerRef.current?.seekTo(seekTimeFor(i, seg.start))}
-                            onClick={() => playerRef.current?.seekTo(seekTimeFor(i, seg.start))}
+                            onFocus={() => seekToLine(seekTimeFor(i, seg.start))}
+                            onClick={() => seekToLine(seekTimeFor(i, seg.start))}
                             className={`flex-1 bg-transparent border-b border-transparent hover:border-border focus:border-primary-interactive focus:outline-none text-foreground/90 transition-colors px-1 py-0.5 ${
                               isEdited ? 'text-accent' : ''
                             }`}
