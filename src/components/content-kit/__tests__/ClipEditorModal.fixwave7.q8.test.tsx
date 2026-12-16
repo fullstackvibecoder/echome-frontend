@@ -269,6 +269,15 @@ describe('F-Q8: vouch only for a request sent with a rev the server confirmed', 
     expect(r.outcome).toBe('posted');
   });
 
+  it('a lost drag answer the server never took, whose retry it answered: the rev is sure again, and the fix is kept (M12)', async () => {
+    const r = await lostDragThenFix({ dragTaken: false, fixTaken: true, answerBetween: true });
+    // The retry was a plain save (not a 409), so only its answer makes the rev sure again.
+    expect(r.sentRev).toBe(4);
+    expect(r.server).toContain('2:Okay.');
+    expect(r.said).toEqual([]);
+    expect(r.outcome).toBe('posted');
+  });
+
   it('Q1 still kept: a fix taken before the trim, its answer lost after the read-back, no earlier loss', async () => {
     const r = await run({ saved: [], type: [[2, 'Okay.']], taken: true, withPost: true });
     expect(r.server).toContain('2:Okay.');

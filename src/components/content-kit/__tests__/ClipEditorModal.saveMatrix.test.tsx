@@ -9,12 +9,14 @@
 //   (c) Post now or Schedule never goes out while an edit is unsaved or was lost, and a stopped post
 //       says so in exactly one message that says nothing was posted and names its cause (never the
 //       generic fallback); a post with nothing lost or refused (no event, one network blip, or one
-//       rev-only 409) goes out, exactly once;
+//       rev-only 409) goes out, exactly once; and what goes out carries the video of the cut the
+//       server has at that moment, never the one from before a trim (fix wave 8);
 //   (d) the save chip ends true: never "retrying" with nothing to retry, and its Retry saves;
 //   (e) nothing typed after a reseed is dropped;
 //   (f) one tell per trim job (invariant A): for each job the cut panel told the editor started, the
 //       editor hears at most one outcome (applied or failed), and exactly one when the job ends in the
-//       cell, and the typo list stays locked while this tab's job runs.
+//       cell, and the typo list stays locked while this tab's job runs. An editor closed mid-job tells
+//       nothing more; the one opened after it tells that job's start and outcome, once each.
 // The cut panel is the real one: Apply in its open panel starts the job, its poll lands it, and the
 // re-read after a 409, Check again and a read while the start request is out are its own code.
 // A fake server holds the clip: the caption rev check (409 CAPTION_CONFLICT with the fresh clip), the
@@ -25,7 +27,7 @@
 // trim that comes with a post is checked to land inside that wait.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, act, fireEvent, screen } from '@testing-library/react';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 type Fix = { index: number; text: string };
 type XY = { x: number; y: number };
@@ -55,6 +57,10 @@ const h = vi.hoisted(() => ({
   snapshot: (() => []) as () => string[],
   chip: (() => 'ok') as () => 'ok' | 'retrying' | 'failed',
   waits: [] as Array<{ ok: boolean; start: number; end: number; server: string[]; chip: 'ok' | 'retrying' | 'failed' }>,
+  /** While set, the cut panel's next read for a new refreshKey is held (the staleRead column). */
+  holdReread: false,
+  holdNextRead: false,
+  lastRefreshKey: null as number | null,
 }));
 
 vi.mock('@/lib/api-client', () => ({
@@ -113,14 +119,19 @@ vi.mock('../ClipCutTrimControls', async (importOriginal) => {
   const tell = (kind: 'start' | 'applied' | 'failed') => h.tells.push({ kind, seq: ++h.seq });
   return {
     ...real,
-    ClipCutTrimControls: (p: React.ComponentProps<typeof Real>) => (
-      <Real
-        {...p}
-        onTrimStart={() => { tell('start'); p.onTrimStart?.(); }}
-        onTrimFailed={() => { tell('failed'); p.onTrimFailed?.(); }}
-        onTrimApplied={(m, b) => { tell('applied'); p.onTrimApplied(m, b); }}
-      />
-    ),
+    ClipCutTrimControls: (p: React.ComponentProps<typeof Real>) => {
+      // A new refreshKey makes the panel read again, right after this render: hold that read when armed.
+      if (h.holdReread && h.lastRefreshKey !== null && p.refreshKey !== h.lastRefreshKey) h.holdNextRead = true;
+      h.lastRefreshKey = p.refreshKey;
+      return (
+        <Real
+          {...p}
+          onTrimStart={() => { tell('start'); p.onTrimStart?.(); }}
+          onTrimFailed={() => { tell('failed'); p.onTrimFailed?.(); }}
+          onTrimApplied={(m, b) => { tell('applied'); p.onTrimApplied(m, b); }}
+        />
+      );
+    },
   };
 });
 vi.mock('../ClipCleanBanner', () => ({ ClipCleanBanner: () => null }));
@@ -206,6 +217,8 @@ function clipOf(): VideoClip {
       : {}),
   } as unknown as VideoClip;
 }
+/** The video a post of the clip must carry: the server's cut (trimmedUrl, else the master). */
+const serverMedia = () => (srv.trims > 0 ? `https://x/trim${srv.trims}.mp4` : 'https://x/master.mp4');
 const statusError = (status: number, code: string, clip?: VideoClip) => ({
   response: { status, data: { success: false, error: { code, message: 'x' }, ...(clip ? { data: { clip } } : {}) } },
 });
@@ -243,9 +256,12 @@ function serve(body: Body): Reply {
   if (captionKeys) srv.rev += 1;
   return { ok: true, value: { data: { clip: clipOf() } } };
 }
-/** The trim job, as GET .../trim reads it. A start request claims it (held while `hold`, until released). */
+/**
+ * The trim job, as GET .../trim reads it. A start request claims it (held while `hold`, until released;
+ * with `lose`, claimed and then its answer lost on the network).
+ */
 type JobState = 'idle' | 'processing' | 'failed';
-const job = { state: 'idle' as JobState, hold: false, claims: [] as Array<() => void> };
+const job = { state: 'idle' as JobState, hold: false, lose: false, claims: [] as Array<() => void> };
 /**
  * A trim job commits (this tab's or another's): saved fixes move to their line's new index (a fix on a
  * removed line goes), the rev moves once, and the job reads idle. A later trim renders the same lines again.
@@ -280,8 +296,10 @@ const wire = {
   calls: 0,
   /** Every PATCH with the moment its answer reached the editor (null while it is on the wire). */
   log: [] as Array<{ body: Body; answered: number | null }>,
-  wentOut: [] as Array<{ seq: number; server: string[] }>,
+  wentOut: [] as Array<{ seq: number; server: string[]; media: string[]; serverMedia: string }>,
 };
+/** Cut-panel reads held by the staleRead column, answered later with the state they read. */
+const statusHold = { held: [] as Array<() => void> };
 /** A slow read-back: GET clip held from the landing until the harness lets it go. It answers with the clip as it was asked for. */
 const readBack = { hold: false, held: [] as Array<() => void> };
 const chipNow = (): Chip => (screen.queryByText('Not saved') ? 'failed' : screen.queryByText(/retrying/i) ? 'retrying' : 'ok');
@@ -325,16 +343,28 @@ function installServer() {
     entry.answered = ++h.seq;
     return r.ok ? Promise.resolve(r.value) : Promise.reject(r.err);
   }) as Call;
-  h.trimStatus = async () => ({
-    data: {
-      trimStatus: job.state, trimError: job.state === 'failed' ? 'The render failed.' : null, trimNotes: null,
-      isTrimmed: srv.trims > 0, startTime: 10, endTime: 60, originalStartTime: 10, originalEndTime: 60, duration: 30,
-      media: { url: srv.trims > 0 ? `https://x/trim${srv.trims}.mp4` : 'https://x/master.mp4', thumbnailUrl: null },
-      rangeTrim: true, captionRev: srv.rev,
-      cuts: [cutOf(1, 10, 20), cutOf(2, 30, 40, srv.trims > 0), cutOf(3, 50, 60)],
-    },
-  });
+  h.trimStatus = async (...a: unknown[]) => {
+    const answer = {
+      data: {
+        trimStatus: job.state, trimError: job.state === 'failed' ? 'The render failed.' : null, trimNotes: null,
+        isTrimmed: srv.trims > 0, startTime: 10, endTime: 60, originalStartTime: 10, originalEndTime: 60, duration: 30,
+        media: { url: serverMedia(), thumbnailUrl: null },
+        rangeTrim: true, captionRev: srv.rev,
+        cuts: [cutOf(1, 10, 20), cutOf(2, 30, 40, srv.trims > 0), cutOf(3, 50, 60)],
+      },
+    };
+    const opts = a[2] as { includeTimeline?: boolean } | undefined;
+    if (!opts?.includeTimeline && h.holdNextRead) {
+      h.holdNextRead = false;
+      return new Promise((res) => { statusHold.held.push(() => res(answer)); });
+    }
+    return answer;
+  };
   h.trimPost = () => {
+    if (job.lose) {
+      job.state = 'processing';
+      return Promise.reject(networkError());
+    }
     if (!job.hold) {
       job.state = 'processing';
       return Promise.resolve({ success: true });
@@ -346,8 +376,9 @@ function installServer() {
       });
     });
   };
-  h.goOut = (() => {
-    wire.wentOut.push({ seq: ++h.seq, server: h.snapshot() });
+  h.goOut = ((...a: unknown[]) => {
+    const req = a[0] as { media_urls?: string[] };
+    wire.wentOut.push({ seq: ++h.seq, server: h.snapshot(), media: req.media_urls ?? [], serverMedia: serverMedia() });
     return Promise.resolve({ success: true, data: { failures: [] } });
   }) as Call;
   h.snapshot = () => [...srv.overrides.map((o) => o.text), posText(srv.posXY)];
@@ -356,11 +387,26 @@ function installServer() {
 
 // ---- the editor ----
 
-/** Like the real parents: closing the editor unmounts it. */
+/** Like the real parents: closing the editor unmounts it; opening it again mounts a fresh one from their (stale) copy. */
+const host = { reopen: null as null | (() => void) };
 function Host({ clip }: { clip: VideoClip }) {
-  const [open, setOpen] = useState(true);
-  if (!open) return null;
-  return <ClipEditorModal open onClose={() => setOpen(false)} clip={clip} uploadId="u1" onExport={() => {}} instagramCaption="a caption" />;
+  const [s, setS] = useState({ open: true, n: 0 });
+  // The host stays mounted while the editor is closed, so this stays set.
+  useEffect(() => {
+    host.reopen = () => setS((x) => ({ open: true, n: x.n + 1 }));
+  }, []);
+  if (!s.open) return null;
+  return (
+    <ClipEditorModal
+      key={s.n}
+      open
+      onClose={() => setS((x) => ({ ...x, open: false }))}
+      clip={clip}
+      uploadId="u1"
+      onExport={() => {}}
+      instagramCaption="a caption"
+    />
+  );
 }
 const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const listInputs = () => Array.from(document.querySelectorAll('[data-tour="clip-editor-transcript"] input')) as HTMLInputElement[];
@@ -415,6 +461,14 @@ type Row = 'idle' | 'debounce' | 'inflight' | 'inflightWaiting' | 'retry' | 'fai
  *                     stays out (the server has not claimed it) while a save meets that trim's 409, so
  *                     the cut panel reads the cuts during the start request; then the server claims the
  *                     job, and it commits.
+ *   trimHere:lostStart  the server claims the job but the start's answer is lost on the network: the
+ *                     editor follows the job (the list stays locked) and it lands applied once it commits.
+ *   trimHere:reopen   the editor closes while this tab's job runs and opens again (a fresh editor from
+ *                     the parent's stale copy); the job lands in the new one. No post: a post waiting
+ *                     across a close is the close:* columns.
+ *   trimHere:staleRead  another tab's trim commits while this tab's job runs, and a save meets its 409,
+ *                     so the cut panel reads again; that read is held (it read "processing"). This tab's
+ *                     job then fails and lands; only then does the held read answer.
  *   trimElsewhere     a trim in another tab or MCP: the save meets a 409 whose clip was trimmed
  *   revOnly409        another tab saved: one 409, the lines did not move
  *   second409         another tab saved twice: the re-send meets a 409 too
@@ -440,6 +494,9 @@ type Event =
   | 'trimHere:gaveUp'
   | 'trimHere:gaveUp-failed'
   | 'trimHere:staleStart'
+  | 'trimHere:lostStart'
+  | 'trimHere:reopen'
+  | 'trimHere:staleRead'
   | 'trimElsewhere'
   | 'revOnly409'
   | 'second409'
@@ -482,12 +539,16 @@ function eventsFor(row: Row): Event[] {
   const capped = row === 'debounce' || row === 'retry' ? [] : CAPPED;
   // A position save carries no text, and the server clamps positions: it is never refused with a 400.
   const answers = row === 'position' ? ANSWERS.filter((e) => e !== 'refuse:400') : ANSWERS;
-  return ['none', ...trims, ...capped, 'trimHere:staleStart', ...answers, 'close:healthy', 'close:down', 'close:late'];
+  return [
+    'none', ...trims, ...capped, 'trimHere:staleStart', 'trimHere:lostStart', 'trimHere:reopen', 'trimHere:staleRead',
+    ...answers, 'close:healthy', 'close:down', 'close:late',
+  ];
 }
 
 /** Why a cell cannot happen, or null when it can. */
 function cannotHappen(row: Row, event: Event, post: Post): string | null {
   if (event === 'none' && post === 'none') return 'no column: nothing happens';
+  if (event === 'trimHere:reopen' && post !== 'none') return 'the column follows the job across a reopen; a post waiting across a close is the close:* columns';
   if (nothingPending(row)) {
     // A 409, a network failure or a refusal answers a request. With nothing pending there is none on
     // the wire, and the first edit afterwards makes this the debounce row (trimElsewhere, which needs
@@ -518,7 +579,9 @@ async function runCell(row: Row, event: Event, post: Post): Promise<string[]> {
   h.busy = 0;
   h.tells.length = 0;
   h.player = null;
-  Object.assign(job, { state: 'idle', hold: false, claims: [] });
+  Object.assign(job, { state: 'idle', hold: false, lose: false, claims: [] });
+  Object.assign(h, { holdReread: false, holdNextRead: false, lastRefreshKey: null });
+  statusHold.held.length = 0;
   resetCutsSessionForTests();
   installServer();
   const edits: Edit[] = [];
@@ -530,6 +593,8 @@ async function runCell(row: Row, event: Event, post: Post): Promise<string[]> {
   let landedAt: number | null = null;
   /** The first time the typo list was open while this tab's trim job ran (null: never). */
   let openWhileRunning: string | null = null;
+  /** When the editor was opened again after a close (trimHere:reopen; null: never). */
+  let reopenSeq: number | null = null;
   const checkLocked = (when: string) => {
     if (openWhileRunning === null && editorOpen() && !listLocked()) openWhileRunning = when;
   };
@@ -881,6 +946,59 @@ async function runCell(row: Row, event: Event, post: Post): Promise<string[]> {
       await trimLand();
       break;
     }
+    case 'trimHere:lostStart': {
+      // With a post, its own save is held on the wire, so the job lands inside the post's wait.
+      if (!onTheWire(row) && post !== 'none') wire.plans.push('hang');
+      await pressPost();
+      job.lose = true;
+      await trimStart();
+      job.lose = false;
+      await advance(2000);
+      checkLocked("after the start's answer was lost");
+      serverTrim();
+      await trimLand();
+      await type('zero', 'C', 'reseed');
+      await advance(650);
+      if (wire.hung.length) await answerHung('serve');
+      break;
+    }
+    case 'trimHere:reopen': {
+      await trimStart();
+      await advance(2000);
+      checkLocked('while the job ran');
+      fireEvent.click(screen.getByLabelText('Close'));
+      await advance(3000);
+      reopenSeq = ++h.seq;
+      await act(async () => { host.reopen!(); });
+      await advance(100);
+      checkLocked('after the editor opened again, while the job ran');
+      serverTrim();
+      await trimLand();
+      await type('zero', 'C', 'reseed');
+      await advance(650);
+      if (wire.hung.length) await answerHung('serve');
+      break;
+    }
+    case 'trimHere:staleRead': {
+      if (!onTheWire(row) && post !== 'none') wire.plans.push('hang');
+      await pressPost();
+      await trimStart();
+      // Another tab's trim commits; this tab's job keeps running.
+      serverTrim();
+      job.state = 'processing';
+      h.holdReread = true;
+      await meet409();
+      h.holdReread = false;
+      if (statusHold.held.length !== 1) problems.push(`harness: ${statusHold.held.length} re-reads held, want 1`);
+      job.state = 'failed';
+      await trimLand();
+      for (const answer of statusHold.held.splice(0)) await act(async () => { answer(); });
+      await advance(5000);
+      await type('zero', 'C', 'reseed');
+      await advance(650);
+      if (wire.hung.length) await answerHung('serve');
+      break;
+    }
     case 'trimElsewhere':
       serverTrim();
       if (row === 'idle') {
@@ -1040,6 +1158,9 @@ async function runCell(row: Row, event: Event, post: Post): Promise<string[]> {
         if (!out) problems.push('(c) the wait ended but nothing went out');
         const missing = out ? pre.filter((e) => !out.server.includes(e.text)) : [];
         if (missing.length) problems.push(`(c) went out while ${missing.map((e) => e.text).join(', ')} was unsaved or lost`);
+        if (out && out.media[0] !== out.serverMedia) {
+          problems.push(`(c) went out with ${out.media.join(', ') || 'no video'} while the server had ${out.serverMedia}`);
+        }
         if (stopSaid.length) problems.push('(c) said nothing was posted, but it posted');
       } else {
         if (wire.wentOut.length) problems.push('(c) stopped, yet it went out');
@@ -1051,7 +1172,7 @@ async function runCell(row: Row, event: Event, post: Post): Promise<string[]> {
       // The late and slow trims (and every trim in a row with nothing on the wire) land inside the wait.
       const landsInWait = event === 'trimHere' || event === 'trimHere:slow' || event === 'trimHere:slow-net' ||
         event === 'trimHere:409-late' || event === 'trimHere:net-late' || event.startsWith('trimHere:stale-') ||
-        event === 'trimHere:gaveUp' || event === 'trimHere:gaveUp-failed';
+        event === 'trimHere:gaveUp' || event === 'trimHere:gaveUp-failed' || event === 'trimHere:lostStart';
       if (landsInWait && !(landedAt !== null && landedAt > wait.start && landedAt < wait.end)) {
         problems.push('harness: the trim did not land inside the post\'s wait');
       }
@@ -1063,7 +1184,13 @@ async function runCell(row: Row, event: Event, post: Post): Promise<string[]> {
 
   // ---- (f): one tell per trim job, and the typo list locked while this tab's job ran ----
   let running = false;
+  let crossed = false;
   for (const t of h.tells) {
+    if (!crossed && reopenSeq !== null && t.seq > reopenSeq) {
+      // A fresh editor: the closed one's job is the new one's to tell.
+      crossed = true;
+      running = false;
+    }
     if (t.kind === 'start') {
       if (running) problems.push('(f) told a start twice with no outcome between');
       running = true;
@@ -1074,7 +1201,13 @@ async function runCell(row: Row, event: Event, post: Post): Promise<string[]> {
   }
   const told = h.tells.map((t) => t.kind).join(',');
   const startsHere = event.startsWith('trimHere');
-  const want = !startsHere ? '' : event === 'trimHere:gaveUp-failed' ? 'start,failed' : 'start,applied';
+  const want = !startsHere
+    ? ''
+    : event === 'trimHere:reopen'
+      ? 'start,start,applied'
+      : event === 'trimHere:gaveUp-failed' || event === 'trimHere:staleRead'
+        ? 'start,failed'
+        : 'start,applied';
   if (told !== want) problems.push(`(f) told [${told}], want [${want}]`);
   if (openWhileRunning) problems.push(`(f) the typo list was open ${openWhileRunning}`);
 
