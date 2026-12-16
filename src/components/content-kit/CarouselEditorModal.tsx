@@ -654,7 +654,11 @@ export default function CarouselEditorModal({
         // disagree (e.g. an insert whose write failed). Drop the response and
         // do NOT re-arm, or every bake would loop on the same mismatch.
         if (composed.length !== slidesRef.current.length) return;
-        if (rendersAtOtherSize(response.data.carousel)) return;
+        // Not folded, but the parent re-reads the server so a photo change still shows.
+        if (rendersAtOtherSize(response.data.carousel)) {
+          onCarouselUpdate();
+          return;
+        }
         setSlides((prev) => foldRenderedSlides(prev, composed));
         onCarouselUpdate();
       }

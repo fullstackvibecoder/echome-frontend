@@ -355,6 +355,31 @@ describe('second line size control', () => {
     expect(onUpdate).toHaveBeenCalled();
   });
 
+  it('a compose response dropped for another size still refreshes the carousel', async () => {
+    regenerateCarousel.mockResolvedValue({
+      success: true,
+      data: { carousel: { secondLineSize: 'small', slides: sizedSlides('stale') } },
+    });
+    const onUpdate = vi.fn();
+    render(
+      <CarouselEditorModal
+        open
+        onClose={() => {}}
+        slides={mk() as never}
+        contentKitId="kit1"
+        designPreset="branded-overlay"
+        onCarouselUpdate={onUpdate}
+        secondLineSize="large"
+      />,
+    );
+    fireEvent.change(screen.getByPlaceholderText('Main headline'), { target: { value: 'Typed' } });
+    await flush();
+    expect(regenerateCarousel).toHaveBeenCalled();
+    const thumb = screen.getByRole('button', { name: 'Slide 1' }).querySelector('img')!.getAttribute('src');
+    expect(thumb).not.toBe('https://x/1-stale.png');
+    expect(onUpdate).toHaveBeenCalled();
+  });
+
   it('a compose response rendered at a different size is dropped', async () => {
     regenerateCarousel.mockResolvedValue({
       success: true,
