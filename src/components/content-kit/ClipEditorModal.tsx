@@ -357,7 +357,10 @@ export default function ClipEditorModal({
   const hasSplitScreen = !!(clip as unknown as Record<string, unknown>).splitScreenUrl;
   const cleanedAvailable = !!clip.autoCleanApplied && !!clip.cleanedUrl;
   const masterSrc = clip.exports?.[0]?.url;
-  const videoSrc = (cutsOpen && masterSrc) || (pendingMedia?.url ?? selectClipVideoSrc(clip, viewMode, showOriginal));
+  // What the clip plays with the cuts panel closed. Posts and reminders always carry this,
+  // never the master that the preview shows while the cuts panel is open.
+  const clipVideoSrc = pendingMedia?.url ?? selectClipVideoSrc(clip, viewMode, showOriginal);
+  const videoSrc = (cutsOpen && masterSrc) || clipVideoSrc;
   // The player frame follows the clip's real shape, not a fixed 9:16 box.
   const aspectRatio = FORMAT_TO_ASPECT[clip.format] || '9:16';
   const youtubeDisabledReasons = (() => {
@@ -751,6 +754,12 @@ export default function ClipEditorModal({
     },
     [flushPending, onExport, clip.id, viewMode, captionStyle],
   );
+  /** Post now and Schedule read caption_config on the server: save what is waiting, retry once, else stop. */
+  const saveBeforePost = useCallback(async () => {
+    let saved = await flushPending();
+    if (!saved) saved = await flushPending();
+    if (!saved) throw new Error("Your last caption edit didn't save, so nothing was posted. Try again.");
+  }, [flushPending]);
   const persistEdits = useCallback(
     (patch: PendingSave) => {
       pendingRef.current = { ...pendingRef.current, ...patch };
@@ -1349,11 +1358,12 @@ export default function ClipEditorModal({
                 contentKitId={undefined}
                 sourceOutputId={`clip:${clip.id}`}
                 caption={postCaption.trim() || instagramCaption || ''}
-                mediaUrls={videoSrc ? [videoSrc] : []}
+                mediaUrls={clipVideoSrc ? [clipVideoSrc] : []}
                 outputKind="clip"
                 disabledReasons={youtubeDisabledReasons}
                 // The post burns captions from the saved caption_config: send a pending typo fix first.
-                beforeSubmit={() => flushPending()}
+                // A save that fails twice rejects, which stops the post and shows this message once.
+                beforeSubmit={saveBeforePost}
                 finalizationRecipe={{
                   kind: 'clip',
                   upload_id: uploadId,

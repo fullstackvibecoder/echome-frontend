@@ -208,13 +208,41 @@ describe('ClipCutTrimControls', () => {
     expect(screen.getByText('A clip needs at least one cut')).toBeInTheDocument();
   });
 
-  it('Bring back restores the original bounds', async () => {
+  it('Bring back on a pending removal restores the bounds the cut had just before Remove', async () => {
     await open();
     fireEvent.click(inCard(2, /Cut 2 start later/)!);
     fireEvent.click(inCard(2, /Remove cut 2/)!);
     fireEvent.click(inCard(2, /Bring back cut 2/)!);
+    expect(screen.getByTestId('cut-2-range')).toHaveTextContent('30.1 to 40.0');
+    fireEvent.click(apply());
+    await waitFor(() => expect(trim).toHaveBeenCalled());
+    expect(trim.mock.calls[0][2]).toEqual({ cuts: [{ start: 10, end: 20 }, { start: 30.1, end: 40 }, { start: 50, end: 60 }] });
+  });
+
+  it('Remove then Bring back on an untouched cut leaves nothing to apply', async () => {
+    await open();
+    fireEvent.click(inCard(2, /Remove cut 2/)!);
+    fireEvent.click(inCard(2, /Bring back cut 2/)!);
     expect(screen.getByTestId('cut-2-range')).toHaveTextContent('30.0 to 40.0');
     expect(apply()).toBeDisabled();
+  });
+
+  it('a tap in another cut is ignored while a first word is picked', async () => {
+    await open();
+    fireEvent.click(screen.getByText('two1')); // cut 1 start moves to 12.5, waiting for the last word
+    fireEvent.click(screen.getByText('three2')); // outside the cut being edited: ignored
+    expect(screen.getByTestId('cut-2-range')).toHaveTextContent('30.0 to 40.0');
+    expect(screen.getByTestId('cut-1-range')).toHaveTextContent('12.5 to 20.0');
+    fireEvent.click(screen.getByText('three1')); // still finishes cut 1
+    expect(screen.getByTestId('cut-1-range')).toHaveTextContent('12.5 to 17.0');
+  });
+
+  it('a first tap past the cut\'s current end never leaves the start after the end', async () => {
+    await open();
+    for (let i = 0; i < 40; i++) fireEvent.click(inCard(1, /Cut 1 end earlier/)!); // end 16.0
+    fireEvent.click(screen.getByText('four1')); // starts at 17.5, past the end
+    const [a, b] = (screen.getByTestId('cut-1-range').textContent ?? '').match(/[\d.]+/g)!.map(Number);
+    expect(b).toBeGreaterThan(a);
   });
 
   it('the removal notice shows before Apply, and the dropped-fix toast after', async () => {
@@ -232,7 +260,9 @@ describe('ClipCutTrimControls', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
     expect(toastWarning).toHaveBeenCalledWith('2 typo fixes were on the removed cut and were deleted.');
     // After: the cut stays listed as removed, with what happened said plainly.
-    expect(screen.getByText(/removed\. its captions and typo fixes were deleted/i)).toBeInTheDocument();
+    expect(
+      screen.getByText('Removed. Its typo fixes were deleted. Bring back restores the cut and its captions, not its typo fixes.'),
+    ).toBeInTheDocument();
   });
 
   it('a removed cut can be brought back, and says its typo fixes are not restored', async () => {

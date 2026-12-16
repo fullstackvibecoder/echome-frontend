@@ -231,28 +231,46 @@ export function ClipCutTrimControls({
       const words = timeline?.[c?.n] ?? [];
       const w = words[wordIndex];
       if (!c || !e || !w || e.removed || busy) return;
-      if (pick && pick.n === c.n && wordIndex >= pick.index) {
+      // A pick belongs to one cut: a tap in another cut waits until that pick is finished.
+      if (pick && pick.n !== c.n) return;
+      const min = minLength(c);
+      if (pick && wordIndex >= pick.index) {
         // Last word: keep from the first tapped word to the end of this one.
         const first = words[pick.index];
-        updateEdit(i, {
-          start: Math.max(first.start, c.originalStart),
-          end: Math.min(w.end, c.originalEnd),
-        });
+        const start = Math.max(first.start, c.originalStart);
+        const end = Math.min(w.end, c.originalEnd);
+        // The kept part must stay inside the cut and not shrink under the minimum.
+        if (end - start < min - 1e-6) return;
+        updateEdit(i, { start, end });
         setPick(null);
         return;
       }
       // First word (or an earlier word than the first: start the pick again).
-      updateEdit(i, { start: Math.max(w.start, c.originalStart) });
+      const start = Math.max(w.start, c.originalStart);
+      if (c.originalEnd - start < min - 1e-6) return;
+      // A start past the current end reopens the end to the cut's original end.
+      updateEdit(i, e.end - start < min - 1e-6 ? { start, end: c.originalEnd } : { start });
       setPick({ n: c.n, index: wordIndex });
     },
     [cuts, edits, timeline, pick, busy, updateEdit],
   );
 
-  const remove = useCallback((i: number) => updateEdit(i, { removed: true }), [updateEdit]);
+  const remove = useCallback(
+    (i: number) => {
+      // A half-finished pick on this cut must not block taps in the other cuts.
+      setPick((p) => (p && p.n === cuts[i]?.n ? null : p));
+      updateEdit(i, { removed: true });
+    },
+    [cuts, updateEdit],
+  );
   const bringBack = useCallback(
     (i: number) => {
       const c = cuts[i];
-      if (c) updateEdit(i, { start: c.originalStart, end: c.originalEnd, removed: false });
+      if (!c) return;
+      // A removal that is only pending keeps the bounds the cut had before Remove.
+      // A cut the server already removed has no bounds of its own: use the original ones.
+      if (c.removed) updateEdit(i, { start: c.originalStart, end: c.originalEnd, removed: false });
+      else updateEdit(i, { removed: false });
     },
     [cuts, updateEdit],
   );
@@ -405,7 +423,7 @@ export function ClipCutTrimControls({
               "This cut's captions and typo fixes go with it. Bring back or Reset restores the cut, not its typo fixes.";
           } else if (e.removed && c.removed) {
             notice =
-              'Removed. Its captions and typo fixes were deleted. Bring back restores the cut, not its typo fixes.';
+              'Removed. Its typo fixes were deleted. Bring back restores the cut and its captions, not its typo fixes.';
           } else if (!e.removed && c.removed) {
             notice = 'This cut comes back when you press Apply. Its typo fixes are not restored.';
           }
