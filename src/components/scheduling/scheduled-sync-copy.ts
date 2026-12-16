@@ -14,15 +14,11 @@ export const RESEND_REJECTED_COPY =
   'We took down the earlier version to post your change, but the platform did not accept the new one. Retry it from the calendar.';
 export const MEDIA_KEPT_COPY =
   "This post keeps the slide changes you made while scheduling, so slide edits here won't update it. Caption edits still do.";
-export const UPDATED_COPY = 'Scheduled post updated.';
 
-/** Codes the backend writes (A: too_late, update_failed, resend_rejected; B adds MEDIA_KEPT_SCHEDULE_EDITS). */
+/** Codes the backend writes (A: too_late, update_failed, resend_rejected; B adds MEDIA_KEPT_SCHEDULE_EDITS). Nothing else. */
 const CODE_COPY: Record<string, string> = {
   too_late: TOO_LATE_COPY,
-  already_sending: TOO_LATE_COPY,
-  updated: UPDATED_COPY,
   update_failed: FAILED_COPY,
-  failed: FAILED_COPY,
   resend_rejected: RESEND_REJECTED_COPY,
   media_kept_schedule_edits: MEDIA_KEPT_COPY,
 };
@@ -58,15 +54,26 @@ function clockTime(iso: string): string {
   return new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
 
+/** "2:41 PM" for today, "Tue, Dec 15 at 2:41 PM" for an earlier day. */
+function updatedAtText(iso: string, nowMs: number): string {
+  const d = new Date(iso);
+  if (d.toDateString() === new Date(nowMs).toDateString()) return `at ${clockTime(iso)}`;
+  const day = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  return `${day} at ${clockTime(iso)}`;
+}
+
 /**
  * The lines to show under an output for its linked scheduled posts. Pure, so it
  * is easy to test. Posts without `sync` (untracked, or an older server) say
  * nothing, and nothing here promises an update unless the server says the post
  * follows edits.
  */
-export function buildSyncLines(posts: SyncPostLike[]): SyncLine[] {
+export function buildSyncLines(posts: SyncPostLike[], nowMs: number = Date.now()): SyncLine[] {
   const lines: SyncLine[] = [];
-  const live = posts.filter((p) => p.sync && (p.status === 'scheduled' || p.status === 'pending_finalize' || p.status === 'failed'));
+  // A failed post only ever feeds the "not updated" lines: it never went out, so
+  // "already sending" or "updated" would be wrong for it.
+  const tracked = posts.filter((p) => p.sync && (p.status === 'scheduled' || p.status === 'pending_finalize' || p.status === 'failed'));
+  const live = tracked.filter((p) => p.status !== 'failed');
 
   const updating = live.filter((p) => p.sync!.state === 'updating' && p.sync!.follows_edits);
   if (updating.length > 0) {
@@ -83,7 +90,7 @@ export function buildSyncLines(posts: SyncPostLike[]): SyncLine[] {
     });
   }
 
-  const notUpdated = live.filter((p) => p.sync!.state === 'not_updated');
+  const notUpdated = tracked.filter((p) => p.sync!.state === 'not_updated');
   for (const text of unique(notUpdated.map((p) => noteToCopy(p.sync!.note) ?? FAILED_COPY))) {
     lines.push({ key: `not_updated:${text}`, tone: 'warn', text });
   }
@@ -93,13 +100,20 @@ export function buildSyncLines(posts: SyncPostLike[]): SyncLine[] {
     .map((p) => p.sync!.updated_at as string)
     .sort();
   if (updated.length > 0 && updating.length === 0) {
-    lines.push({ key: 'updated', tone: 'success', text: `Scheduled post updated at ${clockTime(updated[updated.length - 1])}.` });
+    lines.push({ key: 'updated', tone: 'success', text: `Scheduled post updated ${updatedAtText(updated[updated.length - 1], nowMs)}.` });
   }
 
   // A note on a row whose state line does not already say it (for example the
-  // "kept your schedule edits" note on a post that still follows captions).
+  // "kept your schedule edits" note on a post that still follows captions). Only
+  // while the post follows edits: with the switch off, "caption edits still do"
+  // would promise an update that will not come.
   const stateOwnsNote = (p: SyncPostLike) => p.sync!.state === 'too_late' || p.sync!.state === 'not_updated';
-  const extra = unique(live.filter((p) => !stateOwnsNote(p)).map((p) => noteToCopy(p.sync!.note)).filter((t): t is string => !!t && t !== UPDATED_COPY));
+  const extra = unique(
+    live
+      .filter((p) => !stateOwnsNote(p) && p.sync!.follows_edits)
+      .map((p) => noteToCopy(p.sync!.note))
+      .filter((t): t is string => !!t),
+  );
   for (const text of extra) lines.push({ key: `note:${text}`, tone: 'info', text });
 
   return lines;

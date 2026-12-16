@@ -16,8 +16,10 @@
 import { useState } from 'react';
 import { api } from '@/lib/api-client';
 import { toast } from 'sonner';
-import { extractErrorMessage } from '@/lib/error-utils';
+import { extractError, extractErrorMessage } from '@/lib/error-utils';
+import { isHolding, formatRetryTime, latestHold, useNowWhile, DISMISS_HELD_CODE } from './held-rows';
 import { X, AlertTriangle, Loader2 } from 'lucide-react';
+import { platformLabel } from '@/components/content-kit/fanout-failures';
 
 interface FailedEvent {
   fanout_id: string;
@@ -28,6 +30,8 @@ interface FailedEvent {
     status: string;
     scheduled_at: string;
     error_message?: string;
+    /** ISO time. Present only on a held failed row: it cannot be dismissed until then. */
+    held_until?: string;
   }>;
 }
 
@@ -37,20 +41,61 @@ interface Props {
   onDismissed: () => void;
 }
 
+/** What happened to a batch of dismissals, counted per platform row. */
+interface DismissTally {
+  dismissed: number;
+  /** Refused because the post may still go out (server code DISMISS_HELD_POST). */
+  held: number;
+  /** Failed for any other reason. */
+  failed: number;
+}
+
+function tallyDismissals(results: PromiseSettledResult<unknown>[]): DismissTally {
+  const tally: DismissTally = { dismissed: 0, held: 0, failed: 0 };
+  for (const r of results) {
+    if (r.status === 'fulfilled' && (r.value as { success?: boolean } | undefined)?.success !== false) tally.dismissed += 1;
+    else if (r.status === 'rejected' && extractError(r.reason).code === DISMISS_HELD_CODE) tally.held += 1;
+    else tally.failed += 1;
+  }
+  return tally;
+}
+
+const rows = (n: number) => `${n} post${n === 1 ? '' : 's'}`;
+
+function reportDismissals(t: DismissTally, heldLocally: number, allDone: string): boolean {
+  const held = t.held + heldLocally;
+  if (t.failed === 0 && held === 0) {
+    toast.success(allDone);
+    return true;
+  }
+  const parts: string[] = [];
+  if (t.dismissed > 0) parts.push(`Dismissed ${rows(t.dismissed)}.`);
+  if (held > 0) parts.push(`${held} held: ${held === 1 ? 'it' : 'they'} may still post, so you can dismiss ${held === 1 ? 'it' : 'them'} after the retry time.`);
+  if (t.failed > 0) parts.push(`We couldn't dismiss ${rows(t.failed)}. Try again in a minute.`);
+  const text = parts.join(' ');
+  if (t.dismissed > 0) toast.warning(text);
+  else toast.error(text);
+  return false;
+}
+
 export function FailedPostsPanel({ events, onClose, onDismissed }: Props) {
   const [busy, setBusy] = useState<string | null>(null);
+  const hasHeld = events.some((e) => e.platforms.some((p) => p.status === 'failed' && p.held_until));
+  const nowMs = useNowWhile(hasHeld);
 
   const dismissEvent = async (fanoutId: string) => {
     const target = events.find((e) => e.fanout_id === fanoutId);
     if (!target) return;
     const failedRows = target.platforms.filter((p) => p.status === 'failed');
+    const heldRows = failedRows.filter((p) => isHolding(p, nowMs));
+    const toCancel = failedRows.filter((p) => !isHolding(p, nowMs));
+    if (toCancel.length === 0) return;
     setBusy(fanoutId);
     try {
-      await Promise.allSettled(
-        failedRows.map((p) => api.socialPosting.cancelPost(p.post_id)),
-      );
-      toast.success('Dismissed');
-      onDismissed();
+      const results = await Promise.allSettled(toCancel.map((p) => api.socialPosting.cancelPost(p.post_id)));
+      const tally = tallyDismissals(results);
+      reportDismissals(tally, heldRows.length, 'Dismissed');
+      if (tally.dismissed > 0 || tally.held > 0) onDismissed();
     } catch (e: unknown) {
       toast.error(extractErrorMessage(e, 'Dismiss failed'));
     } finally {
@@ -67,12 +112,13 @@ export function FailedPostsPanel({ events, onClose, onDismissed }: Props) {
     setBusy('__all__');
     try {
       const allFailedRows = events.flatMap((e) => e.platforms.filter((p) => p.status === 'failed'));
-      await Promise.allSettled(
-        allFailedRows.map((p) => api.socialPosting.cancelPost(p.post_id)),
-      );
-      toast.success(`Dismissed ${events.length} event${events.length === 1 ? '' : 's'}`);
-      onDismissed();
-      onClose();
+      const heldRows = allFailedRows.filter((p) => isHolding(p, nowMs));
+      const toCancel = allFailedRows.filter((p) => !isHolding(p, nowMs));
+      const results = await Promise.allSettled(toCancel.map((p) => api.socialPosting.cancelPost(p.post_id)));
+      const tally = tallyDismissals(results);
+      const allDone = reportDismissals(tally, heldRows.length, `Dismissed ${events.length} event${events.length === 1 ? '' : 's'}`);
+      if (tally.dismissed > 0 || tally.held > 0) onDismissed();
+      if (allDone) onClose();
     } catch (e: unknown) {
       toast.error(extractErrorMessage(e, 'Dismiss-all failed'));
     } finally {
@@ -111,14 +157,18 @@ export function FailedPostsPanel({ events, onClose, onDismissed }: Props) {
                   e.platforms[0]?.scheduled_at ?? '',
                 );
                 const failedPlatforms = e.platforms.filter((p) => p.status === 'failed');
-                const firstError = failedPlatforms.find((p) => p.error_message)?.error_message;
+                const holdingRows = failedPlatforms.filter((p) => isHolding(p, nowMs));
+                const allHolding = failedPlatforms.length > 0 && holdingRows.length === failedPlatforms.length;
+                const hold = latestHold(failedPlatforms, nowMs);
+                // A held row's own text comes first: it says why the post may still go out.
+                const firstError = (holdingRows.find((p) => p.error_message) ?? failedPlatforms.find((p) => p.error_message))?.error_message;
                 const isBusy = busy === e.fanout_id || busy === '__all__';
                 return (
                   <li key={e.fanout_id} className="px-5 py-3 text-xs">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
                         <div className="text-muted-foreground text-[11px] mb-0.5">
-                          {formatShort(earliest)} · {failedPlatforms.map((p) => p.platform).join(', ')}
+                          {formatShort(earliest)} · {failedPlatforms.map((p) => platformLabel(p.platform)).join(', ')}
                         </div>
                         <div className="text-foreground line-clamp-2">
                           {e.content_preview || <span className="italic text-muted-foreground">No caption</span>}
@@ -130,7 +180,8 @@ export function FailedPostsPanel({ events, onClose, onDismissed }: Props) {
                       <button
                         type="button"
                         onClick={() => dismissEvent(e.fanout_id)}
-                        disabled={isBusy}
+                        disabled={isBusy || allHolding}
+                        title={allHolding && hold ? `You can dismiss this after ${formatRetryTime(hold)}` : undefined}
                         className="text-[11px] text-muted-foreground hover:text-red-500 disabled:opacity-30 px-2 py-1 rounded-md hover:bg-background flex-shrink-0"
                       >
                         {busy === e.fanout_id ? <Loader2 className="w-3 h-3 animate-spin" /> : 'Dismiss'}

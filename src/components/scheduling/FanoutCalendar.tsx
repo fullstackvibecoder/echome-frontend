@@ -15,6 +15,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api-client';
 import { extractErrorMessage } from '@/lib/error-utils';
+import { isHolding, formatRetryTime, useNowWhile } from './held-rows';
 import {
   Loader2, Calendar, CheckCircle, Clock, AlertTriangle, RefreshCw, Sparkles,
   Instagram, Linkedin, Facebook, AtSign,
@@ -44,6 +45,8 @@ interface FanoutPlatform {
   posted_at?: string;
   platform_post_url?: string;
   error_message?: string;
+  /** ISO time. Present only on a held failed row: Retry is refused until then. */
+  held_until?: string;
 }
 
 interface FanoutEvent {
@@ -71,6 +74,8 @@ export function FanoutCalendar() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [actingOnPost, setActingOnPost] = useState<string | null>(null);
+  const hasHeld = events.some((e) => e.platforms.some((p) => p.status === 'failed' && p.held_until));
+  const nowMs = useNowWhile(hasHeld);
 
   const load = async () => {
     try {
@@ -190,6 +195,7 @@ export function FanoutCalendar() {
               onRetry={handleRetry}
               onCancel={handleCancel}
               busyPostId={actingOnPost}
+              nowMs={nowMs}
             />
           ))}
         </div>
@@ -206,6 +212,7 @@ export function FanoutCalendar() {
               onRetry={handleRetry}
               onCancel={handleCancel}
               busyPostId={actingOnPost}
+              nowMs={nowMs}
             />
           ))}
           {past.length > 20 && (
@@ -222,11 +229,13 @@ function EventCard({
   onRetry,
   onCancel,
   busyPostId,
+  nowMs,
 }: {
   event: FanoutEvent;
   onRetry: (id: string) => void;
   onCancel: (id: string) => void;
   busyPostId: string | null;
+  nowMs: number;
 }) {
   const earliest = event.platforms.reduce((min, p) => (p.scheduled_at < min ? p.scheduled_at : min), event.platforms[0]?.scheduled_at);
 
@@ -270,6 +279,7 @@ function EventCard({
           const chipStyle = getStatusChipStyle(p.status);
           const isBusy = busyPostId === p.post_id;
           const showRetry = p.status === 'failed';
+          const holding = isHolding(p, nowMs);
           const showCancel = p.status === 'scheduled' || p.status === 'publishing';
 
           return (
@@ -285,9 +295,9 @@ function EventCard({
                 <button
                   type="button"
                   onClick={() => onRetry(p.post_id)}
-                  disabled={isBusy}
+                  disabled={isBusy || holding}
                   className="ml-1 underline hover:no-underline disabled:opacity-50"
-                  title="Retry this post"
+                  title={holding ? `You can retry after ${formatRetryTime(p.held_until as string)}` : 'Retry this post'}
                 >
                   retry
                 </button>
