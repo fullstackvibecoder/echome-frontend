@@ -1327,6 +1327,8 @@ export default function ClipEditorModal({
                 mediaUrls={videoSrc ? [videoSrc] : []}
                 outputKind="clip"
                 disabledReasons={youtubeDisabledReasons}
+                // The post burns captions from the saved caption_config: send a pending typo fix first.
+                beforeSubmit={() => flushPending()}
                 finalizationRecipe={{
                   kind: 'clip',
                   upload_id: uploadId,
