@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   BROLL_FRAME_HEIGHT,
-  BROLL_GLYPH_TOP_OFFSET_EM,
+  brollBaselineOffset,
   brollLayout,
   brollLook,
   defaultBRollPosition,
@@ -50,8 +50,8 @@ function renderBlock(text: string, style: string, scale: number, position: Overl
     lineHeight: cqh(layout.textHeight),
     textAlign: 'center',
     whiteSpace: 'pre',
-    // The export draws the glyphs higher in their box than CSS does.
-    transform: `translateY(${-BROLL_GLYPH_TOP_OFFSET_EM}em)`,
+    // Put the CSS baseline on the export baseline (one constant per block).
+    transform: `translateY(${cqh(brollBaselineOffset(style, layout))})`,
   };
   if (look.borderW > 0) {
     // The export draws borderW outside the glyph; a centred stroke needs twice that.
