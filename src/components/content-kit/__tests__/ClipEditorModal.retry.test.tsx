@@ -111,7 +111,7 @@ describe('caption save retry', () => {
     await advance(650);
     await advance(30000);
     expect(updateClip).toHaveBeenCalledTimes(1);
-    expect(toastError).toHaveBeenCalledWith('segmentOverrides: too long');
+    expect(toastError).toHaveBeenCalledWith('That change could not be saved. Check the caption and try again.');
     expect(screen.queryByText('Not saved, retrying...')).toBeNull();
     expect(isBusy()).toBe(false);
   });
