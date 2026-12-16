@@ -219,6 +219,15 @@ export function exceedsMaxTotal(segments: Array<{ text: string; duration: number
 
 export const MAX_TOTAL_MESSAGE = 'Reels can be up to 90 seconds. Shorten a segment.';
 
+/** Mirror of the BE BROLL_TEXT_MAX_CHARS. The API refuses longer text, it never clamps. */
+export const BROLL_TEXT_MAX_CHARS = 300;
+export const TEXT_TOO_LONG_MESSAGE = `Each text block can be up to ${BROLL_TEXT_MAX_CHARS} characters.`;
+
+/** True when a text block is over the cap the server accepts. */
+export function textTooLong(text: string): boolean {
+  return text.length > BROLL_TEXT_MAX_CHARS;
+}
+
 export interface BRollComposeEditorState {
   clipId: string;
   style: string;

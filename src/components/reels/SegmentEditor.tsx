@@ -6,10 +6,13 @@ import {
   SEGMENT_DURATION_DEFAULT,
   SEGMENT_DURATION_MAX,
   SEGMENT_DURATION_MIN,
+  BROLL_TEXT_MAX_CHARS,
   MAX_TOTAL_MESSAGE,
+  TEXT_TOO_LONG_MESSAGE,
   TOTAL_DURATION_MIN,
   clampSegmentDuration,
   exceedsMaxTotal,
+  textTooLong,
   totalDuration,
 } from './broll-style-table';
 
@@ -140,6 +143,7 @@ export default function SegmentEditor({
                     <input
                       type="text"
                       value={seg.text}
+                      maxLength={BROLL_TEXT_MAX_CHARS}
                       onChange={(e) => updateSegmentText(i, e.target.value)}
                       placeholder="A punchy phrase or sentence..."
                       className="bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground w-full pr-14"
@@ -169,6 +173,13 @@ export default function SegmentEditor({
                     </button>
                   )}
                 </div>
+                <p
+                  className={`pl-10 text-[11px] ${
+                    textTooLong(seg.text) ? 'text-red-400' : 'text-muted-foreground/50'
+                  }`}
+                >
+                  {seg.text.length} / {BROLL_TEXT_MAX_CHARS}
+                </p>
               </div>
             );
           })}
@@ -176,6 +187,11 @@ export default function SegmentEditor({
           <p className="text-[11px] text-muted-foreground" data-testid="total-length">
             Total length: {formatSeconds(Math.max(TOTAL_DURATION_MIN, totalDuration(segments)))}s
           </p>
+          {segments.some((s) => textTooLong(s.text)) && (
+            <p className="text-[12px] text-red-400" role="alert" data-testid="text-too-long">
+              {TEXT_TOO_LONG_MESSAGE}
+            </p>
+          )}
           {exceedsMaxTotal(segments) && (
             <p className="text-[12px] text-red-400" role="alert" data-testid="total-too-long">
               {MAX_TOTAL_MESSAGE}
@@ -199,6 +215,7 @@ export default function SegmentEditor({
             <textarea
               rows={2}
               value={singleBlockText}
+              maxLength={BROLL_TEXT_MAX_CHARS}
               onChange={(e) => onSingleBlockTextChange(e.target.value)}
               placeholder="One complete idea. 8-15 words."
               className="bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground w-full resize-none"
@@ -211,6 +228,18 @@ export default function SegmentEditor({
               {singleWc} / 15
             </span>
           </div>
+          <p
+            className={`text-[11px] ${
+              textTooLong(singleBlockText) ? 'text-red-400' : 'text-muted-foreground/50'
+            }`}
+          >
+            {singleBlockText.length} / {BROLL_TEXT_MAX_CHARS}
+          </p>
+          {textTooLong(singleBlockText) && (
+            <p className="text-[12px] text-red-400" role="alert" data-testid="text-too-long">
+              {TEXT_TOO_LONG_MESSAGE}
+            </p>
+          )}
           <p className="text-[11px] text-muted-foreground/50">
             B-roll stays visible behind the text
           </p>
