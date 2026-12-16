@@ -161,7 +161,7 @@ vi.mock('../VisualPostActions', async (importOriginal) => {
 });
 
 import ClipEditorModal from '../ClipEditorModal';
-import { resetCutsSessionForTests } from '../ClipCutTrimControls';
+import { resetCutsSession } from '../__fixtures__/cutPanel';
 import { CUTS_TRIM_POLL_MAX_MS } from '../useTrimJob';
 import type { VideoClip } from '@/lib/api-client';
 
@@ -582,7 +582,7 @@ async function runCell(row: Row, event: Event, post: Post): Promise<string[]> {
   Object.assign(job, { state: 'idle', hold: false, lose: false, claims: [] });
   Object.assign(h, { holdReread: false, holdNextRead: false, lastRefreshKey: null });
   statusHold.held.length = 0;
-  resetCutsSessionForTests();
+  resetCutsSession();
   installServer();
   const edits: Edit[] = [];
   let phase: Phase = 'pre';

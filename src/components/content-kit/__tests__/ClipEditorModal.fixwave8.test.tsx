@@ -97,7 +97,7 @@ vi.mock('../PostCaptionBlock', () => ({ PostCaptionBlock: () => null }));
 vi.mock('@/components/tour/tours/clip-editor', () => ({ ClipEditorTour: () => null }));
 
 import ClipEditorModal from '../ClipEditorModal';
-import { resetCutsSessionForTests } from '../ClipCutTrimControls';
+import { resetCutsSession } from '../__fixtures__/cutPanel';
 import { CUTS_TRIM_POLL_MAX_MS } from '../useTrimJob';
 import type { VideoClip } from '@/lib/api-client';
 
@@ -250,7 +250,7 @@ const drag = (x: number, y: number) =>
 async function setup(opts: { trimmed?: boolean; job?: JobState } = {}) {
   Object.assign(srv, { rev: 3, trimmed: !!opts.trimmed, renders: opts.trimmed ? 1 : 0, overrides: [{ index: 0, text: SAVED }] });
   jobState = opts.job ?? 'idle';
-  resetCutsSessionForTests();
+  resetCutsSession();
   Object.assign(h, { holdReread: false, holdNextRead: false, lastRefreshKey: null });
   h.held.length = 0;
   h.tells.length = 0;

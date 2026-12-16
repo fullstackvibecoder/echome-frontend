@@ -14,9 +14,9 @@ const toastWarning = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api-client', () => ({ api: { clips: { trim, resetTrim, getTrimStatus } } }));
 vi.mock('sonner', () => ({ toast: { warning: toastWarning, error: vi.fn() } }));
 
-import { ClipCutTrimControls, resetCutsSessionForTests } from './ClipCutTrimControls';
+import { ClipCutTrimControls } from './ClipCutTrimControls';
 import { CUTS_TRIM_POLL_MAX_MS } from './useTrimJob';
-import { cut, status, trimmed, baseProps, advance } from './__fixtures__/cutPanel';
+import { cut, status, trimmed, baseProps, advance, resetCutsSession } from './__fixtures__/cutPanel';
 
 const serve = (r: ReturnType<typeof status>) => getTrimStatus.mockImplementation(async () => r);
 const refused = { response: { status: 400, data: { success: false, error: { code: 'TOO_SHORT', message: 'x' } } } };
@@ -34,7 +34,7 @@ function twoClips() {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  resetCutsSessionForTests();
+  resetCutsSession();
   trim.mockReset().mockResolvedValue({ success: true });
   resetTrim.mockReset().mockResolvedValue({ success: true });
   getTrimStatus.mockReset();

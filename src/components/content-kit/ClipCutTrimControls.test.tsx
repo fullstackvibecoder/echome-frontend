@@ -12,23 +12,14 @@ vi.mock('@/lib/api-client', () => ({
 vi.mock('sonner', () => ({ toast: { warning: toastWarning, error: vi.fn() } }));
 
 import { ClipCutTrimControls } from './ClipCutTrimControls';
+import { cut, status as statusOf } from './__fixtures__/cutPanel';
 
 // A master of three cuts: 10-20, 30-40 and 50-60 in source seconds (10 s each).
-const cut = (n: number, start: number, end: number, removed = false) => ({
-  n, start, end, removed, originalStart: 10 + (n - 1) * 20, originalEnd: 20 + (n - 1) * 20,
-});
 const words = (n: number) => {
   const base = 10 + (n - 1) * 20;
   return ['one', 'two', 'three', 'four'].map((w, i) => ({ word: `${w}${n}`, start: base + i * 2.5, end: base + i * 2.5 + 2 }));
 };
-const status = (cuts: ReturnType<typeof cut>[], extra: Record<string, unknown> = {}) => ({
-  data: {
-    trimStatus: 'idle', trimError: null, trimNotes: null, isTrimmed: false,
-    startTime: 10, endTime: 60, originalStartTime: 10, originalEndTime: 60, duration: 30,
-    media: { url: 'u', thumbnailUrl: null }, rangeTrim: true, captionRev: 1, cuts,
-    ...extra,
-  },
-});
+const status = (cuts: ReturnType<typeof cut>[], extra: Record<string, unknown> = {}) => statusOf({ cuts, ...extra });
 const fullCuts = () => [cut(1, 10, 20), cut(2, 30, 40), cut(3, 50, 60)];
 const timeline = () => ({ cuts: [1, 2, 3].map((n) => ({ n, words: words(n) })) });
 

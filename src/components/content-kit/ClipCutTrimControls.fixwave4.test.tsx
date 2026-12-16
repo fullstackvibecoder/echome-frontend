@@ -10,28 +10,12 @@ const getTrimStatus = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api-client', () => ({ api: { clips: { trim, resetTrim, getTrimStatus } } }));
 vi.mock('sonner', () => ({ toast: { warning: vi.fn(), error: vi.fn() } }));
 
-import { ClipCutTrimControls, resetCutsSessionForTests } from './ClipCutTrimControls';
-
-const cut = (n: number, start: number, end: number) => ({
-  n, start, end, removed: false, originalStart: 10 + (n - 1) * 20, originalEnd: 20 + (n - 1) * 20,
-});
-const status = (extra: Record<string, unknown> = {}) => ({
-  data: {
-    trimStatus: 'idle', trimError: null, trimNotes: null, isTrimmed: false,
-    startTime: 10, endTime: 60, originalStartTime: 10, originalEndTime: 60, duration: 30,
-    media: { url: 'u', thumbnailUrl: null }, rangeTrim: true, captionRev: 1,
-    cuts: [cut(1, 10, 20), cut(2, 30, 40), cut(3, 50, 60)], ...extra,
-  },
-});
-const baseProps = () => ({
-  uploadId: 'upload-1', clipId: 'clip-1', refreshKey: 0, isTrimmed: false,
-  trimStatus: 'idle' as 'idle' | 'processing' | 'failed',
-  videoRef: { current: null } as React.RefObject<HTMLVideoElement | null>,
-  onTrimApplied: vi.fn(), onOpenChange: vi.fn(), onTrimStart: vi.fn(), onTrimFailed: vi.fn(),
-});
+import { ClipCutTrimControls } from './ClipCutTrimControls';
+import { CUTS_TRIM_POLL_MAX_MS } from './useTrimJob';
+import { status, baseProps, resetCutsSession } from './__fixtures__/cutPanel';
 
 beforeEach(() => {
-  resetCutsSessionForTests();
+  resetCutsSession();
   trim.mockReset().mockResolvedValue({ success: true });
   resetTrim.mockReset().mockResolvedValue({ success: true });
   getTrimStatus.mockReset().mockImplementation(async () => status());
@@ -64,7 +48,7 @@ describe('N12: "Still processing" ends when the job is no longer processing', ()
     getTrimStatus.mockImplementation(async () => status({ trimStatus: 'processing' }));
     const view = render(<ClipCutTrimControls {...baseProps()} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(10); });
-    await act(async () => { await vi.advanceTimersByTimeAsync(7 * 60 * 1000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(CUTS_TRIM_POLL_MAX_MS + 60 * 1000); });
     expect(screen.getByText(/still processing/i)).toBeInTheDocument();
     // The job finished; a trim landing seen elsewhere bumps refreshKey and the read says idle.
     getTrimStatus.mockImplementation(async () => status({ trimStatus: 'idle', isTrimmed: true }));
@@ -82,7 +66,7 @@ describe('N12: "Still processing" ends when the job is no longer processing', ()
     getTrimStatus.mockImplementation(async () => status({ trimStatus: 'processing' }));
     const view = render(<ClipCutTrimControls {...baseProps()} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(10); });
-    await act(async () => { await vi.advanceTimersByTimeAsync(7 * 60 * 1000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(CUTS_TRIM_POLL_MAX_MS + 60 * 1000); });
     expect(screen.getByText(/still processing/i)).toBeInTheDocument();
     getTrimStatus.mockImplementation(async () => status({ trimStatus: 'failed', trimError: 'x' }));
     view.rerender(<ClipCutTrimControls {...baseProps()} refreshKey={1} />);
@@ -97,7 +81,7 @@ describe('N12: "Still processing" ends when the job is no longer processing', ()
     getTrimStatus.mockImplementation(async () => status({ trimStatus: 'processing' }));
     const view = render(<ClipCutTrimControls {...baseProps()} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(10); });
-    await act(async () => { await vi.advanceTimersByTimeAsync(7 * 60 * 1000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(CUTS_TRIM_POLL_MAX_MS + 60 * 1000); });
     expect(screen.getByText(/still processing/i)).toBeInTheDocument();
     view.rerender(<ClipCutTrimControls {...baseProps()} refreshKey={1} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(10); });
