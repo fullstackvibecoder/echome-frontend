@@ -422,14 +422,17 @@ export default function CarouselEditorModal({
   // (the server refuses them with 409 during a size render).
   const [sizeBusy, setSizeBusy] = useState(false);
   const releaseBusyRef = useRef<(() => void) | null>(null);
-  // True while a restyle runs (from its slide check to its answer). The answer
-  // reseeds every slide, so typing and other edits are refused meanwhile, with
-  // a note, instead of being taken and then dropped.
+  // The edit lock: true while a rebuild runs, a restyle (from its slide check
+  // to its answer) or Prepare. Its answer reseeds every slide, so typing and
+  // other edits are refused meanwhile, with a note, instead of being taken and
+  // then dropped. The ref counts the rebuilds running, so a second one that the
+  // server refuses at once (it runs one per kit) cannot unlock while the first
+  // still runs. A restyle goes on after its style editor closes with the modal.
   const [restyleBusy, setRestyleBusy] = useState(false);
-  const restyleBusyRef = useRef(false);
+  const restyleBusyRef = useRef(0);
   const handleRestyleBusy = useCallback((busy: boolean) => {
-    restyleBusyRef.current = busy;
-    setRestyleBusy(busy);
+    restyleBusyRef.current = Math.max(0, restyleBusyRef.current + (busy ? 1 : -1));
+    setRestyleBusy(restyleBusyRef.current > 0);
   }, []);
 
   // Keep the stale-deploy banner from reloading the page while a save is
@@ -1240,7 +1243,8 @@ export default function CarouselEditorModal({
 
   // Patch one slide's edit, by identity: a handler from the last render can run
   // after a reset reordered the list and before React rendered it, and its
-  // index would then point at another slide. Refused while a restyle runs.
+  // index would then point at another slide. Refused while a rebuild runs (a
+  // restyle or Prepare: see restyleBusyRef).
   const updateEdit = useCallback((id: number, patch: Partial<SlideEdit>) => {
     if (restyleBusyRef.current) return false;
     editsRef.current = editsRef.current.map((e) => (e.id === id ? { ...e, ...patch } : e));
@@ -1646,6 +1650,8 @@ export default function CarouselEditorModal({
     abortRef.current = controller;
 
     setPreparing(true);
+    // Its answer reseeds every slide, like a restyle's: edits wait for it.
+    handleRestyleBusy(true);
     try {
       // Overrides pair with the server's slides by position.
       await syncFnsRef.current.readyToSend('the editor was not prepared');
@@ -1681,8 +1687,9 @@ export default function CarouselEditorModal({
       if (!controller.signal.aborted) showSendError(err, 'preparing editor');
     } finally {
       if (!controller.signal.aborted) setPreparing(false);
+      handleRestyleBusy(false);
     }
-  }, [preparing, hasBackground, contentKitId, currentPreset, onCarouselUpdate, cancelPendingFieldSaves]);
+  }, [preparing, hasBackground, contentKitId, currentPreset, onCarouselUpdate, cancelPendingFieldSaves, handleRestyleBusy]);
 
   /**
    * Refresh preview for single-pass templates (tweet-style). Calls the
@@ -2041,7 +2048,9 @@ export default function CarouselEditorModal({
                 debounce through the shared write queue. */}
             {restyleBusy && (
               <p role="status" className="text-[11px] text-muted-foreground bg-background rounded px-2 py-1 border border-border">
-                Changing the style. You can edit again when it finishes.
+                {preparing
+                  ? 'Preparing drag positioning. You can edit again when it finishes.'
+                  : 'Changing the style. You can edit again when it finishes.'}
               </p>
             )}
             {activeEdit.structured ? (
@@ -2322,7 +2331,7 @@ export default function CarouselEditorModal({
             )}
 
             {/* Style editor */}
-            <CarouselStyleEditor kitId={contentKitId} currentDesignPreset={currentPreset} uploadId={uploadId} slideCount={slides.length} onRestyleComplete={handleRestyleComplete} beforeApply={prepareRestyle} onBusyChange={handleRestyleBusy} />
+            <CarouselStyleEditor kitId={contentKitId} currentDesignPreset={currentPreset} uploadId={uploadId} slideCount={slides.length} onRestyleComplete={handleRestyleComplete} beforeApply={prepareRestyle} onBusyChange={handleRestyleBusy} locked={restyleBusy} />
 
             {/* Post caption — the text to paste into Instagram when uploading.
                 Editable: typing persists to generated_carousels.suggested_caption

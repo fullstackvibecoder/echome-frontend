@@ -35,6 +35,11 @@ interface CarouselStyleEditorProps {
   /** True from the moment Apply Style is pressed until the restyle is done or
    *  cancelled: the carousel editor locks its edits meanwhile. */
   onBusyChange?: (busy: boolean) => void;
+  /** True while the carousel editor's slides are being rebuilt, by this
+   *  restyle or another: one started before the editor was closed and
+   *  reopened, or Prepare. Apply waits (the server would refuse a second
+   *  rebuild of the kit). */
+  locked?: boolean;
 }
 
 /** A slide as returned by the regenerate endpoint. Carries every server
@@ -89,6 +94,7 @@ export function CarouselStyleEditor({
   onRestyleComplete,
   beforeApply,
   onBusyChange,
+  locked = false,
 }: CarouselStyleEditorProps) {
   // Default reflects the kit's current rendered style. New kits render as
   // 'branded-overlay' (the modern auto-default), so that's the fallback
@@ -237,7 +243,7 @@ export function CarouselStyleEditor({
       {/* Apply button */}
       <button
         onClick={handleApplyStyle}
-        disabled={restyling || !canApply || isCurrentStyle}
+        disabled={restyling || locked || !canApply || isCurrentStyle}
         className="w-full py-2.5 rounded-xl text-sm font-semibold transition-all disabled:opacity-40 disabled:cursor-not-allowed bg-accent text-white hover:bg-accent/90"
       >
         {restyling ? (
