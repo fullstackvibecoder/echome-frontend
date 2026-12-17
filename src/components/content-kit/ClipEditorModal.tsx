@@ -352,6 +352,10 @@ export default function ClipEditorModal({
     trimRunningRef.current = id;
     setTrimRunningClipState(id);
   }, []);
+  const shownIdRef = useRef(clipProp.id);
+  useEffect(() => {
+    shownIdRef.current = clipProp.id;
+  }, [clipProp.id]);
   const trimRunsHere = useCallback(() => trimRunningRef.current !== null && trimRunningRef.current === liveRef.current.id, []);
   // The single trim is past its poll cap and shows Check again: nothing lands until it is pressed.
   const trimCheckAgainRef = useRef(false);
@@ -1226,7 +1230,7 @@ export default function ClipEditorModal({
           if (count !== trimCountRef.current) return;
           // The editor shows another clip now: this answer is the last clip's, so it does not land here. The
           // shown clip's own read seeds its list, so this read-back no longer holds the list.
-          if (liveRef.current.id !== id) {
+          if (shownIdRef.current !== id) {
             setReadBackCount(count);
             return;
           }
@@ -1240,7 +1244,7 @@ export default function ClipEditorModal({
         .catch(() => {
           if (count !== trimCountRef.current) return;
           // Lost after a clip change: the same, it is not the shown clip's to report.
-          if (liveRef.current.id !== id) setReadBackCount(count);
+          if (shownIdRef.current !== id) setReadBackCount(count);
           else setReadBackFailed(true);
         })
         .finally(() => {
