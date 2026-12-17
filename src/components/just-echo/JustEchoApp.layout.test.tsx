@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const replace = vi.fn();
@@ -84,6 +84,13 @@ describe('JustEchoApp output-first layout', () => {
     await user.click(screen.getAllByRole('button', { name: 'Show chat' })[0]);
     expect(grid.style.getPropertyValue('--je-chat-w')).toBe('440px');
     expect(screen.getByRole('separator')).toBeInTheDocument();
+  });
+
+  it('the rail links to the Library', () => {
+    params = new URLSearchParams('open=kit:abc');
+    render(<JustEchoApp />);
+    const rail = within(screen.getByTestId('conversation-rail'));
+    expect(rail.getByRole('link', { name: 'Library' })).toHaveAttribute('href', '/app/library');
   });
 
   it('the rail opens the full list as an overlay', async () => {
