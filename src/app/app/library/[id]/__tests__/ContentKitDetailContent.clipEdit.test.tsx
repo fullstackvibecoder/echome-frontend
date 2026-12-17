@@ -2,6 +2,7 @@
 // unsaved post text) and the cards read the editor's newer copy.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import React, { useState } from 'react';
 
 const refresh = vi.hoisted(() => vi.fn());
@@ -57,7 +58,7 @@ vi.mock('@/components/content-kit/SubstackEditorModal', () => ({ default: () => 
 vi.mock('@/components/content-kit/ClipEditorModal', () => ({
   default: (props: Record<string, any>) => {
     state.lastEditorProps = props;
-    return <div data-testid="editor" data-duration={props.clip.duration} />;
+    return <div data-testid="editor" data-duration={props.clip.duration} data-clip={props.clip.id} />;
   },
 }));
 vi.mock('@/components/content-kit/CarouselEditorModal', () => ({ default: () => null }));
@@ -111,5 +112,43 @@ describe('kit page and the clip editor', () => {
     act(() => state.lastEditorProps!.onClipUpdated({ ...clip, duration: 61, updatedAt: '2026-01-01T00:07:00Z' }));
     // The editor receives the newer copy as its clip prop.
     expect(state.lastEditorProps!.clip.duration).toBe(61);
+  });
+});
+
+// jsdom does not implement `inert`. A browser keeps anything under an inert element out of the tab order and out of
+// reach of keys and screen readers: this is a keyboard user's Tab to `el` and Enter, as a browser lets it happen.
+async function tabToAndEnter(el: HTMLElement) {
+  if (el.closest('[inert]')) return;
+  act(() => el.focus());
+  await userEvent.keyboard('{Enter}');
+}
+
+describe('the page behind the clip editor', () => {
+  const clipB = { ...clip, id: 'c2', title: 'Clip B' };
+  beforeEach(() => {
+    state.detail = { contentKit: { id: 'kit1', title: 'Kit', contentLinkedin: 'post' }, clips: [clip, clipB], content: [] };
+  });
+
+  it("is inert while the editor is open on A: B's card cannot be reached or activated, and the editor stays on A", async () => {
+    render(<ContentKitDetailContent />);
+    const [cardA, cardB] = screen.getAllByTestId('clip-card');
+    fireEvent.click(cardA);
+    expect(screen.getByTestId('editor').getAttribute('data-clip')).toBe('c1');
+    await tabToAndEnter(cardB);
+    expect(screen.getByTestId('editor').getAttribute('data-clip')).toBe('c1');
+    expect(cardB.closest('[inert]')).not.toBeNull();
+    // The editor is not under it, so nothing the editor shows inside itself is either.
+    expect(screen.getByTestId('editor').closest('[inert]')).toBeNull();
+  });
+
+  it('closing the editor lifts it, and selecting B then opens B in a new editor', async () => {
+    render(<ContentKitDetailContent />);
+    const [cardA, cardB] = screen.getAllByTestId('clip-card');
+    fireEvent.click(cardA);
+    act(() => state.lastEditorProps!.onClose());
+    expect(screen.queryByTestId('editor')).toBeNull();
+    expect(cardB.closest('[inert]')).toBeNull();
+    await tabToAndEnter(cardB);
+    expect(screen.getByTestId('editor').getAttribute('data-clip')).toBe('c2');
   });
 });
