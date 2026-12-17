@@ -776,6 +776,12 @@ export default function CarouselEditorModal({
     staleRef.current = false;
     slidesRef.current = next;
     setSlides(next);
+    // Typing that waited for a read can go now (takeServerSlides sends it on
+    // the other paths). Not the slide whose save runs this read (that save
+    // sends it), nor one on its debounce.
+    for (const id of waitingForReadRef.current) {
+      if (id !== savingIdRef.current && !slideSaveTimersRef.current[id]) scheduleSlideSaveRef.current(id);
+    }
     return 'kept';
   }
 

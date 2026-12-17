@@ -10,6 +10,7 @@ import {
   clone,
   conflict,
   keyOfUrl,
+  networkError,
   sizeOfUrl,
   type FakeSlide,
 } from './__tests__/carouselFakeServer';
@@ -54,6 +55,10 @@ import {
 // W5-FU2: a failed last read keeps its record (R2b, R6).
 // W5-FU3: a restyle that fails gives the edit lock back (P7).
 // W5-FU4: Prepare was offered while a restyle ran, and kept the old style.
+//
+// The re-check of fix wave 5 (b584b68e) found two must-fixes (fix wave 6, at the end):
+// W6-MF-1: a read that let a slide-list change stand left typing that waited
+//          for a read unsent, behind "Saved".
 
 const api = {
   updateCarouselSlides: vi.fn(),
@@ -2008,5 +2013,73 @@ describe('W5-FU4: Prepare waits for a restyle, and takes the style its answer ca
       sent: 'branded-overlay',
     });
     // d2872ca7: the reordered slides showed as 'tweet-style', and Post now sent 'auto'
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fix wave 6: the two must-fixes of the re-check of fix wave 5 (b584b68e).
+
+describe('W6-MF-1: a read that lets a slide-list change stand also sends typing that waited for a read', () => {
+  it('L1: a reorder landed with its answer lost, unread; B waits; the server is back; typing on C saves C, and B too', async () => {
+    render(<Parent />);
+    await flush();
+    fake.loseStructuralAnswer = true; // the reorder lands, its answer is lost
+    fake.failReads = 1000; // and nothing can be read
+    act(() => { filmstripProps.onReorder(0, 2); }); // A to third: [B, C, A, D]
+    await flush();
+    select(0); // B
+    type('typed B');
+    await flush();
+    const waiting = { label: saveLabel(), server: byKey().B };
+    fake.failReads = 0; // the server is back
+    select(1); // C
+    type('typed C'); // its read finds the reorder landed, so the change stands
+    await flush();
+    await flush();
+    select(0);
+    expect({ waiting, label: saveLabel(), shownB: headline().value, server: byKey() }).toEqual({
+      waiting: { label: WAITING, server: 'HB' },
+      label: 'Saved',
+      shownB: 'typed B',
+      server: { A: 'HA', B: 'typed B', C: 'typed C', D: 'HD' },
+    });
+    // b584b68e: the label said 'Saved', and the server kept 'HB' (only the editor held B's typing)
+  });
+
+  it('L1o: the same through an outage that fails field saves too; a close and a reopen then show what the server holds', async () => {
+    render(<Parent />);
+    await flush();
+    let outage = true;
+    api.updateSlide.mockImplementation(async (k: string, n: number, p: never) => {
+      if (outage) throw networkError();
+      return fakeRoutes.updateSlide(k, n, p);
+    });
+    fake.loseStructuralAnswer = true;
+    fake.failReads = 1000;
+    act(() => { filmstripProps.onReorder(0, 2); });
+    await flush();
+    select(0);
+    type('typed B');
+    await flush();
+    const waiting = { label: saveLabel(), server: byKey().B };
+    outage = false; // the server is back
+    fake.failReads = 0;
+    select(1);
+    type('typed C');
+    await flush();
+    await flush();
+    select(0);
+    const afterC = { label: saveLabel(), shownB: headline().value, serverB: byKey().B };
+    act(() => page.setOpen(false));
+    await flush();
+    act(() => page.setOpen(true));
+    await flush();
+    expect({ waiting, afterC, server: byKey(), shown: shown() }).toEqual({
+      waiting: { label: WAITING, server: 'HB' },
+      afterC: { label: 'Saved', shownB: 'typed B', serverB: 'typed B' },
+      server: { A: 'HA', B: 'typed B', C: 'typed C', D: 'HD' },
+      shown: ['typed B', 'typed C', 'HA', 'HD'],
+    });
+    // b584b68e: afterC.serverB 'HB' behind 'Saved' (the close then saved B)
   });
 });
