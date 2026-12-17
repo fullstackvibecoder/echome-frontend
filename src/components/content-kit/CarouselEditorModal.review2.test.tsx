@@ -47,6 +47,13 @@ import {
 // W4-FU3: typing during Prepare was taken, then dropped.
 // W4-FU4: a reopened style editor offered Apply while a restyle still ran.
 // W4-nit: a send refused for its list held back the note about the size it took.
+//
+// The re-check of fix wave 4 (d2872ca7) left follow-ups (fix wave 5, at the end):
+// W5-FU1: a field save that could not read the server left "Saved" on the
+//         label, and a close then dropped its typing.
+// W5-FU2: a failed last read keeps its record (R2b, R6).
+// W5-FU3: a restyle that fails gives the edit lock back (P7).
+// W5-FU4: Prepare was offered while a restyle ran, and kept the old style.
 
 const api = {
   updateCarouselSlides: vi.fn(),
@@ -131,7 +138,7 @@ import CarouselEditorModal from './CarouselEditorModal';
 /** The kit page. Tests can re-read the server (refresh) and close or open the editor. */
 const page: { setOpen: (open: boolean) => void; refresh: () => void } = { setOpen: () => {}, refresh: () => {} };
 
-function Parent() {
+function Parent({ designPreset = 'branded-overlay' }: { designPreset?: string }) {
   const [slides, setSlides] = React.useState<FakeSlide[]>(() => clone(fake.slides));
   const [size, setSize] = React.useState<string>(fake.size);
   const [open, setOpenState] = React.useState(false);
@@ -149,7 +156,7 @@ function Parent() {
       onClose={() => setOpenState(false)}
       slides={slides as never}
       contentKitId="kit1"
-      designPreset="branded-overlay"
+      designPreset={designPreset}
       secondLineSize={size as never}
       suggestedCaption="a caption"
       onCarouselUpdate={() => {
@@ -219,7 +226,10 @@ async function postNow() {
     fireEvent.click(screen.getByText('Post now'));
     await flush();
   }
-  expect(scheduleFanout.mock.calls.length).toBe(before + 1);
+  expect(
+    scheduleFanout.mock.calls.length,
+    `Post now sends once: at the first click, or at the second after one refusal. Toasts: ${JSON.stringify(toasts())}`,
+  ).toBe(before + 1);
   return scheduleFanout.mock.calls.length - 1;
 }
 function deferred<T = void>() {
@@ -1600,5 +1610,326 @@ describe('W4-nit: a send refused for its list also says the size it took', () =>
       shown: ['HA', 'HB', 'HC', 'HD', 'HE'],
     });
     // 15fbb3e4: only the list refusal was said, and the control moved to Medium with no note
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fix wave 5: the follow-ups of the re-check of fix wave 4 (d2872ca7).
+
+const WAITING = 'Not saved yet. The server did not answer. Keep the editor open and edit again to retry.';
+/** The open slide's save label (not the size control's). */
+const saveLabel = () =>
+  screen.getByText(/^Slide \d+ content$/).parentElement!.querySelector('span.tabular-nums')!.textContent;
+/** A slide-list save (A to third) that never reaches the server; the read-back shows the old order, and the watch starts. */
+async function lostReorderNeverLands() {
+  api.updateCarouselSlides.mockImplementationOnce(async () => {
+    throw timeoutError(15000);
+  });
+  act(() => { filmstripProps.onReorder(0, 2); });
+  await tick(400);
+}
+const http500 = () => Object.assign(new Error('HTTP 500'), { response: { status: 500, data: { success: false, error: 'boom' } } });
+/** Each rebuild (not a compose) waits until the test answers or fails it, in the order they were sent. */
+function rebuildsWait() {
+  const gates: Array<{ answer: () => void; fail: (err: unknown) => void }> = [];
+  api.regenerateCarousel.mockImplementation(async (k: string, o: { composeOnly?: boolean }) => {
+    if (o.composeOnly) return fakeRoutes.regenerateCarousel(k, o as never);
+    await new Promise<void>((resolve, reject) => gates.push({ answer: resolve, fail: reject }));
+    return fakeRoutes.regenerateCarousel(k, o as never);
+  });
+  return gates;
+}
+const applyButton = () => screen.getByText(/Apply Style|Restyling|Current Style/).closest('button') as HTMLButtonElement;
+/** The edit lock as the user sees it, on slide 2 (a headline slide). */
+function lockState() {
+  select(1);
+  return { locked: locked(), note: note(), apply: applyButton().disabled };
+}
+
+describe('W5-FU1: a field save that cannot read the server says so, and a close keeps its typing', () => {
+  it.each([
+    ['inside its watch', 30_000],
+    ['at the last read, after its watch', 620_000],
+  ])('SR5-S2, a size pick in doubt, %s: the label says the typing is not saved yet, and the next edit saves it', async (_name, wait) => {
+    render(<Parent />);
+    await flush();
+    sizeLandsLate(5_000_000); // never lands in this test
+    fireEvent.click(radio('Large'));
+    await tick(10);
+    await tick(wait);
+    fake.failReads = 1000; // the server cannot be read
+    const patches = api.updateSlide.mock.calls.length;
+    select(1);
+    type('typed B');
+    await flush();
+    const waiting = { label: saveLabel(), patches: api.updateSlide.mock.calls.length - patches, server: headlines(fake.slides)[1] };
+    fake.failReads = 0; // the server is back
+    type('typed B again'); // edit again to retry
+    await flush();
+    expect({ waiting, label: saveLabel(), server: headlines(fake.slides)[1] }).toEqual({
+      waiting: { label: WAITING, patches: 0, server: 'HB' },
+      label: 'Saved',
+      server: 'typed B again',
+    });
+    // d2872ca7: waiting.label 'Saved'
+  });
+
+  it.each([
+    ['inside its watch', 30_000],
+    ['at the last read, after its watch', 125_000],
+  ])('SR5-S, a lost slide-list save, %s: the typing survives a close, and is saved once the server is back', async (_name, wait) => {
+    render(<Parent />);
+    await flush();
+    await lostReorderNeverLands();
+    await tick(wait);
+    fake.failReads = 1000;
+    clearToasts();
+    select(1);
+    type('typed B');
+    await flush();
+    const seen = { label: saveLabel(), said: toasts(), server: headlines(fake.slides)[1] };
+    fake.failReads = 0; // the server is back
+    act(() => page.setOpen(false));
+    await tick(10);
+    act(() => page.refresh());
+    act(() => page.setOpen(true));
+    await tick(10);
+    await flush();
+    select(1);
+    expect({ seen, reopened: headline().value, label: saveLabel(), server: headlines(fake.slides)[1] }).toEqual({
+      seen: { label: WAITING, said: [], server: 'HB' },
+      reopened: 'typed B',
+      label: 'Saved',
+      server: 'typed B',
+    });
+    // d2872ca7: seen.label kept the lost save's error, and after the reopen 'HB' was shown and stored
+  });
+
+  it('the server is still down at the close and the reopen: the typing and the note stay; the next edit once it is back saves both slides', async () => {
+    render(<Parent />);
+    await flush();
+    await lostReorderNeverLands();
+    fake.failReads = 1000;
+    select(1);
+    type('typed B');
+    await flush();
+    act(() => page.setOpen(false)); // the save is tried again: the read still fails
+    await flush();
+    act(() => page.refresh());
+    act(() => page.setOpen(true)); // and again
+    await flush();
+    select(1);
+    const reopened = { shown: headline().value, label: saveLabel(), server: headlines(fake.slides)[1] };
+    fake.failReads = 0; // the server is back
+    select(2);
+    type('typed C');
+    await flush();
+    expect({ reopened, server: headlines(fake.slides), shown: shown() }).toEqual({
+      reopened: { shown: 'typed B', label: WAITING, server: 'HB' },
+      server: ['HA', 'typed B', 'typed C', 'HD'],
+      shown: ['HA', 'typed B', 'typed C', 'HD'],
+    });
+    // d2872ca7: the label kept the lost save's error, and the close dropped the typing ('HB' shown, then stored)
+  });
+
+  it('typing that waits for a read on one kit is not carried into the next kit', async () => {
+    const props = (kit: string) => ({
+      open: true,
+      onClose: () => {},
+      slides: clone(fake.slides) as never,
+      contentKitId: kit,
+      designPreset: 'branded-overlay',
+      secondLineSize: 'small' as never,
+      suggestedCaption: 'a caption',
+      onCarouselUpdate: () => {},
+    });
+    const { rerender } = render(<CarouselEditorModal {...props('kit1')} />);
+    await flush();
+    await lostReorderNeverLands();
+    fake.failReads = 1000;
+    select(1);
+    type('typed B');
+    await flush(); // waits for a read, on kit1
+    fake.failReads = 0;
+    const patches = api.updateSlide.mock.calls.length;
+    rerender(<CarouselEditorModal {...props('kit2')} />);
+    await flush();
+    select(1);
+    expect({ shown: headline().value, patches: api.updateSlide.mock.calls.slice(patches) }).toEqual({ shown: 'HB', patches: [] });
+  });
+
+  it.each([
+    [
+      'its own save, once the next edit read the server',
+      async () => {
+        select(2);
+        type('typed C'); // its read finds B's typing missing from the server, and saves it again
+        await flush();
+      },
+    ],
+    [
+      'a slide-list save that landed',
+      async () => {
+        act(() => { filmstripProps.onReorder(0, 2); }); // A to third again: it reads, then the list goes out with B's typing
+        await flush();
+      },
+    ],
+  ])('typing that waited for a read, then went out in %s, is not saved again over a later change from another tab', async (_name, save) => {
+    render(<Parent />);
+    await flush();
+    await lostReorderNeverLands();
+    fake.failReads = 1000;
+    select(1);
+    type('typed B');
+    await flush(); // waits for a read
+    fake.failReads = 0;
+    await save();
+    const saved = byKey().B;
+    // Another tab changes B, the page re-reads the kit, and the editor closes.
+    fake.slides = fake.slides.map((s) =>
+      keyOfUrl(s.publicUrl) === 'B' ? { ...s, structured: { ...s.structured, headline: 'other B' } } : s,
+    );
+    act(() => page.refresh());
+    act(() => page.setOpen(false));
+    await flush();
+    expect({ saved, afterClose: byKey().B }).toEqual({ saved: 'typed B', afterClose: 'other B' });
+  });
+});
+
+describe('W5-FU2: a failed last read keeps its record', () => {
+  it('R2b: the commit landed after the window, and the last read failed: the next read still finds it, and the typing lands on its own slides', async () => {
+    render(<Parent />);
+    await flush();
+    saveCommitsLate(150_000);
+    act(() => { filmstripProps.onReorder(0, 2); }); // A to third
+    await tick(400);
+    await tick(160_000); // commits at 2.5 min (after the 2 min watch)
+    expect(headlines(fake.slides)).toEqual(['HB', 'HC', 'HA', 'HD']);
+    fake.failReads = 1000;
+    select(0); // A, as the editor shows it
+    type('typed A');
+    await flush();
+    const afterFail = { server: byKey() };
+    fake.failReads = 0;
+    select(1); // B, as the editor still shows it
+    type('typed B');
+    await flush();
+    expect({ afterFail, server: byKey(), shown: shown() }).toEqual({
+      afterFail: { server: { A: 'HA', B: 'HB', C: 'HC', D: 'HD' } },
+      server: { A: 'typed A', B: 'typed B', C: 'HC', D: 'HD' },
+      shown: ['typed B', 'HC', 'typed A', 'HD'],
+    });
+  });
+
+  it('R6: a size record whose last read fails stays; the next read shows the render landed: the control moves and the images are Large', async () => {
+    render(<Parent />);
+    await flush();
+    sizeLandsLate(660_000); // lands 1 min after its 10 min watch
+    fireEvent.click(radio('Large'));
+    await tick(10);
+    await tick(661_000);
+    expect(fake.size).toBe('large');
+    fake.failReads = 1000;
+    select(1);
+    type('typed B');
+    await flush();
+    const afterFail = { control: checkedSize() };
+    fake.failReads = 0;
+    clearToasts();
+    select(2);
+    type('typed C');
+    await flush();
+    const call = await postNow();
+    expect({
+      afterFail,
+      control: checkedSize(),
+      said: toasts().filter((m) => !/^Queued for/.test(m)),
+      media: scheduleFanout.mock.calls[call][0].media_urls.map((u: string) => sizeOfUrl(u)),
+      server: headlines(fake.slides),
+    }).toEqual({
+      afterFail: { control: 'Small' },
+      control: 'Large',
+      said: ['The text size change to Large finished after all, so the slides now show it.'],
+      media: ['large', 'large', 'large', 'large'],
+      server: ['HA', 'typed B', 'typed C', 'HD'],
+    });
+  });
+});
+
+describe('W5-FU3: a restyle that fails gives the edit lock back', () => {
+  it('P7: a restyle runs, the editor closes and reopens, then the restyle fails (500): Apply and typing come back', async () => {
+    render(<Parent />);
+    await flush();
+    const gates = rebuildsWait();
+    restyle('Quote Card');
+    await tick(500);
+    act(() => page.setOpen(false));
+    await tick(10);
+    act(() => page.setOpen(true));
+    await tick(10);
+    fireEvent.click(screen.getByText('Stats Card'));
+    const reopened = lockState();
+    gates[0].fail(http500());
+    await flush();
+    const after = lockState();
+    type('typed B');
+    await flush();
+    expect({ reopened, after, saved: headlines(fake.slides)[1] }).toEqual({
+      reopened: { locked: true, note: true, apply: true },
+      after: { locked: false, note: false, apply: false },
+      saved: 'typed B',
+    });
+  });
+});
+
+describe('W5-FU4: Prepare waits for a restyle, and takes the style its answer carries', () => {
+  it('SR5-O: Prepare is disabled while a restyle runs, so it cannot rebuild with the old style; Post now sends the style the server holds', async () => {
+    withTextBoxFirstSlide();
+    render(<Parent />);
+    await flush();
+    const gates = rebuildsWait();
+    select(0);
+    restyle('Quote Card');
+    await tick(500);
+    select(0);
+    const prepare = screen.getByText('Enable drag positioning').closest('button') as HTMLButtonElement;
+    const disabled = prepare.disabled;
+    fireEvent.click(prepare);
+    await tick(500);
+    const rebuilds = gates.length;
+    gates[0].answer(); // the restyle answers
+    await flush();
+    gates[1]?.answer(); // a Prepare sent meanwhile would answer now
+    await flush();
+    const call = await postNow();
+    expect({
+      disabled,
+      rebuilds,
+      sentPreset: scheduleFanout.mock.calls[call][0].finalization_recipe.design_preset,
+      serverPreset: fake.preset,
+    }).toEqual({ disabled: true, rebuilds: 1, sentPreset: 'quote-card', serverPreset: 'quote-card' });
+    // d2872ca7: Prepare enabled and sent (2 rebuilds); Post now sent 'quote-card' over a carousel stored as 'branded-overlay'
+  });
+
+  it('Prepare on a kit stored as "auto": the editor takes the style the server resolved, so a reorder and Post now use it', async () => {
+    withTextBoxFirstSlide();
+    render(<Parent designPreset="auto" />);
+    await flush();
+    select(0);
+    fireEvent.click(screen.getByText('Enable drag positioning'));
+    await flush();
+    act(() => { filmstripProps.onReorder(0, 2); }); // the editor derives each slide's template from its style
+    await flush();
+    const call = await postNow();
+    expect({
+      server: fake.preset,
+      shownTemplates: filmstripProps.slides.map((s: { template?: string }) => s.template),
+      sent: scheduleFanout.mock.calls[call][0].finalization_recipe.design_preset,
+    }).toEqual({
+      server: 'branded-overlay',
+      shownTemplates: ['branded-overlay-cover', 'branded-overlay-body', 'branded-overlay-body', 'branded-overlay-last'],
+      sent: 'branded-overlay',
+    });
+    // d2872ca7: the reordered slides showed as 'tweet-style', and Post now sent 'auto'
   });
 });

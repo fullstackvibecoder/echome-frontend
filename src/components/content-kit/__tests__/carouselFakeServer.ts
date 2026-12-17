@@ -166,7 +166,9 @@ export const fakeRoutes = {
       };
     } else {
       // A rebuild: copy from the overrides when sent, else from what is stored.
-      if (options.designPreset) fake.preset = options.designPreset;
+      // Like the backend (resolveCarouselDesign), 'auto' is stored and answered
+      // as branded-overlay.
+      if (options.designPreset) fake.preset = options.designPreset === 'auto' ? 'branded-overlay' : options.designPreset;
       fake.slides = fake.slides.map((s, i) => {
         const structured = overrides?.[i]?.structured ?? s.structured;
         const base = s.publicUrl ? s.publicUrl.replace(/\?.*$/, '') : `https://x/-${fake.size}.png`;
