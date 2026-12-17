@@ -92,6 +92,8 @@ interface Props {
   beforeSubmit?: () => Promise<unknown>;
   /** Current media urls, read after beforeSubmit resolves (they change when a size save re-renders the slides). */
   getMediaUrls?: () => string[];
+  /** Current recipe, read after beforeSubmit resolves: the slide list and its text can change while it waits. */
+  getFinalizationRecipe?: () => FinalizationRecipe | undefined;
 }
 
 // Platforms EchoMe can auto-post to via the API/recipe fanout (vs. copy-and-open
@@ -106,7 +108,7 @@ const API_AUTOPOST_PLATFORMS = ['instagram', 'linkedin', 'facebook', 'threads', 
 // they're opt-in and video-eligibility-gated, so we don't auto-select them.
 const DEFAULT_SELECTED_PLATFORMS = ['instagram', 'linkedin', 'facebook', 'threads'];
 
-export function VisualPostActions({ contentKitId, sourceOutputId, caption, mediaUrls, finalizationRecipe, disabledReasons, youtubeTitle, youtubeDurationSeconds, beforeSubmit, getMediaUrls }: Props) {
+export function VisualPostActions({ contentKitId, sourceOutputId, caption, mediaUrls, finalizationRecipe, disabledReasons, youtubeTitle, youtubeDurationSeconds, beforeSubmit, getMediaUrls, getFinalizationRecipe }: Props) {
   const { canAutoPost } = useSubscription();
 
   const [connectedAccounts, setConnectedAccounts] = useState<PlatformId[]>([]);
@@ -190,12 +192,13 @@ export function VisualPostActions({ contentKitId, sourceOutputId, caption, media
     try {
       await beforeSubmit?.();
       const urls = getMediaUrls?.() ?? mediaUrls;
+      const recipe = getFinalizationRecipe ? getFinalizationRecipe() : finalizationRecipe;
       const fanoutResp = await api.socialPosting.scheduleFanout({
         content_kit_id: contentKitId,
         source_output_id: sourceOutputId,
         text: caption,
         media_urls: urls,
-        finalization_recipe: finalizationRecipe,
+        finalization_recipe: recipe,
         youtube_title: youtubeTitle,
         youtube_duration_seconds: youtubeDurationSeconds,
         rows: apiRows,
@@ -206,7 +209,7 @@ export function VisualPostActions({ contentKitId, sourceOutputId, caption, media
         toast.error(buildFanoutFailureMessage('Posted to', apiRows.length, failures));
       } else {
         toast.success(
-          finalizationRecipe
+          recipe
             ? `Queued for ${apiRows.length} platform${apiRows.length === 1 ? '' : 's'} — finalizing media in background`
             : `Posting to ${apiRows.length} platform${apiRows.length === 1 ? '' : 's'}`,
         );
@@ -238,6 +241,7 @@ export function VisualPostActions({ contentKitId, sourceOutputId, caption, media
     try {
       await beforeSubmit?.();
       const urls = getMediaUrls?.() ?? mediaUrls;
+      const recipe = getFinalizationRecipe ? getFinalizationRecipe() : finalizationRecipe;
       const apiRows = selected
         .filter((p) => API_AUTOPOST_PLATFORMS.includes(p))
         .filter((p) => connectedAccounts.includes(p))
@@ -256,7 +260,7 @@ export function VisualPostActions({ contentKitId, sourceOutputId, caption, media
           source_output_id: sourceOutputId,
           text: caption,
           media_urls: urls,
-          finalization_recipe: finalizationRecipe,
+          finalization_recipe: recipe,
           youtube_title: youtubeTitle,
           youtube_duration_seconds: youtubeDurationSeconds,
           rows: apiRows,
