@@ -75,7 +75,7 @@ export default function ContentKitDetailContent() {
   const router = useRouter();
   const id = params.id as string;
 
-  const { item, detail, loading, error, refresh } = useContentKitDetail({ id });
+  const { item, detail, loading, error, refresh, refreshQuietly } = useContentKitDetail({ id });
   const { user } = useAuth();
   const isAdmin = !!user?.isAdmin;
   const { activeVoice, isTeamsUser } = useVoiceContext();
@@ -881,7 +881,9 @@ export default function ContentKitDetailContent() {
           suggestedCaption={detail.carousel?.suggestedCaption}
           secondLineSize={detail.carousel?.secondLineSize}
           fallbackCaption={detail?.contentKit?.contentInstagram}
-          onCarouselUpdate={() => refresh()}
+          // Quiet: every landed slide change and size pick reports here, and a
+          // loading flash would blank the page behind the open editor.
+          onCarouselUpdate={() => refreshQuietly()}
         />
       )}
 
