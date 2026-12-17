@@ -62,7 +62,7 @@ export default function ContentKitsGuidePage() {
         <section className="space-y-8 mb-10">
           <Step number={1} title="Find your kit">
             <p>When Echo finishes a kit, it shows a result card in the chat and opens the kit in the panel on the right. To find an older one, use the search icon above your conversation list (or press Cmd or Ctrl + K) and search conversations, kits, and videos. You can also ask Echo to &ldquo;show my kits&rdquo;.</p>
-            <p className="mt-2"><strong>Your Library</strong> is the full list, at /app/library. Click <strong className="text-text-primary">Open full page</strong> at the top of any kit panel to land on that kit&apos;s page. In the Library, kits are organized by status: Ready to Publish, Processing, Failed, and Earlier. Use the search box to find a kit by name. The most recent kits appear at the top.</p>
+            <p className="mt-2"><strong>Your Library</strong> is the full list. Click <strong className="text-text-primary">Library</strong> in the sidebar to open it (on a phone or in a narrow window, open the menu first). Click <strong className="text-text-primary">Open full page</strong> at the top of any kit panel to land on that kit&apos;s page. In the Library, kits are organized by status: Ready to Publish, Processing, Failed, and Earlier. Use the search box to find a kit by name. The most recent kits appear at the top.</p>
           </Step>
 
           <Step number={2} title="Open a kit">
