@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Plus, Search } from 'lucide-react';
+import { Package, Plus, Search } from 'lucide-react';
 import { IconButton } from '@/components/ds/IconButton';
 import { Button } from '@/components/ds/Button';
 import { ThemeSwitch } from '@/components/ds/ThemeSwitch';
@@ -81,14 +81,22 @@ export function ConversationList({ conversations, loading, activeId, onNew, onSe
           <span className="text-[15px] font-bold">EchoMe</span>
         </div>
       </div>
-      <div className="flex items-center gap-2">
-        <div className="flex-1">
-          <Button variant="primary" size="sm" className="w-full" title={NEW_CHAT_HINT} onClick={onNew}>
-            <Plus size={14} strokeWidth={2} aria-hidden="true" />
-            New chat
-          </Button>
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center gap-2">
+          <div className="flex-1">
+            <Button variant="primary" size="sm" className="w-full" title={NEW_CHAT_HINT} onClick={onNew}>
+              <Plus size={14} strokeWidth={2} aria-hidden="true" />
+              New chat
+            </Button>
+          </div>
+          <IconButton label="Search" icon={Search} size={30} onClick={onSearch} />
         </div>
-        <IconButton label="Search" icon={Search} size={30} onClick={onSearch} />
+        <Link href="/app/library" className={cx('flex items-center gap-2 rounded-[8px] p-2 text-[14px] font-medium', FOCUS)}>
+          <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center text-je-muted">
+            <Package size={18} strokeWidth={1.7} />
+          </span>
+          Library
+        </Link>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">

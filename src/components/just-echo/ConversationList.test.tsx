@@ -49,6 +49,11 @@ describe('ConversationList', () => {
     expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument();
   });
 
+  it('links to the full Library', () => {
+    render(<ConversationList {...props} conversations={[]} />);
+    expect(screen.getByRole('link', { name: 'Library' })).toHaveAttribute('href', '/app/library');
+  });
+
   it('avatar menu links to the classic view', () => {
     render(<ConversationList {...props} conversations={[]} />);
     expect(screen.getByRole('link', { name: 'Classic view' })).toHaveAttribute('href', '/app?classic=1');
