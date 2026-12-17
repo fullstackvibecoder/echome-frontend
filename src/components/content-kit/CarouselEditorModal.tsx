@@ -35,6 +35,7 @@ import {
   SIZE_DOUBT_WATCH_MS,
   SIZE_UNCONFIRMED_MESSAGE,
   SLIDE_SAVE_UNCONFIRMED_MESSAGE,
+  SLIDE_SAVE_WAITING_MESSAGE,
   SendBlockedError,
   slideListFailureMessage,
   type RenderedSlideInput,
@@ -391,6 +392,12 @@ export default function CarouselEditorModal({
   // The slide whose field save is running now: a read inside it does not
   // schedule that slide's copy again (the running save sends it).
   const savingIdRef = useRef<number | null>(null);
+  // Slides whose field save had to read the server first, and the read failed:
+  // their typing is only in the editor. A close or a reopen keeps it and tries
+  // the save again (the reseed). Their own save landing clears them, and so
+  // does a slide-list save landing (it carries every slide's copy). They
+  // belong to the kit they were typed on.
+  const waitingForReadRef = useRef<Set<number>>(new Set());
   // Bumped when a read shows a size another writer set, and how many sends are
   // waiting on their check: such a send refuses to go out, and its refusal is
   // the one message about it.
@@ -924,6 +931,8 @@ export default function CarouselEditorModal({
     serverSlidesRef.current = payload;
     listDoubtRef.current = null;
     sizeDoubtRef.current = null;
+    // It carried every slide's copy, typing that waited for a read included.
+    waitingForReadRef.current.clear();
     // The page under the editor re-reads the kit, so a reopen starts from it.
     onCarouselUpdate();
   }
@@ -1132,8 +1141,14 @@ export default function CarouselEditorModal({
       syncFnsRef.current.recheckList();
       return;
     }
-    // A record of a lost save or a size pick belongs to the kit it was made on.
+    // A record of a lost save or a size pick belongs to the kit it was made on,
+    // and so does typing that waits for a read.
     dropSpentDoubt(listDoubtRef, contentKitId);
+    if (prev?.kit !== contentKitId) waitingForReadRef.current.clear();
+    // Typing that waits for a read is tried again now (its save reads first).
+    for (const id of waitingForReadRef.current) {
+      if (!slideSaveTimersRef.current[id]) scheduleSlideSaveRef.current(id);
+    }
     // Typing still waiting on its debounce goes out first, as typed.
     const waiting = slideSaveTimersRef.current;
     slideSaveTimersRef.current = {};
@@ -1156,9 +1171,12 @@ export default function CarouselEditorModal({
     const keptIds = initialSlides.length === serverIdsRef.current.length;
     const ids = sent ? [...sent.sentIds] : keptIds ? [...serverIdsRef.current] : newIds(initialSlides.length);
     const typed = new Map(editsRef.current.map((e) => [e.id, e]));
+    // Typing that waits for a read keeps its slide's copy too, so a save that
+    // fails again leaves it in the editor, to go out later.
+    const keep = (id: number) => savedSince.has(id) || waitingForReadRef.current.has(id);
     const seeded = initialSlides.map((s, i) => {
       const seed = seedEditFromSlide(s, ids[i]);
-      const mine = savedSince.has(ids[i]) ? typed.get(ids[i]) : undefined;
+      const mine = keep(ids[i]) ? typed.get(ids[i]) : undefined;
       return mine ? { ...seed, text: mine.text, structured: mine.structured } : seed;
     });
     if (sent) {
@@ -1296,7 +1314,12 @@ export default function CarouselEditorModal({
           // A read below sees the server without this copy: this save sends it.
           savingIdRef.current = id;
           try {
-            if (!(await syncFnsRef.current.confirmServerList())) return;
+            if (!(await syncFnsRef.current.confirmServerList())) {
+              // Nothing was sent: the label says so (not "Saved", nor an older error).
+              waitingForReadRef.current.add(id);
+              setSlideSaveError(SLIDE_SAVE_WAITING_MESSAGE);
+              return;
+            }
             // Not on the server (an added slide whose save has not landed, or a
             // slide the server no longer has): nothing to address. Its text
             // rides in the next slide-list save, or the reset kept it locally.
@@ -1306,6 +1329,7 @@ export default function CarouselEditorModal({
             setSlideSaveError(null);
             try {
               await api.contentKits.updateSlide(contentKitId, at + 1, patch);
+              waitingForReadRef.current.delete(id);
               // The server's copy of that slide is now the patch (merged, as the server merges it).
               serverSlidesRef.current = serverSlidesRef.current.map((s, i) =>
                 i !== at
