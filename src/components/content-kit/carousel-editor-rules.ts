@@ -304,6 +304,13 @@ export const SLIDE_SAVE_UNCONFIRMED_MESSAGE =
   'Could not confirm your slide change was saved. The editor will check before it saves or sends anything else.';
 
 /**
+ * Typed text whose save had to read the server first, and the read failed: it
+ * waits in the editor, and goes out at the next edit, close or reopen.
+ */
+export const SLIDE_SAVE_WAITING_MESSAGE =
+  'Not saved yet. The server did not answer. Keep the editor open and edit again to retry.';
+
+/**
  * Why Post now, Schedule, Download, a restyle or a rebuild did nothing. Shown
  * as a plain sentence (no "Error ..." title).
  */
