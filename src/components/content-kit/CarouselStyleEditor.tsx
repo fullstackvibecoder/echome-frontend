@@ -25,7 +25,21 @@ interface CarouselStyleEditorProps {
   onRestyleComplete: (carousel: {
     slides: RestyledSlide[];
     designPreset?: string;
+    /** The text size the answer's images are drawn at (absent while the server's kill switch is on). */
+    secondLineSize?: 'small' | 'medium' | 'large';
   }) => void;
+  /** Awaited right before the restyle is sent. Throwing cancels it (the carousel
+   *  editor saves typed text first and checks its slides match the server's);
+   *  resolving false cancels it quietly (the caller already said why). */
+  beforeApply?: () => Promise<unknown>;
+  /** True from the moment Apply Style is pressed until the restyle is done or
+   *  cancelled: the carousel editor locks its edits meanwhile. */
+  onBusyChange?: (busy: boolean) => void;
+  /** True while the carousel editor's slides are being rebuilt, by this
+   *  restyle or another: one started before the editor was closed and
+   *  reopened, or Prepare. Apply waits (the server would refuse a second
+   *  rebuild of the kit). */
+  locked?: boolean;
 }
 
 /** A slide as returned by the regenerate endpoint. Carries every server
@@ -78,6 +92,9 @@ export function CarouselStyleEditor({
   uploadId,
   slideCount,
   onRestyleComplete,
+  beforeApply,
+  onBusyChange,
+  locked = false,
 }: CarouselStyleEditorProps) {
   // Default reflects the kit's current rendered style. New kits render as
   // 'branded-overlay' (the modern auto-default), so that's the fallback
@@ -110,6 +127,7 @@ export function CarouselStyleEditor({
     if (applyInFlightRef.current) return;
     applyInFlightRef.current = true;
     setRestyling(true);
+    onBusyChange?.(true);
     try {
       let options: Parameters<typeof api.contentKits.regenerateCarousel>[1] = {};
 
@@ -145,11 +163,13 @@ export function CarouselStyleEditor({
         };
       }
 
+      if ((await beforeApply?.()) === false) return;
       const response = await api.contentKits.regenerateCarousel(kitId, options);
       if (response.success && response.data?.carousel) {
         onRestyleComplete({
           slides: response.data.carousel.slides,
           designPreset: response.data.carousel.designPreset,
+          secondLineSize: response.data.carousel.secondLineSize,
         });
         toast.success('Carousel restyled successfully');
       }
@@ -158,6 +178,7 @@ export function CarouselStyleEditor({
     } finally {
       applyInFlightRef.current = false;
       setRestyling(false);
+      onBusyChange?.(false);
     }
   };
 
@@ -222,7 +243,7 @@ export function CarouselStyleEditor({
       {/* Apply button */}
       <button
         onClick={handleApplyStyle}
-        disabled={restyling || !canApply || isCurrentStyle}
+        disabled={restyling || locked || !canApply || isCurrentStyle}
         className="w-full py-2.5 rounded-xl text-sm font-semibold transition-all disabled:opacity-40 disabled:cursor-not-allowed bg-accent text-white hover:bg-accent/90"
       >
         {restyling ? (

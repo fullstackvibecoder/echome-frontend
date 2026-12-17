@@ -1,14 +1,17 @@
 // A clip edit never refetches the kit page: the page stays mounted (no loader, no lost
-// unsaved post text) and the cards read the editor's newer copy.
+// unsaved post text) and the cards read the editor's newer copy. A carousel edit
+// re-reads it quietly: no loader behind the open editor.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React, { useState } from 'react';
 
 const refresh = vi.hoisted(() => vi.fn());
+const refreshQuietly = vi.hoisted(() => vi.fn());
 const state = vi.hoisted(() => ({
   detail: null as unknown,
   lastEditorProps: null as null | Record<string, any>,
+  lastCarouselProps: null as null | { onCarouselUpdate: () => void },
 }));
 
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'kit1' }), useRouter: () => ({ push: vi.fn() }) }));
@@ -20,6 +23,7 @@ vi.mock('@/hooks/useContentKit', () => ({
     loading: false,
     error: null,
     refresh,
+    refreshQuietly,
   }),
 }));
 vi.mock('@/hooks/useGenerationProgress', () => ({
@@ -61,7 +65,12 @@ vi.mock('@/components/content-kit/ClipEditorModal', () => ({
     return <div data-testid="editor" data-duration={props.clip.duration} data-clip={props.clip.id} />;
   },
 }));
-vi.mock('@/components/content-kit/CarouselEditorModal', () => ({ default: () => null }));
+vi.mock('@/components/content-kit/CarouselEditorModal', () => ({
+  default: (props: { onCarouselUpdate: () => void }) => {
+    state.lastCarouselProps = props;
+    return null;
+  },
+}));
 vi.mock('@/components/content-kit/carousel-editor-rules', () => ({ toEditorSlide: (s: unknown) => s }));
 vi.mock('@/components/content-kit/EmptyStateCards', () => ({ EmptyStateCards: () => null }));
 vi.mock('@/components/content-kit/KitNextStepCard', () => ({ KitNextStepCard: () => null, useKitNextStep: () => null }));
@@ -74,7 +83,9 @@ const clip = { id: 'c1', title: 'Clip A', duration: 30, updatedAt: '2026-01-01T0
 
 beforeEach(() => {
   refresh.mockReset();
+  refreshQuietly.mockReset();
   state.lastEditorProps = null;
+  state.lastCarouselProps = null;
   state.detail = { contentKit: { id: 'kit1', title: 'Kit', contentLinkedin: 'post' }, clips: [clip], content: [] };
 });
 
@@ -88,6 +99,7 @@ describe('kit page and the clip editor', () => {
     act(() => state.lastEditorProps!.onClose());
     expect(screen.queryByText('Loading content...')).toBeNull();
     expect(refresh).not.toHaveBeenCalled();
+    expect(refreshQuietly).not.toHaveBeenCalled();
     expect((screen.getByTestId('post') as HTMLTextAreaElement).value).toBe('unsaved edit');
     expect(screen.getByTestId('clip-card').textContent).toContain('1:15');
   });
@@ -100,6 +112,7 @@ describe('kit page and the clip editor', () => {
     act(() => props.onClose());
     act(() => props.onClipUpdated({ ...clip, duration: 45, updatedAt: '2026-01-01T00:09:00Z' }));
     expect(refresh).not.toHaveBeenCalled();
+    expect(refreshQuietly).not.toHaveBeenCalled();
     expect((screen.getByTestId('post') as HTMLTextAreaElement).value).toBe('unsaved edit');
     expect(screen.getByTestId('clip-card').textContent).toContain('0:45');
     fireEvent.click(screen.getByTestId('clip-card'));
@@ -150,5 +163,17 @@ describe('the page behind the clip editor', () => {
     expect(cardB.closest('[inert]')).toBeNull();
     await tabToAndEnter(cardB);
     expect(screen.getByTestId('editor').getAttribute('data-clip')).toBe('c2');
+  });
+});
+
+describe('kit page and the carousel editor', () => {
+  it('a carousel editor update re-reads the page quietly, never with the loader', () => {
+    state.detail = {
+      ...(state.detail as object),
+      carousel: { slides: [{ slideNumber: 1, text: 'one', publicUrl: 'https://x/A-small.png' }] },
+    };
+    render(<ContentKitDetailContent />);
+    act(() => state.lastCarouselProps!.onCarouselUpdate());
+    expect({ quiet: refreshQuietly.mock.calls.length, loud: refresh.mock.calls.length }).toEqual({ quiet: 1, loud: 0 });
   });
 });
