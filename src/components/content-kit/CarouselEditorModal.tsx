@@ -324,6 +324,10 @@ export default function CarouselEditorModal({
   const [refreshingPreview, setRefreshingPreview] = useState(false);
   const [canvasRenderFailed, setCanvasRenderFailed] = useState(false);
   const [currentPreset, setCurrentPreset] = useState(designPreset || 'auto');
+  // The slide label: whose field save runs, and the last save error or note
+  // (see scheduleSlideSave). Up here because a reset sets the note too.
+  const [savingSlide, setSavingSlide] = useState<number | null>(null);
+  const [slideSaveError, setSlideSaveError] = useState<string | null>(null);
   // Editable per-carousel post caption. Null/empty falls through to the
   // kit-level Instagram caption (fallbackCaption) at post time. The local
   // mirror lets typing feel instant; we PATCH on a 600ms debounce.
@@ -397,7 +401,9 @@ export default function CarouselEditorModal({
   // the save again (the reseed), and so do an unmount and a restyle (they send
   // typing on its debounce too). Their own save landing clears them (and the
   // page re-reads the kit), and so does a slide-list save landing (it carries
-  // every slide's copy). They belong to the kit they were typed on.
+  // every slide's copy). They belong to the kit they were typed on, and go
+  // with their slide when a read or a reset drops it. The note goes with the
+  // last of them.
   const waitingForReadRef = useRef<Set<number>>(new Set());
   // Bumped when a read shows a size another writer set, and how many sends are
   // waiting on their check: such a send refuses to go out, and its refusal is
@@ -594,6 +600,14 @@ export default function CarouselEditorModal({
     syncBusy();
     structVersionRef.current += 1;
     serverIdsRef.current = ids;
+    // Typing that waited for a read on a slide this list does not have went
+    // with that slide (the toast says the list went back or was reloaded), and
+    // the note goes with the last of it.
+    const waited = waitingForReadRef.current.size;
+    for (const id of [...waitingForReadRef.current]) if (!ids.includes(id)) waitingForReadRef.current.delete(id);
+    if (waited > 0 && waitingForReadRef.current.size === 0) {
+      setSlideSaveError((m) => (m === SLIDE_SAVE_WAITING_MESSAGE ? null : m));
+    }
     serverSlidesRef.current = serverSlides;
     staleRef.current = false;
     slidesRef.current = serverSlides;
@@ -1153,7 +1167,10 @@ export default function CarouselEditorModal({
     // A record of a lost save or a size pick belongs to the kit it was made on,
     // and so does typing that waits for a read.
     dropSpentDoubt(listDoubtRef, contentKitId);
-    if (prev?.kit !== contentKitId) waitingForReadRef.current.clear();
+    if (prev?.kit !== contentKitId && waitingForReadRef.current.size > 0) {
+      waitingForReadRef.current.clear();
+      setSlideSaveError((m) => (m === SLIDE_SAVE_WAITING_MESSAGE ? null : m));
+    }
     // Typing that waits for a read is tried again now (its save reads first).
     for (const id of waitingForReadRef.current) {
       if (!slideSaveTimersRef.current[id]) scheduleSlideSaveRef.current(id);
@@ -1308,9 +1325,6 @@ export default function CarouselEditorModal({
   // the write finds the slide's place on the server when it runs (earlier
   // writes in the queue can move it). Structural ops cancel unfired timers:
   // their text rides in the slide-list save. `savingSlide` holds a slide id.
-  const [savingSlide, setSavingSlide] = useState<number | null>(null);
-  const [slideSaveError, setSlideSaveError] = useState<string | null>(null);
-
   const scheduleSlideSave = useCallback(
     (id: number) => {
       const existing = slideSaveTimersRef.current[id];
@@ -1332,8 +1346,14 @@ export default function CarouselEditorModal({
             // Not on the server (an added slide whose save has not landed, or a
             // slide the server no longer has): nothing to address. Its text
             // rides in the next slide-list save, or the reset kept it locally.
+            // Either way it no longer waits for a read.
             const at = serverIdsRef.current.indexOf(id);
-            if (at < 0) return;
+            if (at < 0) {
+              if (waitingForReadRef.current.delete(id) && waitingForReadRef.current.size === 0) {
+                setSlideSaveError((m) => (m === SLIDE_SAVE_WAITING_MESSAGE ? null : m));
+              }
+              return;
+            }
             setSavingSlide(id);
             setSlideSaveError(null);
             try {
