@@ -13,7 +13,7 @@ describe('noteToCopy', () => {
     expect(noteToCopy('update_failed')).toBe(FAILED_COPY);
     expect(noteToCopy('resend_rejected')).toBe(RESEND_REJECTED_COPY);
     expect(noteToCopy('MEDIA_KEPT_SCHEDULE_EDITS')).toBe(
-      "This post keeps the slide changes you made while scheduling, so slide edits here won't update it. Caption edits still do.",
+      "This post keeps the images or video it was scheduled with, so kit changes to them won't reach it. Caption edits still do.",
     );
     expect(noteToCopy('media_kept_schedule_edits')).toBe(MEDIA_KEPT_COPY);
   });

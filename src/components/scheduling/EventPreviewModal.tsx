@@ -16,7 +16,7 @@ import { api } from '@/lib/api-client';
 import type { PlatformSync } from '@/lib/api-client';
 import { toast } from 'sonner';
 import { extractError, extractErrorMessage } from '@/lib/error-utils';
-import { noteToCopy, FAILED_COPY, TOO_LATE_COPY } from './scheduled-sync-copy';
+import { noteToCopy, notUpdatedCopy, keptNoteCopy, TOO_LATE_COPY } from './scheduled-sync-copy';
 import { isHolding, formatRetryTime, latestHold, useNowWhile, DISMISS_HELD_CODE } from './held-rows';
 import { platformLabel } from '@/components/content-kit/fanout-failures';
 import {
@@ -104,6 +104,9 @@ export function EventPreviewModal({ event, onClose, onChanged }: Props) {
       onChanged();
     } catch (e: unknown) {
       toast.error(extractErrorMessage(e, 'Dismiss failed'));
+      // A held row's refusal changes nothing here, but the calendar may be out of step with the hold
+      // (clock skew), so refresh it, as Retry does.
+      if (extractError(e).code === DISMISS_HELD_CODE) onChanged();
     } finally {
       setBusyPostId(null);
     }
@@ -138,10 +141,10 @@ export function EventPreviewModal({ event, onClose, onChanged }: Props) {
         onClose();
       } else {
         const names = failed.map((p) => platformLabel(p.platform)).join(', ');
-        // A refusal for a held row carries the server's own text: say that, not "try again in a minute".
+        // A refusal (a held row, or a post being updated) carries the server's own text: say that, not "try again in a minute".
         const heldText = failed
           .map((p) => results[toDismiss.indexOf(p)])
-          .map((r) => (r.status === 'rejected' && extractError(r.reason).code === DISMISS_HELD_CODE ? extractErrorMessage(r.reason, '') : ''))
+          .map((r) => (r.status === 'rejected' && extractError(r.reason).status === 409 ? extractErrorMessage(r.reason, '') : ''))
           .find((t) => !!t);
         const advice = heldText || `Try ${failed.length === 1 ? 'that one' : 'those'} again in a minute.`;
         toast.error(
@@ -380,12 +383,22 @@ function MediaThumb({ url }: { url: string }) {
 function syncNoteFor(p: FanoutEventForPreview['platforms'][number]): string | null {
   const sync = p.sync;
   if (!sync) return null;
-  if (sync.state === 'not_updated') return noteToCopy(sync.note) ?? FAILED_COPY;
-  if (sync.state === 'too_late') return noteToCopy(sync.note) ?? TOO_LATE_COPY;
-  // Any other note (for example "kept your slide edits") promises caption updates,
-  // so it shows only while the post still follows edits.
-  if (!sync.follows_edits) return null;
-  return noteToCopy(sync.note);
+  const parts: string[] = [];
+  if (sync.state === 'not_updated') {
+    // A held row has no note of its own: its held text is shown above, so nothing here.
+    const copy = notUpdatedCopy(p.status, sync.note);
+    if (copy) parts.push(copy);
+  } else if (sync.state === 'too_late') {
+    parts.push(noteToCopy(sync.note) ?? TOO_LATE_COPY);
+  } else if (sync.follows_edits) {
+    // Any other note promises caption updates, so it shows only while the post still follows edits.
+    const copy = noteToCopy(sync.note);
+    if (copy) parts.push(copy);
+  }
+  // The kept-images-or-video line sits beside any state's own note.
+  const kept = keptNoteCopy(sync);
+  if (kept && !parts.includes(kept)) parts.push(kept);
+  return parts.length > 0 ? parts.join(' ') : null;
 }
 
 function SyncBadge({ sync, status }: { sync?: PlatformSync; status: string }) {

@@ -1079,6 +1079,8 @@ export default function CarouselEditorModal({
       }
       savedSizeRef.current = target;
       sizeDoubtRef.current = null;
+      // The size is saved (it is a fingerprinted field of the post): tell the note.
+      notifyOutputEdited({ sourceOutputId: `carousel:${contentKitId}`, kitId: contentKitId });
       let sync: SlideListSync = 'same';
       if (
         rendered &&
@@ -1505,6 +1507,8 @@ export default function CarouselEditorModal({
       });
       if (response.success && response.data?.carousel?.slides) {
         const composed = response.data.carousel.slides;
+        // The server saved the compose (a photo is a fingerprinted field): tell the note.
+        notifyOutputEdited({ sourceOutputId: `carousel:${contentKitId}`, kitId: contentKitId });
         // A reorder/insert/delete/restyle happened while this request was in
         // flight: its slides are in the old order, so applying them would
         // corrupt local state (and the next structural payload). Drop it and
@@ -1767,6 +1771,8 @@ export default function CarouselEditorModal({
         adoptServerSize(response.data.carousel.secondLineSize);
         // And in the style it carries: the server resolves 'auto' to one.
         if (response.data.carousel.designPreset) setCurrentPreset(response.data.carousel.designPreset);
+        // It saved the backgrounds it made: tell the note.
+        notifyOutputEdited({ sourceOutputId: `carousel:${contentKitId}`, kitId: contentKitId });
         onCarouselUpdate();
         if (newSlides.some((s: CarouselSlide) => s.backgroundUrl)) {
           toast.success('Drag text to reposition');
@@ -1871,6 +1877,8 @@ export default function CarouselEditorModal({
         });
         if (response.success && response.data?.carousel?.slides) {
           const composed = response.data.carousel.slides;
+          // Compose saves the photos it was given, so a photo picked just before Download is saved here.
+          notifyOutputEdited({ sourceOutputId: `carousel:${contentKitId}`, kitId: contentKitId });
           if (slideIndex !== undefined) {
             const s = composed[slideIndex];
             if (s) await downloadImage(s.publicUrl, `carousel-slide-${s.slideNumber}.png`);
@@ -2021,6 +2029,8 @@ export default function CarouselEditorModal({
     if (carousel.designPreset) {
       setCurrentPreset(carousel.designPreset);
     }
+    // The restyle saved a new template and background: tell the note.
+    notifyOutputEdited({ sourceOutputId: `carousel:${contentKitId}`, kitId: contentKitId });
     onCarouselUpdate();
   };
 

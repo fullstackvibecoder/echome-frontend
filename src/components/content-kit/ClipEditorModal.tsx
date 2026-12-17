@@ -1262,6 +1262,8 @@ export default function ClipEditorModal({
     (media: { url: string; thumbnailUrl: string | null }, bounds: { startTime: number; endTime: number }) => {
       // Show the new video and bounds now; the fresh clip replaces them when it lands.
       setPendingMedia({ url: media.url });
+      // The trim (or a reset) has landed and the trim bounds are part of the post: tell the note.
+      notifyOutputEdited({ sourceOutputId: `clip:${clip.id}` });
       const prev = liveRef.current;
       // A clip joined from several cuts keeps its stored length (the bounds span the gaps too).
       // Judged by the master: a clip with one cut left, or one coming back, is still one.
@@ -1305,7 +1307,7 @@ export default function ClipEditorModal({
       setTrimRunningClip(null);
       refreshAfterTrim(count);
     },
-    [refreshAfterTrim, syncBusy, reportSave, setPendingMedia, setTrimRunningClip],
+    [refreshAfterTrim, syncBusy, reportSave, setPendingMedia, setTrimRunningClip, clip.id],
   );
   // Retry whichever half of the reload failed; the typo list stays locked until both land.
   const retryTrimReload = useCallback(() => {

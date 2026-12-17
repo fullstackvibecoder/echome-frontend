@@ -29,4 +29,10 @@ describe('VisualPostActions mounts the sync note', () => {
     await act(async () => {});
     expect(noteProps.calls.at(-1)).toMatchObject({ kitId: 'k1', outputKind: 'reel' });
   });
+
+  it('mounts no note of its own when its parent keeps one mounted across renders (R4)', async () => {
+    render(<VisualPostActions contentKitId="k1" sourceOutputId="reel:k1" caption="c" mediaUrls={['https://x/1.mp4']} outputKind="reel" showSyncNote={false} />);
+    await act(async () => {});
+    expect(noteProps.calls).toEqual([]);
+  });
 });

@@ -168,6 +168,8 @@ export function InlineWrittenContent({
         if (newContent) {
           setEditedTexts((prev) => ({ ...prev, [activePlatform]: newContent }));
         }
+        // The route wrote the platform column a scheduled post follows: tell the note.
+        notifyOutputEdited({ kitId: contentKitId });
       }
       onContentUpdate();
     } catch (err) {

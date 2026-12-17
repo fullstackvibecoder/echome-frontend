@@ -13,7 +13,7 @@ export const FAILED_COPY = "We couldn't update this scheduled post. The earlier 
 export const RESEND_REJECTED_COPY =
   'We took down the earlier version to post your change, but the platform did not accept the new one. Retry it from the calendar.';
 export const MEDIA_KEPT_COPY =
-  "This post keeps the slide changes you made while scheduling, so slide edits here won't update it. Caption edits still do.";
+  "This post keeps the images or video it was scheduled with, so kit changes to them won't reach it. Caption edits still do.";
 
 /** Codes the backend writes (A: too_late, update_failed, resend_rejected; B adds MEDIA_KEPT_SCHEDULE_EDITS). Nothing else. */
 const CODE_COPY: Record<string, string> = {
@@ -25,6 +25,24 @@ const CODE_COPY: Record<string, string> = {
 
 /** Sentences the calendar route already maps for us (exact match only). */
 const SERVER_SENTENCES = new Set<string>([TOO_LATE_COPY, FAILED_COPY, RESEND_REJECTED_COPY, MEDIA_KEPT_COPY]);
+
+/**
+ * The "not updated" wording for a row. A scheduled row falls back to the generic
+ * line. A failed row never does: its earlier version is not still scheduled, so it
+ * shows only its own note (a refused re-send), and a held row, whose note is null,
+ * shows its held text elsewhere.
+ */
+export function notUpdatedCopy(status: string, note: string | null | undefined): string | null {
+  const own = noteToCopy(note);
+  if (own) return own;
+  return status === 'failed' ? null : FAILED_COPY;
+}
+
+/** The kept-images-or-video line, when the row follows edits and keeps its media. */
+export function keptNoteCopy(sync: PlatformSync | undefined): string | null {
+  if (!sync?.follows_edits) return null;
+  return noteToCopy(sync.kept_note) === MEDIA_KEPT_COPY ? MEDIA_KEPT_COPY : null;
+}
 
 /** Our wording for a stored note, or null when it is empty or not one we know. */
 export function noteToCopy(note: string | null | undefined): string | null {
@@ -91,7 +109,8 @@ export function buildSyncLines(posts: SyncPostLike[], nowMs: number = Date.now()
   }
 
   const notUpdated = tracked.filter((p) => p.sync!.state === 'not_updated');
-  for (const text of unique(notUpdated.map((p) => noteToCopy(p.sync!.note) ?? FAILED_COPY))) {
+  const notUpdatedTexts = notUpdated.map((p) => notUpdatedCopy(p.status, p.sync!.note)).filter((t): t is string => !!t);
+  for (const text of unique(notUpdatedTexts)) {
     lines.push({ key: `not_updated:${text}`, tone: 'warn', text });
   }
 
@@ -108,12 +127,13 @@ export function buildSyncLines(posts: SyncPostLike[], nowMs: number = Date.now()
   // while the post follows edits: with the switch off, "caption edits still do"
   // would promise an update that will not come.
   const stateOwnsNote = (p: SyncPostLike) => p.sync!.state === 'too_late' || p.sync!.state === 'not_updated';
-  const extra = unique(
-    live
+  const extra = unique([
+    ...live
       .filter((p) => !stateOwnsNote(p) && p.sync!.follows_edits)
-      .map((p) => noteToCopy(p.sync!.note))
-      .filter((t): t is string => !!t),
-  );
+      .map((p) => noteToCopy(p.sync!.note)),
+    // The kept-media line sits beside any state's own line.
+    ...live.map((p) => keptNoteCopy(p.sync)),
+  ].filter((t): t is string => !!t));
   for (const text of extra) lines.push({ key: `note:${text}`, tone: 'info', text });
 
   return lines;

@@ -78,6 +78,8 @@ interface Props {
   mediaUrls: string[];
   /** Hint for the platform list: e.g., 'carousel', 'reel' — not used yet but reserved */
   outputKind?: 'carousel' | 'clip' | 'reel';
+  /** False when the parent keeps its own sync note mounted (the reel editor does, across a re-compose). Default true. */
+  showSyncNote?: boolean;
   /**
    * Optional recipe for producing post-ready media in the background. When set,
    * the post is saved as `pending_finalize` and rendered by a worker before
@@ -110,7 +112,7 @@ const API_AUTOPOST_PLATFORMS = ['instagram', 'linkedin', 'facebook', 'threads', 
 // they're opt-in and video-eligibility-gated, so we don't auto-select them.
 const DEFAULT_SELECTED_PLATFORMS = ['instagram', 'linkedin', 'facebook', 'threads'];
 
-export function VisualPostActions({ contentKitId, sourceOutputId, caption, mediaUrls, finalizationRecipe, disabledReasons, youtubeTitle, youtubeDurationSeconds, beforeSubmit, getMediaUrls, getFinalizationRecipe, outputKind }: Props) {
+export function VisualPostActions({ contentKitId, sourceOutputId, caption, mediaUrls, finalizationRecipe, disabledReasons, youtubeTitle, youtubeDurationSeconds, beforeSubmit, getMediaUrls, getFinalizationRecipe, outputKind, showSyncNote = true }: Props) {
   const { canAutoPost } = useSubscription();
 
   const [connectedAccounts, setConnectedAccounts] = useState<PlatformId[]>([]);
@@ -375,7 +377,7 @@ export function VisualPostActions({ contentKitId, sourceOutputId, caption, media
         </div>
       )}
 
-      <ScheduledSyncNote sourceOutputId={sourceOutputId} kitId={contentKitId} outputKind={sourceOutputId ? undefined : outputKind} />
+      {showSyncNote && <ScheduledSyncNote sourceOutputId={sourceOutputId} kitId={contentKitId} outputKind={sourceOutputId ? undefined : outputKind} />}
     </div>
   );
 }

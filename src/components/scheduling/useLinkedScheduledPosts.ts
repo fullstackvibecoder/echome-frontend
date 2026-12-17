@@ -85,12 +85,15 @@ function baselineOf(posts: LinkedScheduledPost[]): Map<string, RowWatch> {
 function advanceWatch(watch: EditWatch, posts: LinkedScheduledPost[]): void {
   for (const p of posts) {
     if (!p.sync) continue;
+    const state = p.sync.state;
     let w = watch.rows.get(p.post_id);
     if (!w) {
-      w = { baseState: null, baseUpdatedAt: null, sawUpdating: false, done: false };
+      // No baseline (the edit was heard before the first load returned): this first
+      // sighting is the baseline, so an earlier outcome is never read as this edit's.
+      w = { baseState: state, baseUpdatedAt: p.sync.updated_at ?? null, sawUpdating: state === 'updating', done: false };
       watch.rows.set(p.post_id, w);
+      continue;
     }
-    const state = p.sync.state;
     if (state === 'updating') { w.sawUpdating = true; continue; }
     if (OUTCOME_STATES.has(state ?? '') && (w.sawUpdating || state !== w.baseState || p.sync.updated_at !== w.baseUpdatedAt)) {
       w.done = true;

@@ -25,7 +25,7 @@ import { toast } from 'sonner';
 import { extractErrorMessage } from '@/lib/error-utils';
 import { Loader2, Send, CalendarClock, ExternalLink, Copy } from 'lucide-react';
 import { ScheduledSyncNote } from '@/components/scheduling/ScheduledSyncNote';
-import { SCHEDULED_POSTS_CHANGED_EVENT } from '@/components/scheduling/scheduled-sync-events';
+import { SCHEDULED_POSTS_CHANGED_EVENT, notifyOutputEdited } from '@/components/scheduling/scheduled-sync-events';
 
 type PostingMode = 'api' | 'link';
 
@@ -44,6 +44,17 @@ const PLATFORM_CONFIG: Record<string, { label: string; mode: PostingMode; compos
   bluesky:         { label: 'Bluesky',   mode: 'api',  composeUrl: 'https://bsky.app' },
   google_business: { label: 'Google Business', mode: 'link', composeUrl: 'https://business.google.com' },
 };
+
+/**
+ * Best-effort save of the live text to the kit column, so a post's text is not lost. A scheduled
+ * post follows that column, so a save that landed is an edit the sync note should watch for.
+ */
+function saveTextToKit(contentKitId: string, fieldName: string, text: string) {
+  api.contentKits
+    .update(contentKitId, { [fieldName]: text } as any)
+    .then(() => notifyOutputEdited({ kitId: contentKitId }))
+    .catch(() => {/* best-effort */});
+}
 
 interface Props {
   platform: string;
@@ -114,7 +125,7 @@ export function WrittenPostActions({ platform, contentKitId, sourceOutputId, tex
       });
       toast.success(`Posted to ${cfg.label}`);
       if (contentKitId && fieldName) {
-        api.contentKits.update(contentKitId, { [fieldName]: text } as any).catch(() => {/* best-effort */});
+        saveTextToKit(contentKitId, fieldName, text);
       }
     } catch (err: unknown) {
       console.error('[WrittenPostActions] Post failed', err);
@@ -138,7 +149,7 @@ export function WrittenPostActions({ platform, contentKitId, sourceOutputId, tex
         });
         toast.success(`Scheduled for ${cfg.label}`);
         if (contentKitId && fieldName) {
-          api.contentKits.update(contentKitId, { [fieldName]: text } as any).catch(() => {/* best-effort */});
+          saveTextToKit(contentKitId, fieldName, text);
         }
       } else {
         // Fallback: create a reminder (works for all tiers and all platforms)
@@ -152,7 +163,7 @@ export function WrittenPostActions({ platform, contentKitId, sourceOutputId, tex
         });
         toast.success(`Reminder set for ${cfg.label}`);
         if (contentKitId && fieldName) {
-          api.contentKits.update(contentKitId, { [fieldName]: text } as any).catch(() => {/* best-effort */});
+          saveTextToKit(contentKitId, fieldName, text);
         }
       }
       setShowSchedule(false);
