@@ -59,6 +59,7 @@ import {
 // The re-check of fix wave 5 (b584b68e) found two must-fixes (fix wave 6, at the end):
 // W6-MF-1: a read that let a slide-list change stand left typing that waited
 //          for a read unsent, behind "Saved".
+// W6-MF-2: "Not saved yet" stayed after the typing it was about was gone.
 
 const api = {
   updateCarouselSlides: vi.fn(),
@@ -2019,6 +2020,15 @@ describe('W5-FU4: Prepare waits for a restyle, and takes the style its answer ca
 // ---------------------------------------------------------------------------
 // Fix wave 6: the two must-fixes of the re-check of fix wave 5 (b584b68e).
 
+/** Another tab's fifth slide. */
+const slideE = (): FakeSlide => ({
+  slideNumber: 5,
+  text: 'text E',
+  publicUrl: 'https://x/E-small.png',
+  template: 'branded-overlay-last',
+  structured: { headline: 'HE', body: 'bE' },
+});
+
 describe('W6-MF-1: a read that lets a slide-list change stand also sends typing that waited for a read', () => {
   it('L1: a reorder landed with its answer lost, unread; B waits; the server is back; typing on C saves C, and B too', async () => {
     render(<Parent />);
@@ -2081,5 +2091,120 @@ describe('W6-MF-1: a read that lets a slide-list change stand also sends typing 
       shown: ['typed B', 'typed C', 'HA', 'HD'],
     });
     // b584b68e: afterC.serverB 'HB' behind 'Saved' (the close then saved B)
+  });
+});
+
+describe('W6-MF-2: "Not saved yet" goes with the typing it is about', () => {
+  it('L2: B waits; another tab adds a slide; the server is back; typing on C reloads the list: B\'s typing is gone, and so is its note', async () => {
+    render(<Parent />);
+    await flush();
+    fake.failReads = 1000;
+    await lostReorderNeverLands(); // unread: the editor shows [B, C, A, D]
+    await flush();
+    select(0); // B
+    type('typed B');
+    await flush();
+    const waiting = saveLabel();
+    fake.slides = [...fake.slides, slideE()]; // another tab adds a slide
+    fake.failReads = 0; // the server is back
+    clearToasts();
+    select(1); // C
+    type('typed C');
+    await flush();
+    await flush();
+    expect({ waiting, label: saveLabel(), said: toasts(), shown: shown() }).toEqual({
+      waiting: WAITING,
+      label: 'Saved',
+      said: ['This carousel was changed somewhere else, so the editor now shows the saved slides.'],
+      shown: ['HA', 'HB', 'HC', 'HD', 'HE'],
+    });
+    // b584b68e: label WAITING under the reload toast
+  });
+
+  it('L3: B waits on one kit; the editor moves to the next kit: no note there', async () => {
+    const props = (kit: string) => ({
+      open: true,
+      onClose: () => {},
+      slides: clone(fake.slides) as never,
+      contentKitId: kit,
+      designPreset: 'branded-overlay',
+      secondLineSize: 'small' as never,
+      suggestedCaption: 'a caption',
+      onCarouselUpdate: () => {},
+    });
+    const { rerender } = render(<CarouselEditorModal {...props('kit1')} />);
+    await flush();
+    fake.failReads = 1000;
+    await lostReorderNeverLands();
+    await flush();
+    select(0);
+    type('typed B');
+    await flush(); // waits for a read, on kit1
+    const waiting = saveLabel();
+    fake.failReads = 0;
+    rerender(<CarouselEditorModal {...props('kit2')} />);
+    await flush();
+    select(1);
+    expect({ waiting, label: saveLabel() }).toEqual({ waiting: WAITING, label: 'Saved' });
+    // b584b68e: label WAITING on kit2, where nothing waits
+  });
+
+  it('L4: a lost insert that never landed, unread; typing on the new slide waits; the server is back; a restyle reads and the slide goes: its note goes too', async () => {
+    render(<Parent />);
+    await flush();
+    fake.failReads = 1000;
+    api.updateCarouselSlides.mockImplementationOnce(async () => {
+      throw timeoutError(15000);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add slide at end' }));
+    await flush();
+    select(4); // the new slide
+    type('typed X');
+    await flush();
+    const waiting = saveLabel();
+    fake.failReads = 0; // the server is back
+    clearToasts();
+    restyle('Quote Card'); // it sends the waiting typing first, and that save's read finds the insert never landed
+    await flush();
+    select(1);
+    expect({ waiting, label: saveLabel(), said: toasts(), count: filmstripProps.slides.length }).toEqual({
+      waiting: WAITING,
+      label: 'Saved',
+      said: [
+        'Your slides changed while this waited, so the style was not changed. Check them, then try again.',
+        'Your last slide change was not saved, so the slides are back to the last saved version.',
+      ],
+      count: 4,
+    });
+    // b584b68e: label WAITING under the toast that says the slides went back
+  });
+
+  it('a close takes the page\'s list, whose count another tab changed, while typing waits: that typing went with the old list, so its note goes', async () => {
+    render(<Parent />);
+    await flush();
+    fake.failStructural = [conflict()]; // the reorder is refused
+    fake.failReads = 1000; // and its read-back fails: the editor has not read the server
+    act(() => { filmstripProps.onReorder(0, 2); });
+    await flush();
+    select(0); // B, as the editor shows it
+    type('typed B');
+    await flush(); // its save cannot read: it waits
+    const waiting = saveLabel();
+    fake.slides = [...fake.slides, slideE()]; // another tab adds a slide
+    act(() => page.refresh()); // the page re-reads; the editor's own read of it fails
+    await flush();
+    fake.failReads = 0; // the server is back
+    act(() => page.setOpen(false)); // the close takes the page's list, with new ids: B's try finds no slide
+    await flush();
+    act(() => page.setOpen(true));
+    await flush();
+    select(1);
+    expect({ waiting, label: saveLabel(), shown: shown(), server: headlines(fake.slides) }).toEqual({
+      waiting: WAITING,
+      label: 'Saved',
+      shown: ['HA', 'HB', 'HC', 'HD', 'HE'],
+      server: ['HA', 'HB', 'HC', 'HD', 'HE'],
+    });
+    // b584b68e: label WAITING on the page's list, where B's typing is gone
   });
 });
