@@ -136,6 +136,11 @@ export function ClipCutTrimControls({
   // The clip whose Apply or Reset request is out. Until the server answers it, a read cannot tell this
   // tab's job from the state before the claim, so a read's job status is ignored: the answer starts the poll.
   const startingRef = useRef<string | null>(null);
+  // The clip the panel shows now: a start answered after a clip change is followed when its clip shows again.
+  const shownClipRef = useRef(clipId);
+  useEffect(() => {
+    shownClipRef.current = clipId;
+  }, [clipId]);
   const openRef = useRef(false);
   const mountedRef = useRef(true);
   const loadTokenRef = useRef(0);
@@ -438,6 +443,8 @@ export function ClipCutTrimControls({
     if (startingRef.current === clipId) startingRef.current = null;
   }, [clipId]);
 
+  // An answer that comes after the panel moved to another clip is dropped there: the read when the clip shows
+  // again follows its job, and tells the outcome once.
   const handleApply = useCallback(async () => {
     applySeqRef.current += 1;
     begin(lastReadRef.current ? trimMarkOf(lastReadRef.current) : null);
@@ -449,9 +456,11 @@ export function ClipCutTrimControls({
         cuts: edits.map((e) => (e.removed ? { removed: true as const } : { start: e.start, end: e.end })),
       });
       startAnswered();
+      if (shownClipRef.current !== clipId) return;
       startPolling();
     } catch (err) {
       startAnswered();
+      if (shownClipRef.current !== clipId) return;
       handleStartError(err, 'Failed to start trim');
       const { code, index } = extractApiError(err, '');
       const text = refusalText(code, index);
@@ -468,9 +477,11 @@ export function ClipCutTrimControls({
     try {
       await api.clips.resetTrim(uploadId, clipId);
       startAnswered();
+      if (shownClipRef.current !== clipId) return;
       startPolling();
     } catch (err) {
       startAnswered();
+      if (shownClipRef.current !== clipId) return;
       handleStartError(err, 'Failed to reset trim');
     }
   }, [begin, onTrimStart, uploadId, clipId, startAnswered, startPolling, handleStartError]);
