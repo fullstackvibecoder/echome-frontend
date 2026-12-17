@@ -38,6 +38,8 @@ function ContentKitListInner() {
   const {
     items: rawItems,
     stats,
+    state: { searchQuery },
+    pagination: { hasMore },
     isLoading,
     error,
     setSearchQuery,
@@ -116,8 +118,11 @@ function ContentKitListInner() {
     return parts.join(' \u00b7 ');
   }, [stats]);
 
+  // A search or a voice with nothing in it is not an empty library, so the page and its controls stay.
+  const filtering = searchQuery !== '' || voiceFilter !== 'all';
+
   // Error state
-  if (error && items.length === 0) {
+  if (error && items.length === 0 && !filtering) {
     return (
       <div className="container mx-auto px-6 py-8 max-w-7xl">
         <div className="flex flex-col items-center justify-center py-24 text-center">
@@ -134,7 +139,7 @@ function ContentKitListInner() {
   }
 
   // Loading state
-  if (isLoading && items.length === 0) {
+  if (isLoading && items.length === 0 && !filtering) {
     return (
       <div className="container mx-auto px-6 py-8 max-w-7xl">
         <div className="flex items-center justify-center py-24">
@@ -145,7 +150,7 @@ function ContentKitListInner() {
   }
 
   // Empty state
-  if (!isLoading && items.length === 0 && !error) {
+  if (!isLoading && items.length === 0 && !error && !filtering) {
     return (
       <div className="container mx-auto px-6 py-8 max-w-7xl">
         <div className="flex flex-col items-center justify-center py-20 text-center max-w-xl mx-auto">
@@ -187,6 +192,7 @@ function ContentKitListInner() {
             <input
               type="text"
               placeholder="Search kits..."
+              value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="bg-bg-secondary border border-border rounded-lg pl-9 pr-3 py-2 text-sm text-text-primary placeholder:text-text-secondary focus:outline-none focus:ring-2 focus:ring-accent/50 w-48 sm:w-56"
             />
@@ -261,6 +267,10 @@ function ContentKitListInner() {
         scheduleCounts={scheduleCounts}
         onDelete={setPendingDelete}
       />
+
+      {items.length === 0 && !isLoading && !hasMore && (
+        <p className="py-16 text-center text-sm text-text-secondary">No kits match.</p>
+      )}
 
       <ZoomPasswordModal
         open={passcodeTarget !== null}
