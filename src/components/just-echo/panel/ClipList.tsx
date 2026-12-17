@@ -37,7 +37,9 @@ export function ClipList({
 
   return (
     <>
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(176px,1fr))] gap-3">
+      {/* Inert while the editor is open: no key or screen reader reaches a card behind it, so nothing here can
+          change which clip it edits. */}
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(176px,1fr))] gap-3" inert={!!active}>
         {clips.map(newest).map((clip, index) => (
           <OutputCard
             key={clip.id}

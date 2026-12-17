@@ -35,4 +35,23 @@ describe('clipPlayDuration', () => {
     expect(clipPlayDuration(joined, { startTime: 320, endTime: 335 })).toBe(39.53);
     expect(clipPlayDuration({ ...joined, duration: 12.5 })).toBe(12.5);
   });
+
+  it('a 3-cut master trimmed to one cut keeps the stored length, also while the bounds span all of it', () => {
+    const master = [
+      { start: 10, end: 20 },
+      { start: 30, end: 40 },
+      { start: 50, end: 60 },
+    ];
+    const oneLeft = { startTime: 30, endTime: 40, duration: 10, sourceRanges: [master[1]], originalSourceRanges: master };
+    expect(clipPlayDuration(oneLeft)).toBe(10);
+    // A cut comes back: the bounds are the master's span (50 s) until the fresh clip lands.
+    expect(clipPlayDuration({ ...oneLeft, startTime: 10, endTime: 60 })).toBe(10);
+    // No stored length: the sum of the kept cuts, never the span.
+    expect(clipPlayDuration({ ...oneLeft, duration: null, startTime: 10, endTime: 60 })).toBe(10);
+  });
+
+  it('a one-cut master that was trimmed still uses its bounds', () => {
+    const clip = { startTime: 12, endTime: 20, duration: 8, sourceRanges: [{ start: 12, end: 20 }], originalSourceRanges: [{ start: 10, end: 20 }] };
+    expect(clipPlayDuration(clip)).toBe(8);
+  });
 });
