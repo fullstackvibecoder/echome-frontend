@@ -1752,6 +1752,34 @@ describe('W5-FU1: a field save that cannot read the server says so, and a close 
     // c2b8bdbd: after 'HB' (the unmount fired only saves on their debounce)
   });
 
+  it.each([
+    ['the server is back: the typing is saved first, and the restyle keeps it', 0, { server: 'typed B', shown: 'typed B', label: 'Saved', rebuilds: 1 }],
+    ['the server is still down: the restyle is not sent, and the typing and the note stay', 1000, { server: 'HB', shown: 'typed B', label: WAITING, rebuilds: 0 }],
+  ])('a style applied while typing waits for a read: %s', async (_name, failReads, expected) => {
+    render(<Parent />);
+    await flush();
+    sizeLandsLate(5_000_000); // never lands in this test
+    fireEvent.click(radio('Large'));
+    await tick(10);
+    fake.failReads = 1000;
+    select(1);
+    type('typed B');
+    await flush();
+    expect(saveLabel()).toBe(WAITING);
+    fake.failReads = failReads;
+    const rebuilds = api.regenerateCarousel.mock.calls.filter((c: unknown[]) => !(c[1] as { composeOnly?: boolean })?.composeOnly).length;
+    restyle('Quote Card');
+    await flush();
+    select(1);
+    expect({
+      server: headlines(fake.slides)[1],
+      shown: headline().value,
+      label: saveLabel(),
+      rebuilds: api.regenerateCarousel.mock.calls.filter((c: unknown[]) => !(c[1] as { composeOnly?: boolean })?.composeOnly).length - rebuilds,
+    }).toEqual(expected);
+    // 837d2d31, server back: server and shown 'HB' (the restyle was built without the typing, and its answer dropped it), label still WAITING
+  });
+
   it('the server is still down at the close and the reopen: the typing and the note stay; the next edit once it is back saves both slides', async () => {
     render(<Parent />);
     await flush();

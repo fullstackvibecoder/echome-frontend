@@ -394,8 +394,8 @@ export default function CarouselEditorModal({
   const savingIdRef = useRef<number | null>(null);
   // Slides whose field save had to read the server first, and the read failed:
   // their typing is only in the editor. A close or a reopen keeps it and tries
-  // the save again (the reseed), and so does an unmount (it tries, as it does
-  // for typing on its debounce). Their own save landing clears them (and the
+  // the save again (the reseed), and so do an unmount and a restyle (they send
+  // typing on its debounce too). Their own save landing clears them (and the
   // page re-reads the kit), and so does a slide-list save landing (it carries
   // every slide's copy). They belong to the kit they were typed on.
   const waitingForReadRef = useRef<Set<number>>(new Set());
@@ -1890,10 +1890,15 @@ export default function CarouselEditorModal({
   };
 
   // A restyle rebuilds the slides from what the server holds: send typed text
-  // still waiting on its debounce first, and make sure the list is the server's.
+  // still waiting on its debounce (or for a read) first, and make sure the list
+  // is the server's.
   // Resolves false when the slide check refused (its toast says why), which
   // cancels the restyle quietly.
   const prepareRestyle = async () => {
+    // Typing that waits for a read goes out too (its save reads first).
+    for (const id of waitingForReadRef.current) {
+      if (!slideSaveTimersRef.current[id]) scheduleSlideSaveRef.current(id);
+    }
     const waiting = Object.values(slideSaveTimersRef.current);
     slideSaveTimersRef.current = {};
     for (const t of waiting) {
