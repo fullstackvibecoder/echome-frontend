@@ -1292,8 +1292,10 @@ const sizesStored = () => fake.slides.map((s) => sizeOfUrl(s.publicUrl) || '-');
 
 describe('W4-MF-1: a rebuild refused at once never unlocks typing while another one runs', () => {
   // The review's test, as written. Since W4-FU4 the reopened editor's Apply is
-  // disabled, so that second restyle is not even sent; the next test covers a
-  // refusal that does reach the lock.
+  // disabled, so that second restyle is not even sent, and since W5-FU4 neither
+  // is Prepare (the next test): no button sends a second rebuild while one
+  // runs. The count stays, so a refusal that still reaches the lock cannot
+  // unlock typing.
   it('L4c: closed mid-restyle, reopened, the same style applied again and refused (409): typing stays locked until the first restyle answers', async () => {
     render(<Parent />);
     await flush();
@@ -1341,7 +1343,7 @@ describe('W4-MF-1: a rebuild refused at once never unlocks typing while another 
     // 15fbb3e4: afterRefusal { locked: false, note: false }, typedShown 'typed B', then 'HB' everywhere
   });
 
-  it('Prepare pressed while a restyle runs, and refused at once (409): typing stays locked until the restyle answers', async () => {
+  it('Prepare pressed while a restyle runs: it is disabled (W5-FU4), nothing is sent, and typing stays locked until the restyle answers', async () => {
     withTextBoxFirstSlide();
     render(<Parent />);
     await flush();
@@ -1350,7 +1352,7 @@ describe('W4-MF-1: a rebuild refused at once never unlocks typing while another 
     select(0);
     restyle('Quote Card');
     await tick(500);
-    fireEvent.click(screen.getByText('Enable drag positioning')); // takes the edit lock too, and is refused
+    fireEvent.click(screen.getByText('Enable drag positioning')); // disabled: no second rebuild
     await tick(500);
     select(1);
     const afterRefusal = { rebuilds: count.rebuilds, locked: locked(), note: note() };
@@ -1367,11 +1369,12 @@ describe('W4-MF-1: a rebuild refused at once never unlocks typing while another 
       end: { shown: headline().value, server: headlines(fake.slides)[1], sent: sentHeadlines(call)[1] },
       lockedAtEnd: locked(),
     }).toEqual({
-      afterRefusal: { rebuilds: 2, locked: true, note: true },
+      afterRefusal: { rebuilds: 1, locked: true, note: true },
       typedShown: 'HB',
       end: { shown: 'HB', server: 'HB', sent: 'HB' },
       lockedAtEnd: false,
     });
+    // d2872ca7: 2 rebuilds (Prepare was sent, and the server refused it, 409)
   });
 });
 

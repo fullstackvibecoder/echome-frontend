@@ -1723,6 +1723,8 @@ export default function CarouselEditorModal({
         setEdits(newEdits);
         // The answer's images are at the size it carries (see handleRestyleComplete).
         adoptServerSize(response.data.carousel.secondLineSize);
+        // And in the style it carries: the server resolves 'auto' to one.
+        if (response.data.carousel.designPreset) setCurrentPreset(response.data.carousel.designPreset);
         onCarouselUpdate();
         if (newSlides.some((s: CarouselSlide) => s.backgroundUrl)) {
           toast.success('Drag text to reposition');
@@ -2312,7 +2314,7 @@ export default function CarouselEditorModal({
               && !(activeSlide.template || '').startsWith('branded-overlay')
               && !(activeSlide.template || '').startsWith('quote-card')
               && !(activeSlide.template || '').startsWith('stats-card') && (
-              <button type="button" onClick={handlePrepareEditing} disabled={preparing}
+              <button type="button" onClick={handlePrepareEditing} disabled={preparing || restyleBusy}
                 className="flex items-center justify-center gap-2 rounded-lg border-2 border-dashed border-primary-interactive/40 bg-primary-interactive/5 px-4 py-3 text-sm font-medium text-primary-interactive hover:bg-primary-interactive/10 transition-colors disabled:opacity-50">
                 {preparing ? (<><Loader2 className="h-4 w-4 animate-spin" />Preparing...</>) : (<><Pencil className="h-4 w-4" />Enable drag positioning</>)}
               </button>
