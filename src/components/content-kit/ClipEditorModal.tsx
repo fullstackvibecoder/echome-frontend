@@ -486,25 +486,30 @@ export default function ClipEditorModal({
     // tells it again). Unless both clips have cuts: the cut panel stays, follows the job again on the way back
     // without telling it again, and its landing clears it.
     if (masterCutCount(liveRef.current) <= 1 || masterCutCount(clipProp) <= 1) setTrimRunningClip(null);
+    // A video that landed on the last clip stays with it.
+    setPendingMedia(null);
     liveRef.current = clipProp;
     setLive(clipProp);
     revRef.current = clipProp.captionRev;
     setLiveStatus('loading');
-  }, [clipProp, setTrimRunningClip]);
+  }, [clipProp, setTrimRunningClip, setPendingMedia]);
   // Read the clip fresh on open. Typo inputs stay read-only until it lands; if it
   // fails the editor falls back to the prop clip (the old behavior) with a Retry notice.
   useEffect(() => {
     if (!open) return;
     let alive = true;
     setLiveStatus('loading');
+    // The trim count moves when a trim lands here (or a read shows one), and after a clip change it is the
+    // last clip's: so compare with the count when this read goes out, not with 0.
+    const sentAt = trimCountRef.current;
     Promise.resolve()
       .then(() => api.clips.getClip(uploadId, clipProp.id))
       .then((r) => {
         if (!alive) return;
         const fresh = r?.data?.clip;
         if (!fresh) throw new Error('No clip in the response');
-        // A trim started meanwhile owns the list from here (its own reload reseeds).
-        if (trimCountRef.current === 0) {
+        // A trim that landed while this read was out owns the list from here (its own reload reseeds).
+        if (trimCountRef.current === sentAt) {
           // A read that started before a save landed is older than what we hold: skip it.
           const olderThanHeld =
             typeof fresh.captionRev === 'number' && typeof revRef.current === 'number' && fresh.captionRev < revRef.current;
@@ -724,11 +729,22 @@ export default function ClipEditorModal({
           if (info.status === 409 && info.code === 'CAPTION_CONFLICT' && info.freshClip) {
             const fresh = info.freshClip;
             const before = sentWith;
-            // The editor took in a newer cut while this was out (a trim landed here, or a read showed one), and
-            // this answer still shows the cut it was sent with: it is older, so the editor keeps its copy, as the
-            // read-back and the read before a post do. This request was made on the old lines, so its fixes are
-            // dropped below.
-            const older = trimCountRef.current !== sentTrimCount && !trimStateDiffers(before, fresh);
+            // A trim landed here while this was out (or a read showed one), the editor read the clip after it (no
+            // landed video waits for its read-back), and this answer's rev is above that read's: it is newer than
+            // the editor's copy. When its cut differs from that copy (another writer reset or re-cut since; a trim
+            // and a Reset each move the rev), it is taken and the lists are read again (below), even if it shows
+            // the cut this request was sent with.
+            const newerCut =
+              trimCountRef.current !== sentTrimCount &&
+              pendingMediaRef.current === null &&
+              typeof fresh.captionRev === 'number' &&
+              typeof revRef.current === 'number' &&
+              fresh.captionRev > revRef.current &&
+              trimStateDiffers(liveRef.current, fresh);
+            // Otherwise, when the editor took in a newer cut while this was out and this answer still shows the
+            // cut it was sent with, it is older, so the editor keeps its copy, as the read-back and the read before
+            // a post do. This request was made on the old lines, so its fixes are dropped below.
+            const older = trimCountRef.current !== sentTrimCount && !newerCut && !trimStateDiffers(before, fresh);
             if (!older) applyFresh(fresh);
             if (resent && !older) {
               // Lost the race twice: show what the server has and say so.
@@ -760,7 +776,7 @@ export default function ClipEditorModal({
               p = rest;
               continue;
             }
-            if (trimStateDiffers(before, fresh)) {
+            if (trimStateDiffers(before, fresh) || newerCut) {
               // A trim moved the lines under the fixes: they cannot be placed, so drop them.
               // Position and size do not depend on the lines and are sent again.
               seedFixes(fresh);
@@ -1203,10 +1219,17 @@ export default function ClipEditorModal({
   const refreshAfterTrim = useCallback(
     (count: number) => {
       setReadBackFailed(false);
+      const id = clip.id;
       const readBack: Promise<void> = Promise.resolve()
-        .then(() => api.clips.getClip(uploadId, clip.id))
+        .then(() => api.clips.getClip(uploadId, id))
         .then((r) => {
           if (count !== trimCountRef.current) return;
+          // The editor shows another clip now: this answer is the last clip's, so it does not land here. The
+          // shown clip's own read seeds its list, so this read-back no longer holds the list.
+          if (liveRef.current.id !== id) {
+            setReadBackCount(count);
+            return;
+          }
           const fresh = r?.data?.clip;
           if (!fresh) throw new Error('No clip in the response');
           applyFresh(fresh);
@@ -1215,7 +1238,10 @@ export default function ClipEditorModal({
           setReadBackCount(count);
         })
         .catch(() => {
-          if (count === trimCountRef.current) setReadBackFailed(true);
+          if (count !== trimCountRef.current) return;
+          // Lost after a clip change: the same, it is not the shown clip's to report.
+          if (liveRef.current.id !== id) setReadBackCount(count);
+          else setReadBackFailed(true);
         })
         .finally(() => {
           if (readBackRef.current === readBack) readBackRef.current = null;

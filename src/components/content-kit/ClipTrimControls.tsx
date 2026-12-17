@@ -98,6 +98,8 @@ export function ClipTrimControls({
   const [applied, setApplied] = useState(false);
 
   const barRef = useRef<HTMLDivElement>(null);
+  // The clip the panel shows now: a start answered after a clip change is not this clip's job.
+  const shownClipRef = useRef(clipId);
 
   const {
     status,
@@ -126,6 +128,7 @@ export function ClipTrimControls({
   // A different clip loaded into the same modal instance: reset local editing
   // state to that clip's current bounds.
   useEffect(() => {
+    shownClipRef.current = clipId;
     setInTime(startTime);
     setOutTime(endTime);
     setApplied(false);
@@ -239,13 +242,16 @@ export function ClipTrimControls({
   // The cut as this panel shows it before a request goes out: a trim moves the bounds (Apply is off
   // while they match) and a Reset clears the trim, so a lost answer's landing can tell if it ran.
   // Only from the caller's own read (`markReady`): a stale copy would make a lost answer look applied.
+  // An answer that comes after the panel moved to another clip is dropped: its job is not that clip's.
   const handleApply = useCallback(async () => {
     begin(markReady ? { startTime, endTime, isTrimmed: trimmedFlag } : null);
     onTrimStart?.();
     try {
       await api.clips.trim(uploadId, clipId, { startTime: inTime, endTime: outTime });
+      if (shownClipRef.current !== clipId) return;
       startPolling();
     } catch (err) {
+      if (shownClipRef.current !== clipId) return;
       handleStartError(err, 'Failed to start trim');
     }
   }, [uploadId, clipId, inTime, outTime, startTime, endTime, trimmedFlag, markReady, begin, startPolling, handleStartError, onTrimStart]);
@@ -255,8 +261,10 @@ export function ClipTrimControls({
     onTrimStart?.();
     try {
       await api.clips.resetTrim(uploadId, clipId);
+      if (shownClipRef.current !== clipId) return;
       startPolling();
     } catch (err) {
+      if (shownClipRef.current !== clipId) return;
       handleStartError(err, 'Failed to reset trim');
     }
   }, [uploadId, clipId, startTime, endTime, trimmedFlag, markReady, begin, startPolling, handleStartError, onTrimStart]);
