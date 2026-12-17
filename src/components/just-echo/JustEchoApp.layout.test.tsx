@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const replace = vi.fn();
@@ -55,6 +55,14 @@ describe('JustEchoApp output-first layout', () => {
     render(<JustEchoApp />);
     // Without this a grid item grows with its content and pushes the account row off screen.
     expect(screen.getByRole('button', { name: 'Search' }).closest('aside')).toHaveClass('min-h-0');
+  });
+
+  it('the open menu gives the list what is left under the close button, so the account row stays on screen', () => {
+    render(<JustEchoApp />);
+    fireEvent.click(screen.getByRole('button', { name: 'Conversations' }));
+    const menu = screen.getByRole('button', { name: 'Close conversations' }).closest('aside');
+    expect(menu).toHaveClass('flex', 'flex-col');
+    expect(screen.getByLabelText('Account menu').closest('aside > div')).toHaveClass('min-h-0', 'flex-1');
   });
 
   it('with a panel open: rail, chat column width variable and a resize handle', () => {

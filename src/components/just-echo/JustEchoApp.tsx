@@ -404,15 +404,15 @@ export function JustEchoApp() {
 
         <aside
           className={cx(
-            'min-h-0 bg-je-canvas p-4',
+            'min-h-0 flex-col bg-je-canvas p-4',
             listOpen
               ? cx(
-                  'fixed inset-y-0 left-0 z-40 w-[280px] border-r border-je-hair',
+                  'fixed inset-y-0 left-0 z-40 flex w-[280px] border-r border-je-hair',
                   !outputFirst && 'xl:static xl:z-auto xl:w-auto xl:border-r-0',
                 )
               : outputFirst
                 ? 'hidden'
-                : 'hidden xl:block',
+                : 'hidden xl:flex',
           )}
         >
           {listOpen && (
@@ -420,14 +420,17 @@ export function JustEchoApp() {
               <IconButton label="Close conversations" icon={X} size={30} onClick={() => setListOpen(false)} />
             </div>
           )}
-          <ConversationList
-            conversations={list.conversations}
-            loading={list.loading}
-            activeId={conversationId}
-            onNew={startNew}
-            onSearch={() => setSearchOpen(true)}
-            onPick={pick}
-          />
+          {/* Takes the height left under the close button, so the account row stays on screen. */}
+          <div className="min-h-0 flex-1">
+            <ConversationList
+              conversations={list.conversations}
+              loading={list.loading}
+              activeId={conversationId}
+              onNew={startNew}
+              onSearch={() => setSearchOpen(true)}
+              onPick={pick}
+            />
+          </div>
         </aside>
 
         <main ref={mainRef} className={cx('min-h-0 flex-1 xl:flex-none', outputFirst && 'xl:min-w-0 xl:overflow-hidden')}>
