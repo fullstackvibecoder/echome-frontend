@@ -13,7 +13,9 @@ vi.mock('@/lib/api-client', () => ({
   },
 }));
 vi.mock('@/hooks/useSubscription', () => ({ useSubscription: () => ({ canAutoPost: true }) }));
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
+const toastSuccess = vi.hoisted(() => vi.fn());
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: toastSuccess, error: toastError }) }));
 vi.mock('@/components/scheduling/PlatformMultiPicker', () => ({
   // linkedin is selected but not connected, so Schedule turns it into a reminder row
   PlatformMultiPicker: ({ onChange }: { onChange: (v: string[]) => void }) => (
@@ -33,6 +35,8 @@ describe('VisualPostActions waits before reading media', () => {
   beforeEach(() => {
     scheduleFanout.mockReset().mockResolvedValue({ success: true, data: { failures: [] } });
     createReminder.mockReset().mockResolvedValue({ success: true });
+    toastSuccess.mockReset();
+    toastError.mockReset();
   });
 
   it('Schedule sends nothing until beforeSubmit resolves, then fanout and reminder rows carry the urls read after the wait', async () => {
@@ -86,6 +90,91 @@ describe('VisualPostActions waits before reading media', () => {
     await act(async () => { gate.resolve(); });
     await act(async () => {});
     expect(scheduleFanout.mock.calls[0][0].media_urls).toEqual(['https://x/1-large.png']);
+  });
+
+  it('Post now stops when beforeSubmit rejects: no request, one message, no success toast', async () => {
+    render(
+      <VisualPostActions
+        contentKitId="kit1"
+        sourceOutputId="clip:c1"
+        caption="a caption"
+        mediaUrls={['https://x/clip.mp4']}
+        beforeSubmit={() => Promise.reject(new Error("Your last caption edit didn't save."))}
+      />,
+    );
+    await act(async () => {});
+    fireEvent.click(await screen.findByText('Post now'));
+    await act(async () => {});
+    expect(scheduleFanout).not.toHaveBeenCalled();
+    expect(createReminder).not.toHaveBeenCalled();
+    expect(toastError).toHaveBeenCalledTimes(1);
+    expect(toastError).toHaveBeenCalledWith("Your last caption edit didn't save.");
+    expect(toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it('Schedule stops when beforeSubmit rejects: no fanout, no reminder row, one message', async () => {
+    render(
+      <VisualPostActions
+        contentKitId="kit1"
+        sourceOutputId="clip:c1"
+        caption="a caption"
+        mediaUrls={['https://x/clip.mp4']}
+        beforeSubmit={() => Promise.reject(new Error("Your last caption edit didn't save."))}
+      />,
+    );
+    await act(async () => {});
+    fireEvent.click(await screen.findByText('pick'));
+    fireEvent.click(screen.getByText('Schedule'));
+    const input = document.querySelector('input[type="datetime-local"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '2030-01-01T10:00' } });
+    fireEvent.click(screen.getByText('Confirm schedule'));
+    await act(async () => {});
+    expect(scheduleFanout).not.toHaveBeenCalled();
+    expect(createReminder).not.toHaveBeenCalled();
+    expect(toastError).toHaveBeenCalledTimes(1);
+    expect(toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it('Post now shows the stop message once and does not post', async () => {
+    render(
+      <VisualPostActions
+        contentKitId="kit1"
+        sourceOutputId="clip:c1"
+        caption="a caption"
+        mediaUrls={['https://x/clip.mp4']}
+        beforeSubmit={() => Promise.reject(new Error('Your caption edits were not saved. Nothing was posted.'))}
+      />,
+    );
+    await act(async () => {});
+    fireEvent.click(await screen.findByText('Post now'));
+    await act(async () => {});
+    expect(scheduleFanout).not.toHaveBeenCalled();
+    expect(toastError).toHaveBeenCalledTimes(1);
+    expect(toastError).toHaveBeenCalledWith('Your caption edits were not saved. Nothing was posted.');
+    expect(toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it('Schedule shows the same stop message once and does not schedule', async () => {
+    render(
+      <VisualPostActions
+        contentKitId="kit1"
+        sourceOutputId="clip:c1"
+        caption="a caption"
+        mediaUrls={['https://x/clip.mp4']}
+        beforeSubmit={() => Promise.reject(new Error('Your caption edits were not saved. Nothing was posted.'))}
+      />,
+    );
+    await act(async () => {});
+    fireEvent.click(await screen.findByText('pick'));
+    fireEvent.click(screen.getByText('Schedule'));
+    const input = document.querySelector('input[type="datetime-local"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '2030-01-01T10:00' } });
+    fireEvent.click(screen.getByText('Confirm schedule'));
+    await act(async () => {});
+    expect(scheduleFanout).not.toHaveBeenCalled();
+    expect(createReminder).not.toHaveBeenCalled();
+    expect(toastError).toHaveBeenCalledTimes(1);
+    expect(toastError).toHaveBeenCalledWith('Your caption edits were not saved. Nothing was posted.');
   });
 });
 

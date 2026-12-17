@@ -449,9 +449,10 @@ export default function ContentKitDetailContent() {
         </div>
       )}
 
-      {/* Content */}
+      {/* Content. Inert while the clip editor is open: no key or screen reader reaches a clip card behind the
+          editor, so nothing here can change which clip it edits. */}
       {!loading && !error && item && (
-        <div className="animate-fade-in space-y-8">
+        <div className="animate-fade-in space-y-8" inert={clipEditorOpen && !!activeClipForEditor}>
           {/* Header */}
           <div className="bg-bg-secondary rounded-xl border border-border p-6">
             <div className="flex items-start justify-between gap-4 flex-wrap">

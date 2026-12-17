@@ -227,8 +227,7 @@ export function VisualPostActions({ contentKitId, sourceOutputId, caption, media
         }
       }
     } catch (e: unknown) {
-      const msg = extractErrorMessage(e, 'Failed to post');
-      toast.error(msg);
+      toast.error(extractErrorMessage(e, 'Failed to post'));
       console.error('[VisualPostActions] Post Now failed:', e);
     } finally {
       setSubmitting(false);
@@ -292,8 +291,7 @@ export function VisualPostActions({ contentKitId, sourceOutputId, caption, media
       setShowSchedule(false);
       setScheduledAt('');
     } catch (e: unknown) {
-      const msg = extractErrorMessage(e, 'Failed to schedule');
-      toast.error(msg);
+      toast.error(extractErrorMessage(e, 'Failed to schedule'));
       console.error('[VisualPostActions] Schedule failed:', e);
     } finally {
       setSubmitting(false);

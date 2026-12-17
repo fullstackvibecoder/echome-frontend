@@ -17,8 +17,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, RotateCcw, Scissors } from 'lucide-react';
-import { toast } from 'sonner';
 import { api } from '@/lib/api-client';
+import { SINGLE_TRIM_POLL_MAX_MS, useTrimJob } from './useTrimJob';
 
 export interface TrimTranscriptWord {
   text: string;
@@ -44,6 +44,13 @@ interface ClipTrimControlsProps {
    * the playhead no longer maps to a source time, so "Set at playhead" is off.
    */
   playheadDisabled?: boolean;
+  /**
+   * The bounds and `isTrimmed` above are the caller's own read of the clip, so a start can take them as its
+   * mark. Until then they can be stale: no mark is taken, and a lost answer lands failed, as on main.
+   */
+  markReady?: boolean;
+  /** Past the poll's cap, Check again shows (true), until a check or an outcome ends it (false). */
+  onTimedOutChange?: (timedOut: boolean) => void;
   /** A trim or reset job was started (the request is about to go out). */
   onTrimStart?: () => void;
   /** The job did not start or finished as failed: nothing changed. */
@@ -55,20 +62,6 @@ interface ClipTrimControlsProps {
 const MIN_DURATION = 3;
 /** Matches the server's NO_CHANGE_TOLERANCE_SECONDS (clip-trim-service.ts). */
 const NO_CHANGE_TOLERANCE_SECONDS = 0.01;
-const POLL_INTERVAL_MS = 1500;
-const POLL_MAX_MS = 3 * 60 * 1000;
-/** Backoff after a failed status poll: 1.5s, 3s, 6s, then 8s. */
-const POLL_ERROR_MAX_MS = 8000;
-
-/** `typo_fixes_dropped:<n>` in the trim notes: how many typo fixes sat on words the trim removed. */
-function droppedTypoFixes(notes: string[] | null | undefined): number {
-  for (const note of notes ?? []) {
-    const m = /^typo_fixes_dropped:(\d+)$/.exec(note);
-    if (m) return Number(m[1]);
-  }
-  return 0;
-}
-
 function clamp(value: number, lo: number, hi: number): number {
   return Math.min(Math.max(value, lo), hi);
 }
@@ -79,28 +72,6 @@ function formatTrimTime(seconds: number): string {
   const mins = Math.floor(safe / 60);
   const secs = safe - mins * 60;
   return `${mins}:${secs.toFixed(1).padStart(4, '0')}`;
-}
-
-interface ApiErrorInfo {
-  message: string;
-  code?: string;
-  status?: number;
-}
-
-/**
- * Every clips route (including trim/trim/reset) nests the error code inside
- * `error.code`, matching the sibling clip endpoints — never top-level. We
- * also check a top-level `code` defensively in case a proxy/middleware ever
- * flattens it.
- */
-function extractApiError(err: unknown, fallback: string): ApiErrorInfo {
-  const withResponse = err as {
-    response?: { status?: number; data?: { error?: { message?: string; code?: string }; code?: string } };
-  };
-  const code = withResponse?.response?.data?.error?.code ?? withResponse?.response?.data?.code;
-  const message = withResponse?.response?.data?.error?.message || (err instanceof Error ? err.message : fallback);
-  const status = withResponse?.response?.status;
-  return { message, code, status };
 }
 
 export function ClipTrimControls({
@@ -115,132 +86,54 @@ export function ClipTrimControls({
   transcriptWords,
   videoRef,
   playheadDisabled = false,
+  markReady = true,
+  onTimedOutChange,
   onTrimStart,
   onTrimFailed,
   onTrimApplied,
 }: ClipTrimControlsProps) {
   const [inTime, setInTime] = useState(startTime);
   const [outTime, setOutTime] = useState(endTime);
-  const [status, setStatus] = useState<'idle' | 'processing' | 'failed'>(trimStatus);
-  const [error, setError] = useState<string | null>(null);
-  const [notes, setNotes] = useState<string[] | null>(null);
   const [tooShort, setTooShort] = useState(false);
   const [applied, setApplied] = useState(false);
-  const [timedOut, setTimedOut] = useState(false);
-  // Mirrors the `isTrimmed` prop but also updates from a completed trim/reset
-  // poll — the parent (ClipEditorModal) has no refetch wired for this first
-  // sliver, so without this the "Reset to original" button would stay stuck
-  // showing/hiding based on stale parent state after a reset completes.
-  const [trimmedFlag, setTrimmedFlag] = useState(isTrimmed);
 
   const barRef = useRef<HTMLDivElement>(null);
-  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pollStartedAtRef = useRef(0);
-  const pollErrorsRef = useRef(0);
-  // Guards against setState/onTrimApplied firing after unmount, for a
-  // getTrimStatus request that was already in flight.
-  const mountedRef = useRef(true);
-  // Bumped on every stop/start. A request captures the token when it's
-  // issued; if the token has moved on by the time it resolves (stopped,
-  // or a newer poll loop started), the stale response is discarded instead
-  // of scheduling another tick or touching state.
-  const pollTokenRef = useRef(0);
+  // The clip the panel shows now: a start answered after a clip change is not this clip's job.
+  const shownClipRef = useRef(clipId);
 
-  // A different clip loaded into the same modal instance — reset local
-  // editing state to that clip's current bounds/status.
+  const {
+    status,
+    error,
+    notes,
+    timedOut,
+    trimmedFlag,
+    startPolling,
+    begin,
+    handleStartError,
+  } = useTrimJob({
+    uploadId,
+    clipId,
+    trimStatus,
+    isTrimmed,
+    pollMaxMs: SINGLE_TRIM_POLL_MAX_MS,
+    onFailed: onTrimFailed,
+    onApplied: (data) => {
+      setInTime(data.startTime);
+      setOutTime(data.endTime);
+      setApplied(true);
+      onTrimApplied(data.media, { startTime: data.startTime, endTime: data.endTime });
+    },
+  });
+
+  // A different clip loaded into the same modal instance: reset local editing
+  // state to that clip's current bounds.
   useEffect(() => {
+    shownClipRef.current = clipId;
     setInTime(startTime);
     setOutTime(endTime);
-    setStatus(trimStatus);
-    setError(null);
-    setNotes(null);
     setApplied(false);
-    setTimedOut(false);
-    setTrimmedFlag(isTrimmed);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clipId]);
-
-  const stopPolling = useCallback(() => {
-    pollTokenRef.current += 1;
-    if (pollTimerRef.current) {
-      clearTimeout(pollTimerRef.current);
-      pollTimerRef.current = null;
-    }
-  }, []);
-
-  // Stop polling if the modal (and this component) unmounts mid-job.
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      stopPolling();
-    };
-  }, [stopPolling]);
-
-  const startPolling = useCallback(() => {
-    stopPolling();
-    setTimedOut(false);
-    pollStartedAtRef.current = Date.now();
-    pollErrorsRef.current = 0;
-    const token = pollTokenRef.current;
-
-    const tick = (delay: number = POLL_INTERVAL_MS) => {
-      pollTimerRef.current = setTimeout(async () => {
-        // A newer poll loop started, or stopPolling ran, while this tick
-        // was waiting — bail without touching state or scheduling again.
-        if (token !== pollTokenRef.current || !mountedRef.current) return;
-
-        if (Date.now() - pollStartedAtRef.current > POLL_MAX_MS) {
-          stopPolling();
-          setTimedOut(true);
-          return;
-        }
-
-        try {
-          const res = await api.clips.getTrimStatus(uploadId, clipId);
-          // The request was in flight when the component unmounted, or the
-          // poll loop was stopped/superseded while it was pending.
-          if (token !== pollTokenRef.current || !mountedRef.current) return;
-
-          pollErrorsRef.current = 0;
-          const data = res.data;
-          if (data.trimStatus === 'processing') {
-            tick();
-            return;
-          }
-          stopPolling();
-          setStatus(data.trimStatus);
-          setError(data.trimError);
-          setNotes(data.trimNotes);
-          setTrimmedFlag(data.isTrimmed);
-          const dropped = droppedTypoFixes(data.trimNotes);
-          if (dropped > 0) {
-            toast.warning(
-              dropped === 1
-                ? 'A typo fix was on words you trimmed, so it was removed.'
-                : `${dropped} typo fixes were on words you trimmed, so they were removed.`,
-            );
-          }
-          if (data.trimStatus === 'failed') onTrimFailed?.();
-          if (data.trimStatus === 'idle') {
-            setInTime(data.startTime);
-            setOutTime(data.endTime);
-            setApplied(true);
-            onTrimApplied(data.media, { startTime: data.startTime, endTime: data.endTime });
-          }
-        } catch {
-          if (token !== pollTokenRef.current || !mountedRef.current) return;
-          // One failed poll does not mean the job failed: it may well have
-          // landed. Keep polling with a short backoff; the overall timeout
-          // still applies and ends the loop.
-          pollErrorsRef.current += 1;
-          tick(Math.min(POLL_INTERVAL_MS * 2 ** (pollErrorsRef.current - 1), POLL_ERROR_MAX_MS));
-        }
-      }, delay);
-    };
-
-    tick();
-  }, [uploadId, clipId, stopPolling, onTrimApplied, onTrimFailed]);
 
   const applyIn = useCallback(
     (candidate: number) => {
@@ -339,54 +232,42 @@ export function ClipTrimControls({
     [disabled, inTime, outTime, applyIn, applyOut],
   );
 
-  // A second trim/reset while one is already running now comes back as
-  // either 400 IN_PROGRESS or 409 IN_PROGRESS depending on the route — a
-  // job genuinely is running server-side either way, so poll for it instead
-  // of surfacing it as a failure.
-  const handleStartError = useCallback(
-    (err: unknown, fallback: string) => {
-      const { message, code, status } = extractApiError(err, fallback);
-      // NO_CHANGE and NOT_TRIMMED mean the server already holds the state we
-      // asked for (an earlier request landed while its poll was lost). Treat
-      // them like IN_PROGRESS: poll, so the landed state reaches onTrimApplied.
-      if (status === 409 || code === 'IN_PROGRESS' || code === 'NO_CHANGE' || code === 'NOT_TRIMMED') {
-        setError(code === 'NO_CHANGE' || code === 'NOT_TRIMMED' ? null : 'A trim is already running.');
-        setStatus('processing');
-        startPolling();
-        return;
-      }
-      setStatus('failed');
-      setError(message);
-      onTrimFailed?.();
-    },
-    [startPolling, onTrimFailed],
-  );
+  // The editor stops a post while this tab's trim runs: past the cap, its message points at Check again.
+  useEffect(() => {
+    if (!onTimedOutChange) return;
+    onTimedOutChange(timedOut);
+    return () => onTimedOutChange(false);
+  }, [timedOut, onTimedOutChange]);
 
+  // The cut as this panel shows it before a request goes out: a trim moves the bounds (Apply is off
+  // while they match) and a Reset clears the trim, so a lost answer's landing can tell if it ran.
+  // Only from the caller's own read (`markReady`): a stale copy would make a lost answer look applied.
+  // An answer that comes after the panel moved to another clip is dropped: its job is not that clip's.
   const handleApply = useCallback(async () => {
-    setError(null);
-    setNotes(null);
-    setStatus('processing');
+    begin(markReady ? { startTime, endTime, isTrimmed: trimmedFlag } : null);
     onTrimStart?.();
     try {
       await api.clips.trim(uploadId, clipId, { startTime: inTime, endTime: outTime });
+      if (shownClipRef.current !== clipId) return;
       startPolling();
     } catch (err) {
+      if (shownClipRef.current !== clipId) return;
       handleStartError(err, 'Failed to start trim');
     }
-  }, [uploadId, clipId, inTime, outTime, startPolling, handleStartError, onTrimStart]);
+  }, [uploadId, clipId, inTime, outTime, startTime, endTime, trimmedFlag, markReady, begin, startPolling, handleStartError, onTrimStart]);
 
   const handleResetToOriginal = useCallback(async () => {
-    setError(null);
-    setNotes(null);
-    setStatus('processing');
+    begin(markReady ? { startTime, endTime, isTrimmed: trimmedFlag } : null);
     onTrimStart?.();
     try {
       await api.clips.resetTrim(uploadId, clipId);
+      if (shownClipRef.current !== clipId) return;
       startPolling();
     } catch (err) {
+      if (shownClipRef.current !== clipId) return;
       handleStartError(err, 'Failed to reset trim');
     }
-  }, [uploadId, clipId, startPolling, handleStartError, onTrimStart]);
+  }, [uploadId, clipId, startTime, endTime, trimmedFlag, markReady, begin, startPolling, handleStartError, onTrimStart]);
 
   const range = Math.max(originalEndTime - originalStartTime, 0.001);
   const inPct = ((inTime - originalStartTime) / range) * 100;
