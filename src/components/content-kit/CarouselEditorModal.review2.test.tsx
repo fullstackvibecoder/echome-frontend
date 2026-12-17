@@ -1860,6 +1860,7 @@ describe('W5-FU1: a field save that cannot read the server says so, and a close 
     fake.failReads = 0;
     await save();
     const saved = byKey().B;
+    const label = saveLabel(); // nothing waits any more
     // Another tab changes B, the page re-reads the kit, and the editor closes.
     fake.slides = fake.slides.map((s) =>
       keyOfUrl(s.publicUrl) === 'B' ? { ...s, structured: { ...s.structured, headline: 'other B' } } : s,
@@ -1867,7 +1868,8 @@ describe('W5-FU1: a field save that cannot read the server says so, and a close 
     act(() => page.refresh());
     act(() => page.setOpen(false));
     await flush();
-    expect({ saved, afterClose: byKey().B }).toEqual({ saved: 'typed B', afterClose: 'other B' });
+    expect({ saved, label, afterClose: byKey().B }).toEqual({ saved: 'typed B', label: 'Saved', afterClose: 'other B' });
+    // 77ae14bf, the slide-list save: label still WAITING after the save that carried the typing
   });
 });
 

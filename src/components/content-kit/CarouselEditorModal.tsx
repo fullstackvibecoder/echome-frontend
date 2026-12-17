@@ -932,8 +932,10 @@ export default function CarouselEditorModal({
     serverSlidesRef.current = payload;
     listDoubtRef.current = null;
     sizeDoubtRef.current = null;
-    // It carried every slide's copy, typing that waited for a read included.
+    // It carried every slide's copy, typing that waited for a read included,
+    // so the note that it waits goes too.
     waitingForReadRef.current.clear();
+    setSlideSaveError((m) => (m === SLIDE_SAVE_WAITING_MESSAGE ? null : m));
     // The page under the editor re-reads the kit, so a reopen starts from it.
     onCarouselUpdate();
   }
