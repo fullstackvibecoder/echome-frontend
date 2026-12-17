@@ -257,6 +257,28 @@ describe('JustEchoApp', () => {
     expect(url).toContain('open=voice');
   });
 
+  it('work that finishes after the person has left does not pull them back', () => {
+    const { unmount } = render(<JustEchoApp />);
+    const opts = lastOpts!;
+    unmount();
+    replace.mockClear();
+    act(() => {
+      opts.onCreated('abc-id');
+      opts.onPanel({ kind: 'voice' });
+    });
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('work that finishes after the person left and came back still opens its panel', () => {
+    const first = render(<JustEchoApp />);
+    const opts = lastOpts!;
+    first.unmount();
+    render(<JustEchoApp />);
+    replace.mockClear();
+    act(() => opts.onPanel({ kind: 'voice' }));
+    expect(replace).toHaveBeenCalledWith(expect.stringContaining('open=voice'), { scroll: false });
+  });
+
   it('Escape closes the open panel', async () => {
     const user = userEvent.setup();
     params = new URLSearchParams(`c=${UUID}&open=voice`);

@@ -39,6 +39,9 @@ function readDismissed(): boolean {
 
 const SIDE_SKELETON = ['h-[96px]', 'h-[64px]', 'h-[64px]'];
 
+/** How many Echo screens are on show. Work started on one can finish after it is gone. */
+let echoScreens = 0;
+
 export function JustEchoApp() {
   useThemePref();
   const router = useRouter();
@@ -113,8 +116,19 @@ export function JustEchoApp() {
     queryRef.current = searchString;
   }, [searchString]);
 
+  // An upload can finish after the person has gone to another page. Writing the URL then would
+  // pull them back here, so it only happens while an Echo screen is on show: this one, or a
+  // new one if they came back.
+  useEffect(() => {
+    echoScreens += 1;
+    return () => {
+      echoScreens -= 1;
+    };
+  }, []);
+
   const setParams = useCallback(
     (updates: Record<string, string | null>) => {
+      if (echoScreens === 0) return;
       const qs = new URLSearchParams(queryRef.current);
       for (const [k, v] of Object.entries(updates)) {
         if (v === null) qs.delete(k);
@@ -390,7 +404,7 @@ export function JustEchoApp() {
 
         <aside
           className={cx(
-            'bg-je-canvas p-4',
+            'min-h-0 bg-je-canvas p-4',
             listOpen
               ? cx(
                   'fixed inset-y-0 left-0 z-40 w-[280px] border-r border-je-hair',

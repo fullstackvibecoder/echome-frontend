@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const replace = vi.fn();
@@ -51,6 +51,12 @@ describe('JustEchoApp output-first layout', () => {
     expect(container.querySelector('[class*="xl:grid-cols-[208px_1fr_392px]"]')).not.toBeNull();
   });
 
+  it('the sidebar may shrink below its content, so a long chat list scrolls inside it', () => {
+    render(<JustEchoApp />);
+    // Without this a grid item grows with its content and pushes the account row off screen.
+    expect(screen.getByRole('button', { name: 'Search' }).closest('aside')).toHaveClass('min-h-0');
+  });
+
   it('with a panel open: rail, chat column width variable and a resize handle', () => {
     window.localStorage.setItem('je-chat-width', '520');
     params = new URLSearchParams('open=kit:abc');
@@ -84,6 +90,13 @@ describe('JustEchoApp output-first layout', () => {
     await user.click(screen.getAllByRole('button', { name: 'Show chat' })[0]);
     expect(grid.style.getPropertyValue('--je-chat-w')).toBe('440px');
     expect(screen.getByRole('separator')).toBeInTheDocument();
+  });
+
+  it('the rail links to the Library', () => {
+    params = new URLSearchParams('open=kit:abc');
+    render(<JustEchoApp />);
+    const rail = within(screen.getByTestId('conversation-rail'));
+    expect(rail.getByRole('link', { name: 'Library' })).toHaveAttribute('href', '/app/library');
   });
 
   it('the rail opens the full list as an overlay', async () => {

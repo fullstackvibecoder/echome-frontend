@@ -36,6 +36,12 @@ function setup(over: Partial<Parameters<typeof CommandK>[0]> = {}) {
   return props;
 }
 
+const LABEL = 'Search conversations, kits and videos';
+const manyKits = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `k${i}`, title: `Kit number ${i}` }));
+/** Serves pages the way the server does: newest first, `limit` from `offset`. */
+const pageKits = (all: () => { id: string; title: string }[]) =>
+  kitsList.mockImplementation((limit: number, offset: number) => Promise.resolve({ data: { kits: all().slice(offset, offset + limit) } }));
+
 beforeEach(() => {
   kitsList.mockReset();
   clipsList.mockReset();
@@ -49,7 +55,7 @@ describe('CommandK', () => {
     const p = setup();
     const input = screen.getByRole('textbox', { name: 'Search conversations, kits and videos' });
     expect(screen.getByRole('dialog')).toHaveAttribute('aria-modal', 'true');
-    await waitFor(() => expect(kitsList).toHaveBeenCalledWith(100));
+    await waitFor(() => expect(kitsList).toHaveBeenCalledWith(100, 0));
     expect(clipsList).toHaveBeenCalledWith(50);
     await user.type(input, 'spring');
     await screen.findByRole('option', { name: /Spring kit/ });
@@ -88,6 +94,65 @@ describe('CommandK', () => {
     await user.clear(input);
     await user.type(input, 'untitled');
     expect(await screen.findByRole('option', { name: /Untitled video/ })).toBeInTheDocument();
+  });
+
+  it('lists recent kits after the chats before anything is typed', async () => {
+    const user = userEvent.setup();
+    const p = setup();
+    await screen.findByRole('option', { name: 'Spring kit' });
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Spring listing', 'Radar take', 'Spring kit']);
+    await user.click(screen.getByRole('option', { name: 'Spring kit' }));
+    expect(p.onOpenPanel).toHaveBeenCalledWith({ kind: 'kit', id: 'k1' });
+  });
+
+  it('loads every page of kits, so the oldest one can be found', async () => {
+    const user = userEvent.setup();
+    pageKits(() => manyKits(205));
+    const p = setup();
+    await waitFor(() => expect(kitsList.mock.calls).toEqual([[100, 0], [100, 100], [100, 200]]));
+    await user.type(screen.getByRole('textbox', { name: LABEL }), 'number 204');
+    await user.click(await screen.findByRole('option', { name: 'Kit number 204' }));
+    expect(p.onOpenPanel).toHaveBeenCalledWith({ kind: 'kit', id: 'k204' });
+  });
+
+  it('reopening picks up a new kit without loading the older pages again', async () => {
+    const user = userEvent.setup();
+    let all = manyKits(150);
+    pageKits(() => all);
+    const props = { onClose: vi.fn(), conversations, onPickConversation: vi.fn(), onOpenPanel: vi.fn() };
+    const { rerender } = render(<CommandK {...props} open />);
+    await user.type(screen.getByRole('textbox', { name: LABEL }), 'number 149');
+    await screen.findByRole('option', { name: 'Kit number 149' });
+    expect(kitsList).toHaveBeenCalledTimes(2);
+
+    rerender(<CommandK {...props} open={false} />);
+    all = [{ id: 'new', title: 'Fresh kit' }, ...all];
+    rerender(<CommandK {...props} open />);
+    expect(await screen.findByRole('option', { name: 'Fresh kit' })).toBeInTheDocument();
+    expect(kitsList).toHaveBeenCalledTimes(3);
+    // The new kit pushed this one off the first page. It must not drop out of search.
+    await user.type(screen.getByRole('textbox', { name: LABEL }), 'number 99');
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Kit number 99']);
+  });
+
+  it('tries the older kits again on the next open when they failed to load', async () => {
+    const user = userEvent.setup();
+    const all = manyKits(150);
+    let failOlder = true;
+    kitsList.mockImplementation((limit: number, offset: number) =>
+      offset > 0 && failOlder ? Promise.reject(new Error('boom')) : Promise.resolve({ data: { kits: all.slice(offset, offset + limit) } }),
+    );
+    const props = { onClose: vi.fn(), conversations, onPickConversation: vi.fn(), onOpenPanel: vi.fn() };
+    const { rerender } = render(<CommandK {...props} open />);
+    // The newest kits still show.
+    expect(await screen.findByRole('option', { name: 'Kit number 0' })).toBeInTheDocument();
+    await waitFor(() => expect(kitsList).toHaveBeenCalledTimes(2));
+
+    rerender(<CommandK {...props} open={false} />);
+    failOlder = false;
+    rerender(<CommandK {...props} open />);
+    await user.type(screen.getByRole('textbox', { name: LABEL }), 'number 149');
+    expect(await screen.findByRole('option', { name: 'Kit number 149' })).toBeInTheDocument();
   });
 
   it('renders nothing and loads nothing while closed', () => {

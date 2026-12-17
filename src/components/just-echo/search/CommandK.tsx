@@ -17,20 +17,62 @@ export type CommandKProps = {
 type Kit = { id: string; title: string | null };
 type Video = { id: string; title: string };
 
+/** The server sends at most this many kits per call, newest first. */
+const KIT_PAGE = 100;
+/** Only a stop for the loop below. The largest library is about 200 kits (2026-12). */
+const MAX_KITS = 2000;
+
+async function fetchKits(offset: number): Promise<Kit[]> {
+  const r = await api.contentKits.list(KIT_PAGE, offset);
+  return (r.data?.kits ?? []).map((k) => ({ id: k.id, title: k.title ?? null }));
+}
+
+/** Loads the newest page, then every older one if `older` is set. Hands over each page as it lands. */
+async function loadKits(older: boolean, onPage: (page: Kit[], newest: boolean) => void): Promise<void> {
+  let page = await fetchKits(0);
+  onPage(page, true);
+  for (let offset = page.length; older && page.length === KIT_PAGE && offset < MAX_KITS; offset += page.length) {
+    page = await fetchKits(offset);
+    onPage(page, false);
+  }
+}
+
+/** `first`, then whatever `rest` has that `first` does not. */
+function joinKits(first: Kit[], rest: Kit[]): Kit[] {
+  const seen = new Set(first.map((k) => k.id));
+  return [...first, ...rest.filter((k) => !seen.has(k.id))];
+}
+
 export function CommandK(props: CommandKProps) {
   const { open } = props;
   const [kits, setKits] = useState<Kit[]>([]);
   const [videos, setVideos] = useState<Video[]>([]);
-  const started = useRef(false);
+  const kitsLoading = useRef(false);
+  const olderKitsLoaded = useRef(false);
+  const videosStarted = useRef(false);
 
-  // Only the first open loads; reopening reuses what is already here.
+  // Every open fetches the newest kits, so one made since the last open is listed.
+  // The older pages load once, so search covers the whole library.
   useEffect(() => {
-    if (!open || started.current) return;
-    started.current = true;
-    api.contentKits
-      .list(100)
-      .then((r) => setKits((r.data?.kits ?? []).map((k) => ({ id: k.id, title: k.title ?? null }))))
-      .catch(() => {});
+    if (!open || kitsLoading.current) return;
+    kitsLoading.current = true;
+    loadKits(!olderKitsLoaded.current, (page, newest) =>
+      setKits((prev) => (newest ? joinKits(page, prev) : joinKits(prev, page))),
+    )
+      .then(() => {
+        olderKitsLoaded.current = true;
+      })
+      // What already loaded stays searchable, and the next open tries again.
+      .catch(() => {})
+      .finally(() => {
+        kitsLoading.current = false;
+      });
+  }, [open]);
+
+  // Only the first open loads videos; reopening reuses what is already here.
+  useEffect(() => {
+    if (!open || videosStarted.current) return;
+    videosStarted.current = true;
     api.clips
       .list(50)
       .then((r) =>
