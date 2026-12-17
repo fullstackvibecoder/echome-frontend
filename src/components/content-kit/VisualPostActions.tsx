@@ -25,6 +25,8 @@ import { captionlessPlatforms, formatPlatformList } from '@/lib/caption-guard';
 import { buildFanoutFailureMessage } from './fanout-failures';
 import { Loader2, Send, CalendarClock, Sparkles } from 'lucide-react';
 import { PlatformMultiPicker, type PlatformId } from '@/components/scheduling/PlatformMultiPicker';
+import { ScheduledSyncNote } from '@/components/scheduling/ScheduledSyncNote';
+import { SCHEDULED_POSTS_CHANGED_EVENT } from '@/components/scheduling/scheduled-sync-events';
 
 /**
  * Finalization recipe describes how the backend should produce post-ready media.
@@ -76,6 +78,8 @@ interface Props {
   mediaUrls: string[];
   /** Hint for the platform list: e.g., 'carousel', 'reel' — not used yet but reserved */
   outputKind?: 'carousel' | 'clip' | 'reel';
+  /** False when the parent keeps its own sync note mounted (the reel editor does, across a re-compose). Default true. */
+  showSyncNote?: boolean;
   /**
    * Optional recipe for producing post-ready media in the background. When set,
    * the post is saved as `pending_finalize` and rendered by a worker before
@@ -108,7 +112,7 @@ const API_AUTOPOST_PLATFORMS = ['instagram', 'linkedin', 'facebook', 'threads', 
 // they're opt-in and video-eligibility-gated, so we don't auto-select them.
 const DEFAULT_SELECTED_PLATFORMS = ['instagram', 'linkedin', 'facebook', 'threads'];
 
-export function VisualPostActions({ contentKitId, sourceOutputId, caption, mediaUrls, finalizationRecipe, disabledReasons, youtubeTitle, youtubeDurationSeconds, beforeSubmit, getMediaUrls, getFinalizationRecipe }: Props) {
+export function VisualPostActions({ contentKitId, sourceOutputId, caption, mediaUrls, finalizationRecipe, disabledReasons, youtubeTitle, youtubeDurationSeconds, beforeSubmit, getMediaUrls, getFinalizationRecipe, outputKind, showSyncNote = true }: Props) {
   const { canAutoPost } = useSubscription();
 
   const [connectedAccounts, setConnectedAccounts] = useState<PlatformId[]>([]);
@@ -290,6 +294,7 @@ export function VisualPostActions({ contentKitId, sourceOutputId, caption, media
       }
       setShowSchedule(false);
       setScheduledAt('');
+      window.dispatchEvent(new Event(SCHEDULED_POSTS_CHANGED_EVENT));
     } catch (e: unknown) {
       toast.error(extractErrorMessage(e, 'Failed to schedule'));
       console.error('[VisualPostActions] Schedule failed:', e);
@@ -371,6 +376,8 @@ export function VisualPostActions({ contentKitId, sourceOutputId, caption, media
           </button>
         </div>
       )}
+
+      {showSyncNote && <ScheduledSyncNote sourceOutputId={sourceOutputId} kitId={contentKitId} outputKind={sourceOutputId ? undefined : outputKind} />}
     </div>
   );
 }

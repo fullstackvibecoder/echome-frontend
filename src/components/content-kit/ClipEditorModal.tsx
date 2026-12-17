@@ -28,6 +28,7 @@ import { PostCaptionBlock } from './PostCaptionBlock';
 import { VisualPostActions } from './VisualPostActions';
 import { youtubeShortBlockReason } from '@/components/scheduling/youtube-short-eligibility';
 import { ClipEditorTour } from '@/components/tour/tours/clip-editor';
+import { notifyOutputEdited } from '@/components/scheduling/scheduled-sync-events';
 
 interface ClipEditorModalProps {
   open: boolean;
@@ -727,6 +728,7 @@ export default function ClipEditorModal({
           attemptsRef.current = 0;
           failedRef.current = false;
           setSaveState('ok');
+          notifyOutputEdited({ sourceOutputId: `clip:${clipProp.id}` });
           return true;
         } catch (err) {
           const info = saveErrorInfo(err);
@@ -1125,6 +1127,7 @@ export default function ClipEditorModal({
       try {
         const r = await api.clips.updateClip(uploadId, clip.id, { suggestedCaption: next });
         noteSavedNoCaptionKeys(r?.data?.clip);
+        notifyOutputEdited({ sourceOutputId: `clip:${clip.id}` });
       } catch (err) {
         console.error('Failed to save post caption', err);
       } finally {
@@ -1152,6 +1155,7 @@ export default function ClipEditorModal({
     try {
       const r = await api.clips.updateClip(uploadId, clip.id, { captionStyle: style });
       noteSavedNoCaptionKeys(r?.data?.clip);
+      notifyOutputEdited({ sourceOutputId: `clip:${clip.id}` });
       setSaveCount((n) => n + 1);
     } catch (err) {
       console.error('Failed to save caption style', err);
@@ -1258,6 +1262,8 @@ export default function ClipEditorModal({
     (media: { url: string; thumbnailUrl: string | null }, bounds: { startTime: number; endTime: number }) => {
       // Show the new video and bounds now; the fresh clip replaces them when it lands.
       setPendingMedia({ url: media.url });
+      // The trim (or a reset) has landed and the trim bounds are part of the post: tell the note.
+      notifyOutputEdited({ sourceOutputId: `clip:${clip.id}` });
       const prev = liveRef.current;
       // A clip joined from several cuts keeps its stored length (the bounds span the gaps too).
       // Judged by the master: a clip with one cut left, or one coming back, is still one.
@@ -1301,7 +1307,7 @@ export default function ClipEditorModal({
       setTrimRunningClip(null);
       refreshAfterTrim(count);
     },
-    [refreshAfterTrim, syncBusy, reportSave, setPendingMedia, setTrimRunningClip],
+    [refreshAfterTrim, syncBusy, reportSave, setPendingMedia, setTrimRunningClip, clip.id],
   );
   // Retry whichever half of the reload failed; the typo list stays locked until both land.
   const retryTrimReload = useCallback(() => {

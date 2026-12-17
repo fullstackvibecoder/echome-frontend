@@ -22,6 +22,8 @@ import { extractErrorMessage } from '@/lib/error-utils';
 import { EventPreviewModal, type FanoutEventForPreview } from './EventPreviewModal';
 import { CalendarFilters, applyCalendarFilters, type PlatformFilter, type StatusFilter } from './CalendarFilters';
 import { FailedPostsPanel } from './FailedPostsPanel';
+import { SYNC_IN_PROGRESS_CODE, SYNC_IN_PROGRESS_COPY } from './held-rows';
+import { platformLabel } from '@/components/content-kit/fanout-failures';
 import {
   Loader2, ChevronLeft, ChevronRight, Calendar as CalendarIcon,
   CheckCircle, AlertTriangle, Clock, RefreshCw, Sparkles,
@@ -61,6 +63,8 @@ interface FanoutPlatform {
   posted_at?: string;
   platform_post_url?: string;
   error_message?: string;
+  /** ISO time. Present only on a held failed row: it cannot be dismissed until then. */
+  held_until?: string;
 }
 interface FanoutEvent {
   fanout_id: string;
@@ -208,7 +212,20 @@ export function WeekGrid() {
         toast.success(`Rescheduled to ${new Date(targetDayKey).toLocaleString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}`);
       } else {
         const failed = (resp.data?.results || []).filter((r) => !r.succeeded);
-        toast.error(`${failed.length} post${failed.length === 1 ? '' : 's'} failed to reschedule`);
+        // A post that is being updated with the latest edits was left as it is: name it and say
+        // so, since a retry in a few minutes works. Other failures keep the count.
+        const waiting = failed.filter((r) => r.code === SYNC_IN_PROGRESS_CODE);
+        const others = failed.length - waiting.length;
+        const byMessage = new Map<string, string[]>();
+        for (const r of waiting) {
+          const platform = draggedEvent.platforms.find((p) => p.post_id === r.post_id)?.platform;
+          const message = r.error || r.message || SYNC_IN_PROGRESS_COPY;
+          byMessage.set(message, [...(byMessage.get(message) ?? []), platform ? platformLabel(platform) : 'A post']);
+        }
+        const parts: string[] = [];
+        if (others > 0 || waiting.length === 0) parts.push(`${others || failed.length} post${(others || failed.length) === 1 ? '' : 's'} failed to reschedule`);
+        byMessage.forEach((labels, message) => parts.push(`Not moved, ${labels.join(', ')}: ${message}`));
+        toast.error(parts.join(' '));
       }
       await load(); // reconcile with server truth
     } catch (err) {
@@ -379,6 +396,7 @@ export function WeekGrid() {
                 status: p.status,
                 scheduled_at: p.scheduled_at,
                 error_message: p.error_message,
+                held_until: p.held_until,
               })),
             }))
           }
