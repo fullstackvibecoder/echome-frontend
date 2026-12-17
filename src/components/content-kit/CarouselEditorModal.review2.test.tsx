@@ -1705,6 +1705,30 @@ describe('W5-FU1: a field save that cannot read the server says so, and a close 
     // d2872ca7: seen.label kept the lost save's error, and after the reopen 'HB' was shown and stored
   });
 
+  it('SR5-S, and the page does not re-read on its own: the reopen shows the typing saved at the close, and a reorder keeps it', async () => {
+    render(<Parent />);
+    await flush();
+    await lostReorderNeverLands();
+    fake.failReads = 1000;
+    select(1);
+    type('typed B');
+    await flush();
+    fake.failReads = 0; // the server is back
+    act(() => page.setOpen(false)); // the save goes out, read first
+    await flush();
+    act(() => page.setOpen(true));
+    await flush();
+    const reopened = headline().value;
+    act(() => { filmstripProps.onReorder(0, 2); }); // A to third: the list goes out with every slide's copy
+    await flush();
+    expect({ reopened, shown: shown(), server: byKey() }).toEqual({
+      reopened: 'typed B',
+      shown: ['typed B', 'HC', 'HA', 'HD'],
+      server: { A: 'HA', B: 'typed B', C: 'HC', D: 'HD' },
+    });
+    // Without the page's re-read: the reopen showed 'HB', and the reorder saved 'HB' over 'typed B'
+  });
+
   it('the server is still down at the close and the reopen: the typing and the note stay; the next edit once it is back saves both slides', async () => {
     render(<Parent />);
     await flush();

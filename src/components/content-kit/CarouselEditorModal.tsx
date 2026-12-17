@@ -394,9 +394,9 @@ export default function CarouselEditorModal({
   const savingIdRef = useRef<number | null>(null);
   // Slides whose field save had to read the server first, and the read failed:
   // their typing is only in the editor. A close or a reopen keeps it and tries
-  // the save again (the reseed). Their own save landing clears them, and so
-  // does a slide-list save landing (it carries every slide's copy). They
-  // belong to the kit they were typed on.
+  // the save again (the reseed). Their own save landing clears them (and the
+  // page re-reads the kit), and so does a slide-list save landing (it carries
+  // every slide's copy). They belong to the kit they were typed on.
   const waitingForReadRef = useRef<Set<number>>(new Set());
   // Bumped when a read shows a size another writer set, and how many sends are
   // waiting on their check: such a send refuses to go out, and its refusal is
@@ -1329,7 +1329,10 @@ export default function CarouselEditorModal({
             setSlideSaveError(null);
             try {
               await api.contentKits.updateSlide(contentKitId, at + 1, patch);
-              waitingForReadRef.current.delete(id);
+              // Typing that waited for a read is saved now (at a close, say), and
+              // the page under the editor has not seen it: it re-reads the kit,
+              // so a reopen starts from this copy, not the one before it.
+              if (waitingForReadRef.current.delete(id)) onCarouselUpdate();
               // The server's copy of that slide is now the patch (merged, as the server merges it).
               serverSlidesRef.current = serverSlidesRef.current.map((s, i) =>
                 i !== at
@@ -1358,7 +1361,7 @@ export default function CarouselEditorModal({
       slideSaveTimersRef.current[id] = { timer, fire };
       syncBusy();
     },
-    [contentKitId, enqueueWrite, syncBusy],
+    [contentKitId, enqueueWrite, syncBusy, onCarouselUpdate],
   );
   useEffect(() => {
     scheduleSlideSaveRef.current = scheduleSlideSave;
