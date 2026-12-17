@@ -30,7 +30,10 @@ import type { Platform } from '@/types';
 // ============================================
 
 const STORAGE_KEY = 'content-library-preferences';
+/** A small first page, so the Library opens fast. */
 const PAGE_SIZE = 20;
+/** The rest comes in behind it, at the most the server sends per call. */
+const REST_PAGE_SIZE = 100;
 /** Uploads fetched once per refresh to surface failed rows (kits are paginated separately). */
 const UPLOADS_FETCH_LIMIT = 100;
 const UPLOADS_MAX_PAGES = 5;
@@ -353,12 +356,13 @@ export function useContentLibrary(): UseContentLibraryReturn {
       }
 
       const currentOffset = reset ? 0 : pagination.offset;
+      const pageSize = reset ? PAGE_SIZE : REST_PAGE_SIZE;
 
       // Fetch content kits directly (backend now returns slim response with boolean platform flags)
       // On a fresh load also ask for failed uploads, which the default list hides.
       // A failure here must not break the kit list, so it falls back to no failed rows.
       const [result, uploadsResult] = await Promise.all([
-        api.contentKits.list(PAGE_SIZE, currentOffset),
+        api.contentKits.list(pageSize, currentOffset),
         reset ? fetchAllUploads() : Promise.resolve(null),
       ]);
 
@@ -388,8 +392,8 @@ export function useContentLibrary(): UseContentLibraryReturn {
       }
 
       // Update pagination
-      const nextOffset = currentOffset + PAGE_SIZE;
-      const hasMore = newItems.length === PAGE_SIZE;
+      const nextOffset = currentOffset + pageSize;
+      const hasMore = newItems.length === pageSize;
 
       setPagination(prev => ({
         ...prev,
@@ -594,6 +598,13 @@ export function useContentLibrary(): UseContentLibraryReturn {
     if (pagination.isLoadingMore || !pagination.hasMore) return;
     await fetchData(false);
   }, [fetchData, pagination.isLoadingMore, pagination.hasMore]);
+
+  // The Library groups, counts and searches everything it holds, so it needs every kit.
+  // Each page that lands asks for the next. An error stops it, and Refresh starts over.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (!isLoading && !error && pagination.offset > 0) void loadMore();
+  }, [isLoading, error, pagination.offset, loadMore]);
 
   const refresh = useCallback(async () => {
     await fetchData(true);
