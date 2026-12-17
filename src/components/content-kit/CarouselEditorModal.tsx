@@ -807,8 +807,13 @@ export default function CarouselEditorModal({
       await settleQueue();
       if (!inSync()) {
         const sync = await enqueueWrite(() => reconcileWithServer());
-        if (sync === 'failed') throw new SendBlockedError(sendBlockedMessage('failed', outcome));
-        if (sync === 'reloaded') throw new SendBlockedError(sendBlockedMessage('reloaded', outcome));
+        if (sync === 'failed' || sync === 'reloaded') {
+          // The note about a size taken from another writer waited for this
+          // send's refusal (adoptServerSize). This one is about the list, so
+          // say the size too.
+          if (sizeAdoptSeqRef.current !== sizeSeq) showErrorToast(sizeAdoptedMessage(savedSizeRef.current, false));
+          throw new SendBlockedError(sendBlockedMessage(sync, outcome));
+        }
       }
       if (sizeAdoptSeqRef.current !== sizeSeq) {
         throw new SendBlockedError(sendBlockedMessage('size', outcome, savedSizeRef.current));
