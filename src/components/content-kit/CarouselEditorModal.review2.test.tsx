@@ -1729,6 +1729,29 @@ describe('W5-FU1: a field save that cannot read the server says so, and a close 
     // Without the page's re-read: the reopen showed 'HB', and the reorder saved 'HB' over 'typed B'
   });
 
+  it.each([
+    ['while the editor is open', false],
+    ['after a close whose try failed', true],
+  ])('typing that waits for a read is tried once more when the page unmounts the editor (%s), and lands once the server is back', async (_name, closeFirst) => {
+    const { unmount } = render(<Parent />);
+    await flush();
+    await lostReorderNeverLands();
+    fake.failReads = 1000;
+    select(1);
+    type('typed B');
+    await flush();
+    if (closeFirst) {
+      act(() => page.setOpen(false)); // its try at the close fails: the server is still down
+      await flush();
+    }
+    const before = headlines(fake.slides)[1];
+    fake.failReads = 0; // the server is back
+    unmount(); // the user leaves the kit page
+    await flush();
+    expect({ before, after: headlines(fake.slides)[1] }).toEqual({ before: 'HB', after: 'typed B' });
+    // c2b8bdbd: after 'HB' (the unmount fired only saves on their debounce)
+  });
+
   it('the server is still down at the close and the reopen: the typing and the note stay; the next edit once it is back saves both slides', async () => {
     render(<Parent />);
     await flush();

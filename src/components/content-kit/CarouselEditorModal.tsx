@@ -394,7 +394,8 @@ export default function CarouselEditorModal({
   const savingIdRef = useRef<number | null>(null);
   // Slides whose field save had to read the server first, and the read failed:
   // their typing is only in the editor. A close or a reopen keeps it and tries
-  // the save again (the reseed). Their own save landing clears them (and the
+  // the save again (the reseed), and so does an unmount (it tries, as it does
+  // for typing on its debounce). Their own save landing clears them (and the
   // page re-reads the kit), and so does a slide-list save landing (it carries
   // every slide's copy). They belong to the kit they were typed on.
   const waitingForReadRef = useRef<Set<number>>(new Set());
@@ -1404,7 +1405,13 @@ export default function CarouselEditorModal({
   // the last edit). The reload guard is released by the queue draining
   // (syncBusy in enqueueWrite), not here, so queued writes stay protected.
   useEffect(() => {
+    // One Set for the editor's life: it is only changed in place.
+    const waitingForRead = waitingForReadRef.current;
     return () => {
+      // Typing that waits for a read gets one more try too (its save reads first).
+      for (const id of waitingForRead) {
+        if (!slideSaveTimersRef.current[id]) scheduleSlideSaveRef.current(id);
+      }
       const pending = Object.values(slideSaveTimersRef.current);
       slideSaveTimersRef.current = {};
       for (const t of pending) {
