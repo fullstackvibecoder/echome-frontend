@@ -287,8 +287,10 @@ export function useTrimJob({ uploadId, clipId, trimStatus, isTrimmed, pollMaxMs,
   }, [uploadId, clipId, stopPolling, pollMaxMs, slowPollMs, setStatus]);
 
   /**
-   * Call right before the start request goes out, with the clip's cut as the caller last read it
-   * (null when it has none: a lost answer then lands failed unless a job is seen running).
+   * Call right before the start request goes out, with the clip's cut as the caller last read it, or null
+   * when it has no read of its own: a lost answer then always lands failed, as on main, even if the job ran
+   * (the poll follows a running job, then counts a null mark as unmoved). The read before a post catches a
+   * trim the server made.
    */
   const begin = useCallback(
     (before: TrimMark | null) => {

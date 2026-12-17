@@ -44,6 +44,13 @@ interface ClipTrimControlsProps {
    * the playhead no longer maps to a source time, so "Set at playhead" is off.
    */
   playheadDisabled?: boolean;
+  /**
+   * The bounds and `isTrimmed` above are the caller's own read of the clip, so a start can take them as its
+   * mark. Until then they can be stale: no mark is taken, and a lost answer lands failed, as on main.
+   */
+  markReady?: boolean;
+  /** Past the poll's cap, Check again shows (true), until a check or an outcome ends it (false). */
+  onTimedOutChange?: (timedOut: boolean) => void;
   /** A trim or reset job was started (the request is about to go out). */
   onTrimStart?: () => void;
   /** The job did not start or finished as failed: nothing changed. */
@@ -79,6 +86,8 @@ export function ClipTrimControls({
   transcriptWords,
   videoRef,
   playheadDisabled = false,
+  markReady = true,
+  onTimedOutChange,
   onTrimStart,
   onTrimFailed,
   onTrimApplied,
@@ -220,10 +229,18 @@ export function ClipTrimControls({
     [disabled, inTime, outTime, applyIn, applyOut],
   );
 
+  // The editor stops a post while this tab's trim runs: past the cap, its message points at Check again.
+  useEffect(() => {
+    if (!onTimedOutChange) return;
+    onTimedOutChange(timedOut);
+    return () => onTimedOutChange(false);
+  }, [timedOut, onTimedOutChange]);
+
   // The cut as this panel shows it before a request goes out: a trim moves the bounds (Apply is off
   // while they match) and a Reset clears the trim, so a lost answer's landing can tell if it ran.
+  // Only from the caller's own read (`markReady`): a stale copy would make a lost answer look applied.
   const handleApply = useCallback(async () => {
-    begin({ startTime, endTime, isTrimmed: trimmedFlag });
+    begin(markReady ? { startTime, endTime, isTrimmed: trimmedFlag } : null);
     onTrimStart?.();
     try {
       await api.clips.trim(uploadId, clipId, { startTime: inTime, endTime: outTime });
@@ -231,10 +248,10 @@ export function ClipTrimControls({
     } catch (err) {
       handleStartError(err, 'Failed to start trim');
     }
-  }, [uploadId, clipId, inTime, outTime, startTime, endTime, trimmedFlag, begin, startPolling, handleStartError, onTrimStart]);
+  }, [uploadId, clipId, inTime, outTime, startTime, endTime, trimmedFlag, markReady, begin, startPolling, handleStartError, onTrimStart]);
 
   const handleResetToOriginal = useCallback(async () => {
-    begin({ startTime, endTime, isTrimmed: trimmedFlag });
+    begin(markReady ? { startTime, endTime, isTrimmed: trimmedFlag } : null);
     onTrimStart?.();
     try {
       await api.clips.resetTrim(uploadId, clipId);
@@ -242,7 +259,7 @@ export function ClipTrimControls({
     } catch (err) {
       handleStartError(err, 'Failed to reset trim');
     }
-  }, [uploadId, clipId, startTime, endTime, trimmedFlag, begin, startPolling, handleStartError, onTrimStart]);
+  }, [uploadId, clipId, startTime, endTime, trimmedFlag, markReady, begin, startPolling, handleStartError, onTrimStart]);
 
   const range = Math.max(originalEndTime - originalStartTime, 0.001);
   const inPct = ((inTime - originalStartTime) / range) * 100;
