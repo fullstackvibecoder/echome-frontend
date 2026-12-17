@@ -55,3 +55,7 @@ export function useNowWhile(active: boolean): number {
 
 /** Code the server sends when it refuses to dismiss a held row (HTTP 409). */
 export const DISMISS_HELD_CODE = 'DISMISS_HELD_POST';
+
+/** Code the server sends for a post that is being updated with the latest edits: nothing was changed, try again. */
+export const SYNC_IN_PROGRESS_CODE = 'SYNC_IN_PROGRESS';
+export const SYNC_IN_PROGRESS_COPY = 'This post is being updated with your latest edits. Try again in a few minutes.';

@@ -44,6 +44,8 @@ interface FanoutPlatform {
   posted_at?: string;
   platform_post_url?: string;
   error_message?: string;
+  /** ISO time. Present only on a held failed row: it cannot be dismissed until then. */
+  held_until?: string;
 }
 interface FanoutEvent {
   fanout_id: string;
@@ -268,6 +270,7 @@ export function MonthGrid() {
                 status: p.status,
                 scheduled_at: p.scheduled_at,
                 error_message: p.error_message,
+                held_until: p.held_until,
               })),
             }))
           }

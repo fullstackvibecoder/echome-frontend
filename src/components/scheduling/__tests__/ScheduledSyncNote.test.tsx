@@ -91,7 +91,7 @@ describe('ScheduledSyncNote', () => {
     ]));
     render(<ScheduledSyncNote sourceOutputId="carousel:k1" />);
     await flush();
-    expect(screen.getByText("This post keeps the slide changes you made while scheduling, so slide edits here won't update it. Caption edits still do.")).toBeTruthy();
+    expect(screen.getByText("This post keeps the images or video it was scheduled with, so kit changes to them won't reach it. Caption edits still do.")).toBeTruthy();
     expect(screen.queryByText(/BRAND_NEW_CODE/)).toBeNull();
   });
 

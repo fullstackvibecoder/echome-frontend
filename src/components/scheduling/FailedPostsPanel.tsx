@@ -48,14 +48,25 @@ interface DismissTally {
   held: number;
   /** Failed for any other reason. */
   failed: number;
+  /** The server's own text for each held refusal. */
+  heldMessages: string[];
+  /** The server's own text for any other refusal (409), such as a post being updated. */
+  refusalMessages: string[];
 }
 
 function tallyDismissals(results: PromiseSettledResult<unknown>[]): DismissTally {
-  const tally: DismissTally = { dismissed: 0, held: 0, failed: 0 };
+  const tally: DismissTally = { dismissed: 0, held: 0, failed: 0, heldMessages: [], refusalMessages: [] };
+  const add = (list: string[], text: string) => { if (text && !list.includes(text)) list.push(text); };
   for (const r of results) {
-    if (r.status === 'fulfilled' && (r.value as { success?: boolean } | undefined)?.success !== false) tally.dismissed += 1;
-    else if (r.status === 'rejected' && extractError(r.reason).code === DISMISS_HELD_CODE) tally.held += 1;
-    else tally.failed += 1;
+    if (r.status === 'fulfilled' && (r.value as { success?: boolean } | undefined)?.success !== false) {
+      tally.dismissed += 1;
+    } else if (r.status === 'rejected' && extractError(r.reason).code === DISMISS_HELD_CODE) {
+      tally.held += 1;
+      add(tally.heldMessages, extractErrorMessage(r.reason, ''));
+    } else {
+      tally.failed += 1;
+      if (r.status === 'rejected' && extractError(r.reason).status === 409) add(tally.refusalMessages, extractErrorMessage(r.reason, ''));
+    }
   }
   return tally;
 }
@@ -70,8 +81,14 @@ function reportDismissals(t: DismissTally, heldLocally: number, allDone: string)
   }
   const parts: string[] = [];
   if (t.dismissed > 0) parts.push(`Dismissed ${rows(t.dismissed)}.`);
-  if (held > 0) parts.push(`${held} held: ${held === 1 ? 'it' : 'they'} may still post, so you can dismiss ${held === 1 ? 'it' : 'them'} after the retry time.`);
-  if (t.failed > 0) parts.push(`We couldn't dismiss ${rows(t.failed)}. Try again in a minute.`);
+  // The server's text says why a row was refused and when to try again: show it rather than our guess.
+  if (held > 0) {
+    const why = t.heldMessages.length > 0
+      ? t.heldMessages.join(' ')
+      : `${held === 1 ? 'it' : 'they'} may still post, so you can dismiss ${held === 1 ? 'it' : 'them'} after the retry time.`;
+    parts.push(`${held} held: ${why}`);
+  }
+  if (t.failed > 0) parts.push(`We couldn't dismiss ${rows(t.failed)}. ${t.refusalMessages.join(' ') || 'Try again in a minute.'}`);
   const text = parts.join(' ');
   if (t.dismissed > 0) toast.warning(text);
   else toast.error(text);

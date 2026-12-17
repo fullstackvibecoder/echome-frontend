@@ -12,6 +12,7 @@ import { youtubeShortBlockReason } from '@/components/scheduling/youtube-short-e
 import type { TextOverlayStyleId } from '@/types';
 import { buildBRollComposeInput, clampSegmentDuration, defaultSingleBlockText, exceedsMaxTotal, textTooLong } from './broll-style-table';
 import { notifyOutputEdited } from '@/components/scheduling/scheduled-sync-events';
+import { ScheduledSyncNote } from '@/components/scheduling/ScheduledSyncNote';
 
 interface BRollClip {
   id: string;
@@ -370,6 +371,8 @@ export default function ReelEditorModal({
 
       const url = await poll();
       setOutputUrl(url);
+      // The render finished: a scheduled reel follows the latest completed render, so tell the note.
+      notifyOutputEdited({ sourceOutputId: `reel:${contentKitId}`, kitId: contentKitId });
       // Mark this exact configuration as "what the download represents."
       // Any subsequent edit diverges from this key and hides the Download
       // button, forcing a re-render before stale content can ship.
@@ -624,8 +627,12 @@ export default function ReelEditorModal({
                       youtubeTitle={reelTitle ?? undefined}
                       youtubeDurationSeconds={reelDurationSeconds}
                       disabledReasons={reelDisabledReasons}
+                      showSyncNote={false}
                     />
                   )}
+                  {/* One note for the whole editor. It sits outside the ready gate so it stays mounted
+                      while a re-compose renders, and hears the edit event that follows. */}
+                  <ScheduledSyncNote sourceOutputId={`reel:${contentKitId}`} kitId={contentKitId} />
                   {!reelIsReady && (
                     <button
                       type="button"

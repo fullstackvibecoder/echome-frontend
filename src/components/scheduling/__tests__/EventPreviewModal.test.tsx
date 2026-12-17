@@ -51,7 +51,7 @@ describe('EventPreviewModal sync badges', () => {
       />,
     );
     expect(screen.getAllByTestId('sync-note')).toHaveLength(1);
-    expect(screen.getByTestId('sync-note').textContent).toContain('keeps the slide changes you made while scheduling');
+    expect(screen.getByTestId('sync-note').textContent).toContain('keeps the images or video it was scheduled with');
     expect(screen.queryByTestId('sync-badge')).toBeNull();
   });
 });

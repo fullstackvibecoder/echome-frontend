@@ -59,6 +59,8 @@ export interface PlatformSync {
   /** A short code or one of our own sentences. Never upstream text. */
   note: string | null;
   updated_at: string | null;
+  /** `MEDIA_KEPT_SCHEDULE_EDITS` when the post keeps the images or video it was scheduled with, in any state. Otherwise null or absent. */
+  kept_note?: string | null;
 }
 
 const API_BASE_URL =
@@ -4717,7 +4719,15 @@ export const api = {
       return response.data as ApiResponse<{
         fanout_id: string;
         day_delta: number;
-        results: Array<{ post_id: string; new_scheduled_at: string; succeeded: boolean; error?: string }>;
+        results: Array<{
+          post_id: string;
+          new_scheduled_at: string;
+          succeeded: boolean;
+          error?: string;
+          /** `SYNC_IN_PROGRESS`: the post is being updated with the latest edits, so it was left as it is. */
+          code?: string;
+          message?: string;
+        }>;
       }>;
     },
   },

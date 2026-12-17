@@ -11,7 +11,7 @@
 import { useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import { useLinkedScheduledPosts, type UseLinkedScheduledPostsArgs } from './useLinkedScheduledPosts';
-import { buildSyncLines, noteToCopy, FAILED_COPY, type SyncLineTone } from './scheduled-sync-copy';
+import { buildSyncLines, notUpdatedCopy, type SyncLineTone } from './scheduled-sync-copy';
 import { SCHEDULED_POSTS_CHANGED_EVENT } from './scheduled-sync-events';
 
 const TONE_CLASS: Record<SyncLineTone, string> = {
@@ -42,8 +42,9 @@ export function ScheduledSyncNote(props: UseLinkedScheduledPostsArgs) {
         else if (now === 'too_late') toasts.set('too_late', () => toast('Already sending. Changes made now will not reach this post.'));
         else if (now === 'not_updated') {
           // The row's own reason: after a take-down the earlier version is NOT still scheduled.
-          const copy = noteToCopy(p.sync?.note) ?? FAILED_COPY;
-          toasts.set(`not_updated:${copy}`, () => toast.error(copy));
+          // A held row has no note of its own: its held text is on the calendar, so no toast.
+          const copy = notUpdatedCopy(p.status, p.sync?.note);
+          if (copy) toasts.set(`not_updated:${copy}`, () => toast.error(copy));
         }
       }
       toasts.forEach((fire) => fire());
