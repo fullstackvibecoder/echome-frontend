@@ -218,6 +218,9 @@ describe('ScheduledSyncNote', () => {
     expect(getCalendar).toHaveBeenCalledTimes(1);
 
     await act(async () => { edited({ sourceOutputId: 'carousel:k1' }); await Promise.resolve(); await Promise.resolve(); });
+    // The read comes about 2 s after the last edit event (MF-1 coalescing).
+    expect(getCalendar).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
     expect(getCalendar).toHaveBeenCalledTimes(2);
     expect(screen.getByText('Updating your scheduled post to this version.')).toBeTruthy();
 
@@ -239,7 +242,7 @@ describe('ScheduledSyncNote', () => {
     render(<ScheduledSyncNote sourceOutputId="carousel:k1" />);
     await flush();
     await act(async () => { edited(); await Promise.resolve(); await Promise.resolve(); });
-    await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000 + 2_000); });
     const calls = getCalendar.mock.calls.length;
     expect(calls).toBeGreaterThan(5);
     await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000); });
@@ -261,7 +264,8 @@ describe('ScheduledSyncNote', () => {
     await flush();
     await act(async () => { edited(); await Promise.resolve(); await Promise.resolve(); });
     await act(async () => { await vi.advanceTimersByTimeAsync(90_000); });
-    expect(getCalendar).toHaveBeenCalledTimes(2);
+    // MF-1: no row follows edits, so the edit costs no read at all.
+    expect(getCalendar).toHaveBeenCalledTimes(1);
   });
 
   it('gives one toast, not one per platform, when three rows update together (N10)', async () => {
