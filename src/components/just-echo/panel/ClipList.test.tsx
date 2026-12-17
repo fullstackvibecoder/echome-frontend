@@ -47,6 +47,39 @@ describe('ClipList keeps what the editor changed', () => {
   });
 });
 
+// jsdom does not implement `inert`. A browser keeps anything under an inert element out of the tab order and out of
+// reach of keys and screen readers: this is a keyboard user's Tab to `el` and Enter, as a browser lets it happen.
+async function tabToAndEnter(el: HTMLElement) {
+  if (el.closest('[inert]')) return;
+  act(() => el.focus());
+  await userEvent.keyboard('{Enter}');
+}
+
+describe('ClipList cards behind the editor', () => {
+  it("are inert while the editor is open on A: B's card cannot be reached or activated, and the editor stays on A", async () => {
+    render(<ClipList clips={clips} uploadId="u" />);
+    await userEvent.click(screen.getByText('First'));
+    expect(screen.getByTestId('editor')).toHaveTextContent('First');
+    const cardB = screen.getByText('Second').closest('button')!;
+    await tabToAndEnter(cardB);
+    expect(screen.getByTestId('editor')).toHaveTextContent('First');
+    expect(cardB.closest('[inert]')).not.toBeNull();
+    // The editor is not under it, so nothing the editor shows inside itself is either.
+    expect(screen.getByTestId('editor').closest('[inert]')).toBeNull();
+  });
+
+  it('closing the editor lifts it, and selecting B then opens B in a new editor', async () => {
+    render(<ClipList clips={clips} uploadId="u" />);
+    await userEvent.click(screen.getByText('First'));
+    await userEvent.click(screen.getByText('close editor'));
+    expect(screen.queryByTestId('editor')).toBeNull();
+    const cardB = screen.getByText('Second').closest('button')!;
+    expect(cardB.closest('[inert]')).toBeNull();
+    await tabToAndEnter(cardB);
+    expect(screen.getByTestId('editor')).toHaveTextContent('Second');
+  });
+});
+
 describe('ClipList captions', () => {
   const fetchMock = vi.fn();
   let triggers: Array<(v: boolean) => void> = [];
