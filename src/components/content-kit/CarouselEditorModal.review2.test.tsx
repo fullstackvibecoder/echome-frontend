@@ -39,6 +39,14 @@ import {
 // W3-nit: the records outlived a change of kit.
 // Found on the way: another writer's count change while a lost save is watched,
 // then the save commits late.
+//
+// The re-review of fix wave 3 (15fbb3e4) found the last ones (fix wave 4, at the end):
+// W4-MF-1: a rebuild refused at once (409) unlocked typing while another one ran.
+// W4-MF-2: a record whose watch ended was dropped without one last read.
+// W4-RS1: the reseed's half of W3-FU1 had no test.
+// W4-FU3: typing during Prepare was taken, then dropped.
+// W4-FU4: a reopened style editor offered Apply while a restyle still ran.
+// W4-nit: a send refused for its list held back the note about the size it took.
 
 const api = {
   updateCarouselSlides: vi.fn(),
@@ -176,24 +184,44 @@ function shown(): string[] {
   }
   return out;
 }
-/** Post now; if the gate refused once (the list changed while it waited), click again. */
-async function postNow() {
-  const before = scheduleFanout.mock.calls.length;
-  fireEvent.click(screen.getByText('Post now'));
-  await flush();
-  if (scheduleFanout.mock.calls.length === before) {
-    fireEvent.click(screen.getByText('Post now'));
-    await flush();
-  }
-  expect(scheduleFanout.mock.calls.length).toBe(before + 1);
-  return scheduleFanout.mock.calls.length - 1;
-}
+/**
+ * Every toast shown since the test began (beforeEach clears them), grouped by
+ * kind, not in the order shown. A test that needs an exact list calls
+ * clearToasts() first.
+ */
 const toasts = () => [
   ...vi.mocked(toast).mock.calls.map((c) => String(c[0])),
   ...vi.mocked(toast.success).mock.calls.map((c) => String(c[0])),
   ...vi.mocked(toast.error).mock.calls.map((c) => String(c[0])),
   ...vi.mocked(showErrorToast).mock.calls.map((c) => String((c[0] as Error)?.message ?? c[0])),
 ];
+function clearToasts() {
+  vi.mocked(showErrorToast).mockClear();
+  vi.mocked(toast).mockClear();
+  vi.mocked(toast.success).mockClear();
+  vi.mocked(toast.error).mockClear();
+}
+/** The send guard's one-time refusals: the editor now shows what changed, and the next click sends it. */
+const REFUSED_ONCE = /nothing was sent\. Check them, then try again\.$/;
+/**
+ * Post now. The send guard may refuse the first click once, when the list or
+ * the size changed while it waited: it must then have said so, and the second
+ * click sends. Anything else fails here.
+ */
+async function postNow() {
+  const before = scheduleFanout.mock.calls.length;
+  const refusals = () => toasts().filter((m) => REFUSED_ONCE.test(m)).length;
+  const refusedBefore = refusals();
+  fireEvent.click(screen.getByText('Post now'));
+  await flush();
+  if (scheduleFanout.mock.calls.length === before) {
+    expect(refusals(), 'a refused Post now says why').toBe(refusedBefore + 1);
+    fireEvent.click(screen.getByText('Post now'));
+    await flush();
+  }
+  expect(scheduleFanout.mock.calls.length).toBe(before + 1);
+  return scheduleFanout.mock.calls.length - 1;
+}
 function deferred<T = void>() {
   let resolve!: (v: T) => void;
   const promise = new Promise<T>((res) => {
@@ -225,10 +253,7 @@ beforeEach(() => {
   });
   scheduleFanout.mockReset().mockResolvedValue({ success: true, data: { failures: [] } });
   downloadImage.mockReset().mockResolvedValue(undefined);
-  vi.mocked(showErrorToast).mockClear();
-  vi.mocked(toast).mockClear();
-  vi.mocked(toast.success).mockClear();
-  vi.mocked(toast.error).mockClear();
+  clearToasts();
   vi.spyOn(window, 'confirm').mockReturnValue(true);
 });
 afterEach(() => {
@@ -800,12 +825,6 @@ describe('fold guard: a size answer is folded by position only onto the server\'
 const byKey = () => Object.fromEntries(fake.slides.map((s) => [keyOfUrl(s.publicUrl), s.structured?.headline]));
 /** The size the control shows. */
 const checkedSize = () => ['Small', 'Medium', 'Large'].find((n) => radio(n).getAttribute('aria-checked') === 'true');
-function clearToasts() {
-  vi.mocked(showErrorToast).mockClear();
-  vi.mocked(toast).mockClear();
-  vi.mocked(toast.success).mockClear();
-  vi.mocked(toast.error).mockClear();
-}
 
 describe('MF-1: a close with typing still waiting, after the page caught up on a lost save that landed', () => {
   it('T1b (reorder): the typing stays on its slide', async () => {
@@ -1233,5 +1252,350 @@ describe('W3, found on the way: a count change by another writer while a lost sa
       shown: shown(),
       server: headlines(fake.slides),
     }).toEqual({ savedAfterAll: [], reloaded: 1, shown: ['HB', 'HC', 'HA', 'HD'], server: ['HB', 'HC', 'HA', 'HD'] });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fix wave 4: what the re-review of fix wave 3 (15fbb3e4) found.
+
+const RESTYLE_NOTE = 'Changing the style. You can edit again when it finishes.';
+const PREPARE_NOTE = 'Preparing drag positioning. You can edit again when it finishes.';
+/** The open slide's text boxes refuse typing: a rebuild holds the edit lock. */
+const locked = () => headline().readOnly;
+const note = () => screen.queryByText(RESTYLE_NOTE) !== null;
+function restyle(style = 'Quote Card') {
+  fireEvent.click(screen.getByText(style));
+  fireEvent.click(screen.getByText('Apply Style'));
+}
+/** While a rebuild of a kit runs, the backend refuses another one at once (carouselRegenLocks). */
+const regenInProgress = () =>
+  Object.assign(new Error('HTTP 409'), {
+    response: { status: 409, data: { success: false, error: 'Carousel regeneration already in progress for this kit. Please wait.' } },
+  });
+/** The first rebuild waits for `answer`; any other while it runs is refused at once. Compose answers. */
+function firstRebuildWaits(answer: Promise<void>) {
+  const count = { rebuilds: 0 };
+  api.regenerateCarousel.mockImplementation(async (k: string, o: { composeOnly?: boolean }) => {
+    if (o.composeOnly) return fakeRoutes.regenerateCarousel(k, o as never);
+    count.rebuilds += 1;
+    if (count.rebuilds > 1) throw regenInProgress();
+    await answer;
+    return fakeRoutes.regenerateCarousel(k, o as never);
+  });
+  return count;
+}
+/** Slide 1 becomes a text box, so Prepare ("Enable drag positioning") shows on it. */
+function withTextBoxFirstSlide() {
+  fake.slides[0] = { ...fake.slides[0], template: 'text-box', structured: undefined };
+}
+const sizesStored = () => fake.slides.map((s) => sizeOfUrl(s.publicUrl) || '-');
+
+describe('W4-MF-1: a rebuild refused at once never unlocks typing while another one runs', () => {
+  // The review's test, as written. Since W4-FU4 the reopened editor's Apply is
+  // disabled, so that second restyle is not even sent; the next test covers a
+  // refusal that does reach the lock.
+  it('L4c: closed mid-restyle, reopened, the same style applied again and refused (409): typing stays locked until the first restyle answers', async () => {
+    render(<Parent />);
+    await flush();
+    const answer = deferred();
+    let calls = 0;
+    api.regenerateCarousel.mockImplementation(async (k: string, o: { composeOnly?: boolean }) => {
+      if (o.composeOnly) return fakeRoutes.regenerateCarousel(k, o as never);
+      calls += 1;
+      if (calls === 1) {
+        await answer.promise;
+        return fakeRoutes.regenerateCarousel(k, o as never);
+      }
+      throw Object.assign(new Error('HTTP 409'), {
+        response: { status: 409, data: { success: false, error: 'Carousel regeneration already in progress for this kit. Please wait.' } },
+      });
+    });
+    restyle('Quote Card');
+    await tick(500);
+    act(() => page.setOpen(false));
+    await tick(10);
+    act(() => page.setOpen(true));
+    await tick(10);
+    restyle('Quote Card'); // the old style still shows as current, so the same style can be applied again
+    await tick(500);
+    const afterRefusal = { locked: locked(), note: note() };
+    select(1);
+    type('typed B'); // still on its 600 ms debounce
+    await tick(200);
+    const typedShown = headline().value;
+    answer.resolve(); // the first restyle answers
+    await flush();
+    select(1);
+    const call = await postNow();
+    expect({
+      afterRefusal,
+      typedShown,
+      end: { shown: headline().value, server: headlines(fake.slides)[1], sent: sentHeadlines(call)[1] },
+      lockedAtEnd: locked(),
+    }).toEqual({
+      afterRefusal: { locked: true, note: true },
+      typedShown: 'HB',
+      end: { shown: 'HB', server: 'HB', sent: 'HB' },
+      lockedAtEnd: false,
+    });
+    // 15fbb3e4: afterRefusal { locked: false, note: false }, typedShown 'typed B', then 'HB' everywhere
+  });
+
+  it('Prepare pressed while a restyle runs, and refused at once (409): typing stays locked until the restyle answers', async () => {
+    withTextBoxFirstSlide();
+    render(<Parent />);
+    await flush();
+    const answer = deferred();
+    const count = firstRebuildWaits(answer.promise);
+    select(0);
+    restyle('Quote Card');
+    await tick(500);
+    fireEvent.click(screen.getByText('Enable drag positioning')); // takes the edit lock too, and is refused
+    await tick(500);
+    select(1);
+    const afterRefusal = { rebuilds: count.rebuilds, locked: locked(), note: note() };
+    type('typed B');
+    await tick(200);
+    const typedShown = headline().value;
+    answer.resolve(); // the restyle answers
+    await flush();
+    select(1);
+    const call = await postNow();
+    expect({
+      afterRefusal,
+      typedShown,
+      end: { shown: headline().value, server: headlines(fake.slides)[1], sent: sentHeadlines(call)[1] },
+      lockedAtEnd: locked(),
+    }).toEqual({
+      afterRefusal: { rebuilds: 2, locked: true, note: true },
+      typedShown: 'HB',
+      end: { shown: 'HB', server: 'HB', sent: 'HB' },
+      lockedAtEnd: false,
+    });
+  });
+});
+
+describe('W4-FU4: a reopened style editor waits for the restyle still running', () => {
+  it('its Apply is disabled until the first restyle answers, so no second restyle is sent', async () => {
+    render(<Parent />);
+    await flush();
+    const answer = deferred();
+    const count = firstRebuildWaits(answer.promise);
+    restyle('Quote Card');
+    await tick(500);
+    act(() => page.setOpen(false));
+    await tick(10);
+    act(() => page.setOpen(true));
+    await tick(10);
+    const apply = () => screen.getByText('Apply Style').closest('button') as HTMLButtonElement;
+    fireEvent.click(screen.getByText('Stats Card'));
+    const during = apply().disabled;
+    fireEvent.click(apply());
+    await tick(500);
+    const rebuildsDuring = count.rebuilds;
+    answer.resolve();
+    await flush();
+    expect({ during, rebuildsDuring, after: apply().disabled }).toEqual({ during: true, rebuildsDuring: 1, after: false });
+    // 15fbb3e4: during false, rebuildsDuring 2 (the second was refused with a 409)
+  });
+});
+
+describe('W4-FU3: Prepare locks edits like a restyle', () => {
+  it('typing while Prepare runs is refused with a note; once Prepare answers, typing saves', async () => {
+    withTextBoxFirstSlide();
+    render(<Parent />);
+    await flush();
+    const answer = deferred();
+    firstRebuildWaits(answer.promise);
+    select(0);
+    fireEvent.click(screen.getByText('Enable drag positioning'));
+    await tick(500); // its rebuild is in flight
+    select(1);
+    const during = { locked: locked(), note: screen.queryByText(PREPARE_NOTE) !== null };
+    type('typed B');
+    await tick(200);
+    const typedShown = headline().value;
+    answer.resolve(); // Prepare answers and reseeds every slide
+    await flush();
+    select(1);
+    const afterAnswer = { locked: locked(), shown: headline().value, server: headlines(fake.slides)[1] };
+    type('typed B again');
+    await flush();
+    expect({ during, typedShown, afterAnswer, saved: headlines(fake.slides)[1] }).toEqual({
+      during: { locked: true, note: true },
+      typedShown: 'HB',
+      afterAnswer: { locked: false, shown: 'HB', server: 'HB' },
+      saved: 'typed B again',
+    });
+    // 15fbb3e4: during { locked: false, note: false }, typedShown 'typed B', then 'HB' shown and stored: the typing was dropped
+  });
+});
+
+describe('W4-MF-2: a record whose watch is over gets one last read before it is dropped', () => {
+  it('W3: a lost reorder commits at 2.5 min, 30 s after its window, while the user is away; their edit at 5 min reads once and lands on A', async () => {
+    render(<Parent />);
+    await flush();
+    saveCommitsLate(150_000);
+    act(() => { filmstripProps.onReorder(0, 2); });
+    await tick(400);
+    await tick(300_000); // the user is away; the save commits at 2.5 min
+    expect(headlines(fake.slides)).toEqual(['HB', 'HC', 'HA', 'HD']);
+    const reads = fake.reads;
+    select(0);
+    expect(headline().value).toBe('HA');
+    type('typed A');
+    await flush();
+    expect({ reads: fake.reads - reads, server: byKey(), shown: shown() }).toEqual({
+      reads: 1,
+      server: { A: 'typed A', B: 'HB', C: 'HC', D: 'HD' },
+      shown: ['HB', 'HC', 'typed A', 'HD'],
+    });
+    // 15fbb3e4: reads 0, server { A: 'HA', B: 'typed A', C: 'HC', D: 'HD' }, shown ['typed A', 'HB', 'HC', 'HD']
+  });
+
+  it('W1 (reorder, the user active): the commit lands 1 min after the window; the next edit reads once, so typing stays on its slides, before and after a reopen', async () => {
+    render(<Parent />);
+    await flush();
+    saveCommitsLate(180_000);
+    act(() => { filmstripProps.onReorder(0, 2); }); // A to third
+    await tick(400); // the read-back shows the old order: the 2-minute watch starts
+    expect(shown()).toEqual(['HA', 'HB', 'HC', 'HD']);
+    select(2);
+    type('typed C');
+    await flush();
+    expect(headlines(fake.slides)).toEqual(['HA', 'HB', 'typed C', 'HD']); // saved on C
+    await tick(180_000); // the old save commits, 1 min after the watch ended
+    expect(headlines(fake.slides)).toEqual(['HB', 'HC', 'HA', 'HD']); // C's copy from before, new order
+    select(0); // A, as the editor shows it
+    expect(headline().value).toBe('HA');
+    type('typed A');
+    await flush();
+    const call = await postNow();
+    const result1 = { server: byKey(), sent: sentHeadlines(call), shown: shown() };
+    act(() => page.setOpen(false));
+    await tick(10);
+    act(() => page.refresh());
+    act(() => page.setOpen(true));
+    await tick(10);
+    const call2 = await postNow();
+    const result2 = { shownAfterReopen: shown(), sentAfterReopen: sentHeadlines(call2) };
+    expect({ ...result1, ...result2 }).toEqual({
+      server: { A: 'typed A', B: 'HB', C: 'typed C', D: 'HD' },
+      sent: ['HB', 'typed C', 'typed A', 'HD'],
+      shown: ['HB', 'typed C', 'typed A', 'HD'],
+      shownAfterReopen: ['HB', 'typed C', 'typed A', 'HD'],
+      sentAfterReopen: ['HB', 'typed C', 'typed A', 'HD'],
+    });
+    // 15fbb3e4: A's typing stored on B; after the reopen, A's copy twice and C's typing reverted
+  });
+
+  it('W1d (delete): the commit lands after the window; the next edit reads once, so every stored slide keeps its own copy', async () => {
+    render(<Parent />);
+    await flush();
+    select(0);
+    saveCommitsLate(180_000);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete slide 2' })); // B
+    await tick(400);
+    expect(shown()).toEqual(['HA', 'HB', 'HC', 'HD']); // went back
+    await tick(181_000);
+    expect(headlines(fake.slides)).toEqual(['HA', 'HC', 'HD']);
+    select(1); // B, as the editor shows it
+    type('typed B');
+    await flush();
+    const call = await postNow();
+    // The delete landed: B is gone (the typing on it is moot), and every stored slide keeps its own copy.
+    expect({ server: byKey(), sent: sentHeadlines(call), shown: shown() }).toEqual({
+      server: { A: 'HA', C: 'HC', D: 'HD' },
+      sent: ['HA', 'HC', 'HD'],
+      shown: ['HA', 'HC', 'HD'],
+    });
+    // 15fbb3e4: B's typing stored on C, and Post now sent 4 overrides over 3 stored slides
+  });
+
+  it('W2 (size): the render lands 1 min after its window; the next add reads once, so the images are stored and sent at the new size', async () => {
+    render(<Parent />);
+    await flush();
+    sizeLandsLate(660_000);
+    fireEvent.click(radio('Large'));
+    await tick(10);
+    expect(checkedSize()).toBe('Small');
+    await tick(661_000);
+    expect(fake.size).toBe('large');
+    fireEvent.click(screen.getByRole('button', { name: 'Add slide at end' }));
+    await flush();
+    const call = await postNow();
+    expect({
+      storedSize: fake.size,
+      stored: sizesStored(),
+      control: checkedSize(),
+      media: scheduleFanout.mock.calls[call][0].media_urls.map((u: string) => sizeOfUrl(u)),
+    }).toEqual({
+      storedSize: 'large',
+      stored: ['large', 'large', 'large', 'large', '-'],
+      control: 'Large',
+      media: ['large', 'large', 'large', 'large'],
+    });
+    // 15fbb3e4: Small images stored and sent under a stored size of Large, with the control on Small
+  });
+});
+
+describe('W4-RS1: the reseed keeps copy a late commit wrote over, and saves it again', () => {
+  it('RS1: typing saved after the read-back, the commit reverts it, the page re-reads, the editor closes: the copy is saved again', async () => {
+    render(<Parent />);
+    await flush();
+    saveCommitsLate(5000);
+    act(() => { filmstripProps.onReorder(0, 2); }); // A to third
+    await tick(400); // the read-back shows the old order; the editor goes back
+    select(2);
+    type('typed C');
+    await tick(2500);
+    expect(fake.slides[2].structured?.headline).toBe('typed C'); // saved
+    await tick(3000); // the old save commits, with C's copy from before the typing
+    expect(headlines(fake.slides)).toEqual(['HB', 'HC', 'HA', 'HD']);
+    act(() => page.refresh()); // the page re-reads the kit (an SSE event, or another tab's save)
+    act(() => page.setOpen(false)); // closed, nothing waiting on its debounce
+    await flush();
+    const serverAfterClose = byKey();
+    act(() => page.refresh());
+    act(() => page.setOpen(true));
+    await tick(10);
+    const call = await postNow();
+    expect({ serverAfterClose, shown: shown(), sent: sentHeadlines(call), server: byKey() }).toEqual({
+      serverAfterClose: { A: 'HA', B: 'HB', C: 'typed C', D: 'HD' },
+      shown: ['HB', 'typed C', 'HA', 'HD'],
+      sent: ['HB', 'typed C', 'HA', 'HD'],
+      server: { A: 'HA', B: 'HB', C: 'typed C', D: 'HD' },
+    });
+  });
+});
+
+describe('W4-nit: a send refused for its list also says the size it took', () => {
+  it('another tab renders Medium and adds a slide: Post now sends nothing, and says both', async () => {
+    render(<Parent />);
+    await flush();
+    api.setSecondLineSize.mockImplementationOnce(async () => {
+      throw timeoutError(); // never lands, so the editor reads before the send
+    });
+    fireEvent.click(radio('Large'));
+    await flush();
+    // Another tab renders Medium, then adds a slide.
+    await act(async () => { await fakeRoutes.setSecondLineSize('kit1', 'medium'); });
+    fake.slides = [
+      ...fake.slides,
+      { slideNumber: 5, text: 'text E', publicUrl: 'https://x/E-medium.png', template: 'branded-overlay-last', structured: { headline: 'HE', body: 'bE' } },
+    ];
+    clearToasts();
+    fireEvent.click(screen.getByText('Post now'));
+    await flush();
+    expect({ sends: scheduleFanout.mock.calls.length, said: toasts().sort(), control: checkedSize(), shown: shown() }).toEqual({
+      sends: 0,
+      said: [
+        'The text size was changed somewhere else, so the slides now show Medium.',
+        'This carousel was changed somewhere else, so the editor now shows the saved slides and nothing was sent. Check them, then try again.',
+      ],
+      control: 'Medium',
+      shown: ['HA', 'HB', 'HC', 'HD', 'HE'],
+    });
+    // 15fbb3e4: only the list refusal was said, and the control moved to Medium with no note
   });
 });
