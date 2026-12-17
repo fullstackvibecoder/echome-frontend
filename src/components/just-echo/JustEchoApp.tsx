@@ -118,8 +118,19 @@ export function JustEchoApp() {
     queryRef.current = searchString;
   }, [searchString]);
 
+  // An upload or a reply can finish after the person has gone to another page. Writing the URL
+  // then would pull them back here, so it stops once this screen is gone.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const setParams = useCallback(
     (updates: Record<string, string | null>) => {
+      if (!mountedRef.current) return;
       const qs = new URLSearchParams(queryRef.current);
       for (const [k, v] of Object.entries(updates)) {
         if (v === null) qs.delete(k);
@@ -411,7 +422,7 @@ export function JustEchoApp() {
 
         <aside
           className={cx(
-            'bg-je-canvas p-4',
+            'min-h-0 bg-je-canvas p-4',
             listOpen
               ? cx(
                   'fixed inset-y-0 left-0 z-40 w-[280px] border-r border-je-hair',
