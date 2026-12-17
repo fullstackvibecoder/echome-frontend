@@ -84,6 +84,8 @@ function saveErrorInfo(err: unknown): SaveErrorInfo {
 
 /** Post now and Schedule while this tab's own trim or Reset is running: the cut is about to change. */
 const TRIM_RUNNING_STOP = 'Your trim is still running. Post when it finishes.';
+/** The same, past the single trim's poll cap, where its panel shows Check again. */
+const TRIM_CHECK_AGAIN_STOP = 'Your trim is taking longer than usual. Press Check again, then post when it finishes.';
 /** Reads of the clip before a post, when trims keep landing here while a read is out. */
 const POST_CHECK_MAX_READS = 3;
 
@@ -341,7 +343,7 @@ export default function ClipEditorModal({
   // lists fetched after the latest trim describe the trimmed clip.
   const [trimCount, setTrimCount] = useState(0);
   // A trim or reset job is running (from the start click until it lands or fails).
-  // Held as the clip id so switching clips drops it without an effect.
+  // Held as the clip id, so another clip does not see it; a clip change lets it go (the effect below).
   const [trimRunningClip, setTrimRunningClipState] = useState<string | null>(null);
   const trimRunning = trimRunningClip === clip.id;
   // The same, for Post now and Schedule: they stop while this tab's trim runs, and read it after their wait.
@@ -351,6 +353,11 @@ export default function ClipEditorModal({
     setTrimRunningClipState(id);
   }, []);
   const trimRunsHere = useCallback(() => trimRunningRef.current !== null && trimRunningRef.current === liveRef.current.id, []);
+  // The single trim is past its poll cap and shows Check again: nothing lands until it is pressed.
+  const trimCheckAgainRef = useRef(false);
+  const noteTrimTimedOut = useCallback((timedOut: boolean) => {
+    trimCheckAgainRef.current = timedOut;
+  }, []);
   // The trim count whose saved fixes were read back from the server.
   const [readBackCount, setReadBackCount] = useState(0);
   const [readBackFailed, setReadBackFailed] = useState(false);
@@ -475,11 +482,15 @@ export default function ClipEditorModal({
   // A different clip in the same instance starts from its prop again.
   useEffect(() => {
     if (clipProp.id === liveRef.current.id) return;
+    // This tab's running trim is let go: the panel stops following its job here (a cut panel mounted again
+    // tells it again). Unless both clips have cuts: the cut panel stays, follows the job again on the way back
+    // without telling it again, and its landing clears it.
+    if (masterCutCount(liveRef.current) <= 1 || masterCutCount(clipProp) <= 1) setTrimRunningClip(null);
     liveRef.current = clipProp;
     setLive(clipProp);
     revRef.current = clipProp.captionRev;
     setLiveStatus('loading');
-  }, [clipProp]);
+  }, [clipProp, setTrimRunningClip]);
   // Read the clip fresh on open. Typo inputs stay read-only until it lands; if it
   // fails the editor falls back to the prop clip (the old behavior) with a Retry notice.
   useEffect(() => {
@@ -713,8 +724,13 @@ export default function ClipEditorModal({
           if (info.status === 409 && info.code === 'CAPTION_CONFLICT' && info.freshClip) {
             const fresh = info.freshClip;
             const before = sentWith;
-            applyFresh(fresh);
-            if (resent) {
+            // The editor took in a newer cut while this was out (a trim landed here, or a read showed one), and
+            // this answer still shows the cut it was sent with: it is older, so the editor keeps its copy, as the
+            // read-back and the read before a post do. This request was made on the old lines, so its fixes are
+            // dropped below.
+            const older = trimCountRef.current !== sentTrimCount && !trimStateDiffers(before, fresh);
+            if (!older) applyFresh(fresh);
+            if (resent && !older) {
               // Lost the race twice: show what the server has and say so.
               seedFixes(fresh);
               seedPlacement(fresh);
@@ -725,8 +741,8 @@ export default function ClipEditorModal({
               endRun();
               return false;
             }
-            resent = true;
-            if (trimStateDiffers(before, fresh) && !trimStateDiffers(seededForRef.current, fresh)) {
+            if (!older) resent = true;
+            if (older || (trimStateDiffers(before, fresh) && !trimStateDiffers(seededForRef.current, fresh))) {
               // The typo list was last seeded from this trim state (a trim read back here), so what waits was
               // typed on its lines. Only this request was made on the old ones, whether it went out before the
               // landing or between the landing and the read-back: drop its fixes, keep what waits.
@@ -1003,8 +1019,9 @@ export default function ClipEditorModal({
   }, [uploadId, clipProp.id, applyFresh, seedFixes, setPendingMedia, syncBusy, trimRunsHere]);
   /** Post now and Schedule read caption_config on the server: save what is waiting, retry once, else stop. */
   const saveBeforePost = useCallback(async () => {
+    const trimStop = () => new Error(trimCheckAgainRef.current ? TRIM_CHECK_AGAIN_STOP : TRIM_RUNNING_STOP);
     // This tab's own trim or Reset is running: the cut is about to change, so nothing goes out yet.
-    if (trimRunsHere()) throw new Error(TRIM_RUNNING_STOP);
+    if (trimRunsHere()) throw trimStop();
     saveReportedRef.current = false;
     saveDroppedFixesRef.current = false;
     postMessageRef.current = null;
@@ -1035,7 +1052,7 @@ export default function ClipEditorModal({
       // A save answered during that read can still have dropped a fix.
       stopOnSaveReport();
       // A trim started here during the wait is still running.
-      if (trimRunsHere()) throw new Error(TRIM_RUNNING_STOP);
+      if (trimRunsHere()) throw trimStop();
     } finally {
       postWaitRef.current = false;
       postMessageRef.current = null;
@@ -1371,6 +1388,8 @@ export default function ClipEditorModal({
                 originalStartTime={clip.originalStartTime ?? clip.startTime}
                 originalEndTime={clip.originalEndTime ?? clip.endTime}
                 isTrimmed={pendingMedia ? true : !!clip.isTrimmed}
+                markReady={liveStatus === 'ready'}
+                onTimedOutChange={noteTrimTimedOut}
                 playheadDisabled={cleanedAvailable && !showOriginal && !pendingMedia}
                 trimStatus={clip.trimStatus ?? 'idle'}
                 videoRef={trimVideoElRef}
