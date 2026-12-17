@@ -49,6 +49,9 @@ describe('ScheduledSyncNote edit watch baseline (R6)', () => {
     edited({ sourceOutputId: 'reel:k1', kitId: 'k1' });
     await tick();
     first.resolve(calendar([row({ sync: sync({ state: 'updated', updated_at: T0 }) })]));
+    await tick();
+    // The load holds a row that follows edits, so the pending edit starts the watch and reads once, 2 s later.
+    await tick(2_000);
     second.resolve(calendar([row({ sync: sync({ state: 'updated', updated_at: T0 }) })]));
     await tick();
     // The earlier "updated" is not this edit's outcome: the watch keeps polling.
@@ -71,7 +74,7 @@ describe('ScheduledSyncNote edit watch baseline (R6)', () => {
     await tick();
     expect(getCalendar).toHaveBeenCalledTimes(1);
     edited({ sourceOutputId: 'carousel:k1', kitId: 'k1' });
-    await tick();
+    await tick(2_000);
     expect(getCalendar).toHaveBeenCalledTimes(2);
     // Same outcome as before the edit: not done, so a third poll comes.
     await tick(30_000);

@@ -46,6 +46,8 @@ export const POLL_MS = 30_000;
 export const EDIT_WATCH_MS = 5 * 60_000;
 /** Used until the server tells us its cutoff. */
 export const DEFAULT_CUTOFF_MINUTES = 10;
+/** Edit events within this window make one read, taken after the last of them. */
+export const EDIT_COALESCE_MS = 2_000;
 
 const ACTIVE_STATUSES = new Set(['scheduled', 'pending_finalize']);
 const OUTCOME_STATES = new Set(['updated', 'not_updated', 'too_late']);
@@ -55,6 +57,8 @@ export function shouldPoll(posts: LinkedScheduledPost[], cutoffMinutes: number, 
   return posts.some((p) => {
     if (!p.sync || !ACTIVE_STATUSES.has(p.status)) return false;
     if (p.sync.state === 'updating' && p.sync.follows_edits) return true;
+    // The pre-post window only matters when the post follows edits; otherwise the note shows nothing.
+    if (!p.sync.follows_edits) return false;
     const until = new Date(p.scheduled_at).getTime() - nowMs;
     return until > 0 && until <= 2 * cutoffMinutes * 60_000;
   });
@@ -101,6 +105,11 @@ function advanceWatch(watch: EditWatch, posts: LinkedScheduledPost[]): void {
   }
 }
 
+/** Is there a linked, still-scheduled row that follows edits? Only then does an edit need a read or a watch. */
+function hasFollowingRow(posts: LinkedScheduledPost[]): boolean {
+  return posts.some((p) => p.sync?.follows_edits === true && ACTIVE_STATUSES.has(p.status));
+}
+
 /** Does the edit watch still need polls? Some linked, still-scheduled row follows edits and has no outcome yet. */
 function watchNeedsPoll(watch: EditWatch | null, posts: LinkedScheduledPost[], nowMs: number): boolean {
   if (!watch || nowMs >= watch.until) return false;
@@ -124,8 +133,18 @@ export function useLinkedScheduledPosts({ sourceOutputId, kitId, platform, outpu
   // The last good state, so one failed poll does not end polling.
   const lastGood = useRef<{ posts: LinkedScheduledPost[]; cutoff: number }>({ posts: [], cutoff: DEFAULT_CUTOFF_MINUTES });
   const watch = useRef<EditWatch | null>(null);
+  // An edit heard before the first load returned: decided when that load comes back.
+  const pendingEditUntil = useRef<number | null>(null);
+  const firstLoadDone = useRef(false);
+  const editTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const canQuery = enabled && !!(sourceOutputId || kitId);
+
+  const loadRef = useRef<() => Promise<void>>(async () => {});
+  const scheduleEditRead = useCallback(() => {
+    if (editTimer.current) clearTimeout(editTimer.current);
+    editTimer.current = setTimeout(() => { editTimer.current = null; void loadRef.current(); }, EDIT_COALESCE_MS);
+  }, []);
 
   const load = useCallback(async () => {
     if (!canQuery) return;
@@ -149,12 +168,23 @@ export function useLinkedScheduledPosts({ sourceOutputId, kitId, platform, outpu
       // Non-critical: the editor works without the note.
     }
     if (!alive.current || mine !== seq.current) return;
+    let readAgain = false;
     if (nextPosts) {
       lastGood.current = { posts: nextPosts, cutoff: nextCutoff };
+      if (pendingEditUntil.current !== null) {
+        // The edit came before this load: watch only if a post follows edits. No baseline
+        // yet, so the first sighting of each row is its baseline.
+        if (hasFollowingRow(nextPosts)) {
+          watch.current = { until: pendingEditUntil.current, rows: new Map() };
+          readAgain = true;
+        }
+      }
       if (watch.current) advanceWatch(watch.current, nextPosts);
       setData({ key: outputKey, posts: nextPosts });
       setCutoffMinutes(nextCutoff);
     }
+    pendingEditUntil.current = null;
+    firstLoadDone.current = true;
     setLoaded(true);
     // After a failed fetch, judge by the last good state.
     const basis = nextPosts ?? lastGood.current.posts;
@@ -163,16 +193,22 @@ export function useLinkedScheduledPosts({ sourceOutputId, kitId, platform, outpu
     if (shouldPoll(basis, basisCutoff, now) || watchNeedsPoll(watch.current, basis, now)) {
       timer.current = setTimeout(() => { void load(); }, POLL_MS);
     }
-  }, [canQuery, sourceOutputId, kitId, platform, outputKind, outputKey]);
+    if (readAgain) scheduleEditRead();
+  }, [canQuery, sourceOutputId, kitId, platform, outputKind, outputKey, scheduleEditRead]);
+
+  useEffect(() => { loadRef.current = load; }, [load]);
 
   useEffect(() => {
     alive.current = true;
     // A different output: forget the previous one's state.
     lastGood.current = { posts: [], cutoff: DEFAULT_CUTOFF_MINUTES };
     watch.current = null;
+    pendingEditUntil.current = null;
+    firstLoadDone.current = false;
     void load();
     return () => {
       alive.current = false;
+      if (editTimer.current) { clearTimeout(editTimer.current); editTimer.current = null; }
       if (timer.current) { clearTimeout(timer.current); timer.current = null; }
     };
   }, [load]);
@@ -184,12 +220,19 @@ export function useLinkedScheduledPosts({ sourceOutputId, kitId, platform, outpu
       const detail = (e as CustomEvent<OutputEditedDetail | undefined>).detail;
       if (!editMatches(detail, { sourceOutputId, kitId })) return;
       const now = Date.now();
+      if (!firstLoadDone.current) {
+        // The first load has not returned: decide when it does.
+        pendingEditUntil.current = now + EDIT_WATCH_MS;
+        return;
+      }
+      // Posts that do not follow edits show nothing, so an edit costs no request.
+      if (!hasFollowingRow(lastGood.current.posts)) return;
       watch.current = { until: now + EDIT_WATCH_MS, rows: baselineOf(lastGood.current.posts) };
-      void load();
+      scheduleEditRead();
     };
     window.addEventListener(OUTPUT_EDITED_EVENT, onEdited);
     return () => window.removeEventListener(OUTPUT_EDITED_EVENT, onEdited);
-  }, [canQuery, sourceOutputId, kitId, load]);
+  }, [canQuery, sourceOutputId, kitId, scheduleEditRead]);
 
   return { posts, cutoffMinutes, loaded, refresh: load };
 }
