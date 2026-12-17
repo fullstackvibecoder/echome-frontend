@@ -140,6 +140,9 @@ export function ClipCutTrimControls({
   const shownClipRef = useRef(clipId);
   useEffect(() => {
     shownClipRef.current = clipId;
+    // "Cuts applied." is about the clip it landed on, as in the single panel.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setApplied(false);
   }, [clipId]);
   const openRef = useRef(false);
   const mountedRef = useRef(true);
@@ -218,6 +221,10 @@ export function ClipCutTrimControls({
     },
   });
   const { status, error, notes, timedOut, startPolling, begin, handleStartError, setError } = job;
+  // An Apply or Reset answered with an error after the panel moved to another clip. Kept, with the cuts
+  // it was sent against, and handled when its clip shows again, after that clip's read: the same path a
+  // same-clip answer takes, so a refusal says so, and a lost one lands failed when nothing moved.
+  const droppedRef = useRef<{ clipId: string; err: unknown; mark: ReturnType<typeof trimMarkOf> | null; fallback: string } | null>(null);
 
   // Read the cuts on mount, for a different clip, and after a trim landed elsewhere.
   useEffect(() => {
@@ -238,6 +245,13 @@ export function ClipCutTrimControls({
         takeServerCuts(d.cuts ?? [], d.isTrimmed, d.rangeTrim === true && Array.isArray(d.cuts));
         // This tab's start request is still out: an idle or failed read may predate the claim.
         if (startingRef.current === clipId) return;
+        const dropped = droppedRef.current?.clipId === clipId ? droppedRef.current : null;
+        if (dropped) {
+          droppedRef.current = null;
+          begin(dropped.mark);
+          handleStartError(dropped.err, dropped.fallback);
+          return;
+        }
         if (d.trimStatus === 'processing') {
           // Sent before the last outcome was told: the job it saw running has ended since. Following it
           // would tell the modal a second start and outcome for it (S6).
@@ -447,7 +461,9 @@ export function ClipCutTrimControls({
   // again follows its job, and tells the outcome once.
   const handleApply = useCallback(async () => {
     applySeqRef.current += 1;
-    begin(lastReadRef.current ? trimMarkOf(lastReadRef.current) : null);
+    const mark = lastReadRef.current ? trimMarkOf(lastReadRef.current) : null;
+    begin(mark);
+    droppedRef.current = null;
     toldRunningRef.current = clipId;
     startingRef.current = clipId;
     onTrimStart?.();
@@ -460,7 +476,10 @@ export function ClipCutTrimControls({
       startPolling();
     } catch (err) {
       startAnswered();
-      if (shownClipRef.current !== clipId) return;
+      if (shownClipRef.current !== clipId) {
+        droppedRef.current = { clipId, err, mark, fallback: 'Failed to start trim' };
+        return;
+      }
       handleStartError(err, 'Failed to start trim');
       const { code, index } = extractApiError(err, '');
       const text = refusalText(code, index);
@@ -470,7 +489,9 @@ export function ClipCutTrimControls({
 
   const handleReset = useCallback(async () => {
     applySeqRef.current += 1;
-    begin(lastReadRef.current ? trimMarkOf(lastReadRef.current) : null);
+    const mark = lastReadRef.current ? trimMarkOf(lastReadRef.current) : null;
+    begin(mark);
+    droppedRef.current = null;
     toldRunningRef.current = clipId;
     startingRef.current = clipId;
     onTrimStart?.();
@@ -481,7 +502,10 @@ export function ClipCutTrimControls({
       startPolling();
     } catch (err) {
       startAnswered();
-      if (shownClipRef.current !== clipId) return;
+      if (shownClipRef.current !== clipId) {
+        droppedRef.current = { clipId, err, mark, fallback: 'Failed to reset trim' };
+        return;
+      }
       handleStartError(err, 'Failed to reset trim');
     }
   }, [begin, onTrimStart, uploadId, clipId, startAnswered, startPolling, handleStartError]);
