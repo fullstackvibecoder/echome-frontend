@@ -23,6 +23,7 @@ import { extractErrorMessage } from '@/lib/error-utils';
 import { FeedbackThumbs } from '@/components/feedback-thumbs';
 import { TeleprompterModal } from '@/components/teleprompter/TeleprompterModal';
 import { WrittenPostActions } from './WrittenPostActions';
+import { notifyOutputEdited } from '@/components/scheduling/scheduled-sync-events';
 
 interface PlatformConfig {
   key: string;
@@ -144,6 +145,7 @@ export function InlineWrittenContent({
       const fieldName = FIELD_MAP[activePlatform];
       if (fieldName) {
         await api.contentKits.update(contentKitId, { [fieldName]: activeText } as any);
+        notifyOutputEdited({ kitId: contentKitId });
         setSaved(true);
         setTimeout(() => setSaved(false), 2000);
       }
@@ -166,6 +168,8 @@ export function InlineWrittenContent({
         if (newContent) {
           setEditedTexts((prev) => ({ ...prev, [activePlatform]: newContent }));
         }
+        // The route wrote the platform column a scheduled post follows: tell the note.
+        notifyOutputEdited({ kitId: contentKitId });
       }
       onContentUpdate();
     } catch (err) {
