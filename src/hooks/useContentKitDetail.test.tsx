@@ -93,3 +93,34 @@ describe('useContentKitDetail refresh ordering', () => {
     expect(result.current.loading).toBe(false);
   });
 });
+
+describe('useContentKitDetail refreshQuietly', () => {
+  beforeEach(() => get.mockReset());
+
+  it('re-reads without the loading state, so the page behind the carousel editor does not flash', async () => {
+    get.mockResolvedValueOnce(kitResponse());
+    const { result } = renderHook(() => useContentKitDetail({ id: 'kit-1' }));
+    await waitFor(() => expect(result.current.detail).not.toBeNull());
+    let resolve!: (v: unknown) => void;
+    get.mockReturnValueOnce(new Promise((r) => { resolve = r; }));
+    let p!: Promise<void>;
+    act(() => { p = result.current.refreshQuietly(); });
+    expect(result.current.loading).toBe(false);
+    await act(async () => { resolve(kitResponse(['blog'])); await p; });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.detail?.failedPlatforms).toEqual(['blog']);
+  });
+
+  it('a plain refresh still shows the loading state (a click handler\'s event is not taken as quiet)', async () => {
+    get.mockResolvedValueOnce(kitResponse());
+    const { result } = renderHook(() => useContentKitDetail({ id: 'kit-1' }));
+    await waitFor(() => expect(result.current.detail).not.toBeNull());
+    let resolve!: (v: unknown) => void;
+    get.mockReturnValueOnce(new Promise((r) => { resolve = r; }));
+    let p!: Promise<void>;
+    act(() => { p = (result.current.refresh as unknown as (e: unknown) => Promise<void>)({ type: 'click' }); });
+    expect(result.current.loading).toBe(true);
+    await act(async () => { resolve(kitResponse()); await p; });
+    expect(result.current.loading).toBe(false);
+  });
+});
