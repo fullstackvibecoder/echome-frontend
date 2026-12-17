@@ -962,7 +962,7 @@ describe('W3-FU2: a record that never settles stops making every write read firs
     return { reads: fake.reads - reads, patches: api.updateSlide.mock.calls.length - patches };
   }
 
-  it('a lost slide-list save that never reached the server: edits read first until 2 minutes after the read-back, then not', async () => {
+  it('a lost slide-list save that never reached the server: edits read first until 2 minutes after the read-back, then once more, then not', async () => {
     render(<Parent />);
     await flush();
     api.updateCarouselSlides.mockImplementationOnce(async () => {
@@ -975,7 +975,9 @@ describe('W3-FU2: a record that never settles stops making every write read firs
     await tick(110_000 - 5_400); // 1 min 50 s after the reorder
     expect(await edit(2, 'typed C')).toEqual({ reads: 2, patches: 1 });
     await tick(6_000); // past 2 minutes
-    expect(await edit(3, 'typed D')).toEqual({ reads: 0, patches: 1 });
+    // The watch is over: the field save reads one last time (a commit since would
+    // still be found), and that read drops the record, so the bake reads nothing.
+    expect(await edit(3, 'typed D')).toEqual({ reads: 1, patches: 1 });
     const reads = fake.reads;
     const call = await postNow();
     expect({ reads: fake.reads - reads, sent: sentHeadlines(call), server: headlines(fake.slides) }).toEqual({
@@ -985,7 +987,7 @@ describe('W3-FU2: a record that never settles stops making every write read firs
     });
   });
 
-  it('a size pick whose render never lands: edits read first until 10 minutes after the editor gave up, then not', async () => {
+  it('a size pick whose render never lands: edits read first until 10 minutes after the editor gave up, then once more, then not', async () => {
     render(<Parent />);
     await flush();
     api.setSecondLineSize.mockImplementationOnce(async () => {
@@ -998,7 +1000,8 @@ describe('W3-FU2: a record that never settles stops making every write read firs
     await tick(590_000 - 5_010); // 9 min 50 s after the pick
     expect(await edit(2, 'typed C')).toEqual({ reads: 2, patches: 1 });
     await tick(6_000); // past 10 minutes
-    expect(await edit(3, 'typed D')).toEqual({ reads: 0, patches: 1 });
+    // One last read, which still shows Small: the record goes.
+    expect(await edit(3, 'typed D')).toEqual({ reads: 1, patches: 1 });
     const reads = fake.reads;
     const call = await postNow();
     expect({

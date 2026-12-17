@@ -390,17 +390,20 @@ export function sendBlockedMessage(
 /**
  * How long the editor watches for a lost slide-list save to commit late, from
  * the first read that showed the server without it. Until then every write and
- * send reads the server first. That save renders nothing (one kit read, then
- * at most 4 compare-and-set rounds), and the client gives up on it after 15 s,
- * so 2 minutes is 8 times the longest the client waits for it. A later commit
- * needs a database call stalled for minutes; a list version on the slide-list
- * PATCH (backend) would close that.
+ * send reads the server first, and the first one after reads once more (a
+ * commit since is still found), then the record goes. That save renders
+ * nothing (one kit read, then at most 4 compare-and-set rounds), and the
+ * client gives up on it after 15 s, so 2 minutes is 8 times the longest the
+ * client waits for it. A commit after that last read needs a database call
+ * stalled for minutes; a list version on the slide-list PATCH (backend) would
+ * close that.
  */
 export const LIST_DOUBT_WATCH_MS = 2 * 60 * 1000;
 
 /**
  * How long a size pick whose answer never came stays in doubt, from when the
- * editor gave up on it. The render redraws at most 20 slides and has no server
+ * editor gave up on it; the first write or send after reads once more, then
+ * the record goes. The render redraws at most 20 slides and has no server
  * timeout; the client already waited 180 s for it, and 10 more minutes is over
  * 3 times that.
  */

@@ -238,9 +238,10 @@ function sameSlideCopy(a: CarouselSlide, b: CarouselSlide): boolean {
  * other than 502/503): the server may hold what was sent, or the list from
  * before, and may still commit it late. `seen` is set once a read showed the
  * server without it: then the editor took that list, and only watches for a
- * late commit, until `until` (LIST_DOUBT_WATCH_MS from then). `reloaded`: that
- * list was another writer's, so the editor reloaded it with new ids and
- * `sentIds` name no slide any more. `kit`: the kit it was made on.
+ * late commit, until `until` (LIST_DOUBT_WATCH_MS from then), and with one
+ * more read after that (`final`). `reloaded`: that list was another writer's,
+ * so the editor reloaded it with new ids and `sentIds` name no slide any more.
+ * `kit`: the kit it was made on.
  */
 type ListDoubt = {
   kit: string;
@@ -251,19 +252,28 @@ type ListDoubt = {
   seen: boolean;
   until?: number;
   reloaded?: boolean;
+  final?: boolean;
 };
 
 /**
  * A size pick whose answer never came while the server still showed the old
  * size: its render may finish later, until `until` (SIZE_DOUBT_WATCH_MS from
- * when the editor gave up on it). `kit`: the kit it was made on.
+ * when the editor gave up on it), and with one more read after that
+ * (`final`). `kit`: the kit it was made on.
  */
-type SizeDoubt = { kit: string; target: SecondLineSize; until: number };
+type SizeDoubt = { kit: string; target: SecondLineSize; until: number; final?: boolean };
 
-/** Clear a record that is done with: made on another kit, or its watch is over. */
-function dropSpentDoubt(ref: { current: { kit: string; until?: number } | null }, kit: string) {
+/**
+ * Age a record: one made on another kit is cleared. One whose watch is over is
+ * marked `final`: the next write or send still reads the server first, so a
+ * commit or render that landed after the watch is found, and that read clears
+ * the record (settleListDoubt, adoptServerSize).
+ */
+function dropSpentDoubt(ref: { current: { kit: string; until?: number; final?: boolean } | null }, kit: string) {
   const doubt = ref.current;
-  if (doubt && (doubt.kit !== kit || (doubt.until !== undefined && Date.now() > doubt.until))) ref.current = null;
+  if (!doubt) return;
+  if (doubt.kit !== kit) ref.current = null;
+  else if (doubt.until !== undefined && Date.now() > doubt.until) doubt.final = true;
 }
 
 /** A lost save a read showed the server without: from now on only a late commit is watched for. */
@@ -369,14 +379,14 @@ export default function CarouselEditorModal({
   // whose answer was lost is judged against ("the list from before that save").
   const serverSlidesRef = useRef<CarouselSlide[]>(initialSlides);
   // A slide-list save whose answer never came (see ListDoubt). Until a read
-  // settles it, or its watch for a late commit is over, every write and send
-  // reads the server first (settleListDoubt). Cleared when a slide-list save
-  // lands.
+  // settles it, or the first read after its watch for a late commit is over,
+  // every write and send reads the server first (settleListDoubt). Cleared
+  // when a slide-list save lands.
   const listDoubtRef = useRef<ListDoubt | null>(null);
   // A size pick whose answer never came (see SizeDoubt). Until a read (or a
   // restyle's answer) shows that size, a slide-list save lands (so no render
-  // is running), or its watch is over, every write and send reads the server
-  // first and takes the size and images it holds.
+  // is running), or the first read after its watch is over, every write and
+  // send reads the server first and takes the size and images it holds.
   const sizeDoubtRef = useRef<SizeDoubt | null>(null);
   // The slide whose field save is running now: a read inside it does not
   // schedule that slide's copy again (the running save sends it).
@@ -471,9 +481,9 @@ export default function CarouselEditorModal({
     [syncBusy],
   );
 
-  // Drop a record that is done with: its watch is over, or it was made on
-  // another kit. A lost save starts its watch once a read shows the server
-  // without it.
+  // Drop a record made on another kit, and mark one whose watch is over for its
+  // last read (see dropSpentDoubt). A lost save starts its watch once a read
+  // shows the server without it.
   function dropSpentDoubts() {
     dropSpentDoubt(listDoubtRef, contentKitId);
     dropSpentDoubt(sizeDoubtRef, contentKitId);
@@ -600,7 +610,8 @@ export default function CarouselEditorModal({
    *   ('landed');
    * - the server holds the list from before it (or, once seen, anything else
    *   while the editor watches for a late commit): the editor's ids still hold
-   *   ('kept');
+   *   ('kept'). When the watch is over (`final`), this was its last read: the
+   *   save did not commit by now, and the record goes;
    * - neither: another writer changed the list, so nothing can be matched by
    *   position ('reload'). If the save commits even later, that list is loaded
    *   as it is too ('reload'): the editor's ids are new since.
@@ -618,7 +629,10 @@ export default function CarouselEditorModal({
       serverIdsRef.current = doubt.sentIds;
       return 'landed';
     }
-    if (doubt.seen) return 'kept';
+    if (doubt.seen) {
+      if (doubt.final) listDoubtRef.current = null;
+      return 'kept';
+    }
     // From here on the editor shows the server's list and only watches for the
     // save to commit late (the read may have run before it committed).
     watchForLateCommit(doubt);
@@ -653,8 +667,10 @@ export default function CarouselEditorModal({
   // holds another size than the editor showed. While a size write of this
   // editor is queued, its pick stays on the control; only the saved size is
   // learned. Another writer's size stops a waiting send (readyToSend), whose
-  // refusal is then the one message.
+  // refusal is then the one message. A pick whose watch is over (`final`) ends
+  // with this read when it shows another size: its render did not land by now.
   function adoptServerSize(size: SecondLineSize | undefined) {
+    if (sizeDoubtRef.current?.final && sizeDoubtRef.current.target !== size) sizeDoubtRef.current = null;
     if (!size) return;
     const finished = sizeDoubtRef.current?.target === size;
     if (finished) sizeDoubtRef.current = null;
